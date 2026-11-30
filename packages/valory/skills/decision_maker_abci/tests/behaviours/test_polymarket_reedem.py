@@ -1677,6 +1677,38 @@ class TestAsyncAct:
             json.dumps({"0xcond": "tool1"}),
         )
 
+    def test_async_act_trading_disabled_with_synced_policy_keeps_it(self) -> None:
+        """With trading disabled but a policy synced, redeem keeps the tools and updates accuracy."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = True
+        behaviour.context.params.polymarket_builder_program_enabled = True
+        policy = _make_policy()
+        behaviour._policy = policy
+        behaviour._mech_tools = {"tool1"}
+        behaviour._utilized_tools = {"0xcond": "tool1"}
+        behaviour._setup_policy_and_tools = lambda: _return_gen(True)  # type: ignore[method-assign]
+        behaviour._fetch_redeemable_positions = lambda: _return_gen(  # type: ignore[method-assign]
+            [_position("0xcond", 2, 1)]
+        )
+        behaviour._redeem_via_builder = MagicMock(  # type: ignore[method-assign]
+            side_effect=lambda *args: _noop_gen()
+        )
+        behaviour.finish_behaviour = lambda payload: _noop_gen()  # type: ignore[method-assign]
+        behaviour.payload = None
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(is_policy_set=True)
+            _run(behaviour.async_act())
+
+        behaviour._redeem_via_builder.assert_called_once_with(  # type: ignore[attr-defined]
+            [_position("0xcond", 2, 1)],
+            json.dumps(["tool1"]),
+            policy.serialize(),
+            json.dumps({}),
+        )
+
     def test_async_act_setup_fails(self) -> None:
         """Should return early when _setup_policy_and_tools fails."""
         behaviour = _make_behaviour()
