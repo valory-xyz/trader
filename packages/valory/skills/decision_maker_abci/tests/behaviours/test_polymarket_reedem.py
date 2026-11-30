@@ -601,6 +601,30 @@ class TestSetupPolicyAndTools:
             "Trading is disabled: redeeming without mech tools or a policy."
         )
 
+    def test_withdrawal_only_with_zero_mech_logs_info_not_warning(self) -> None:
+        """Trading disabled with a zero mech is withdrawal-only mode, not a misconfiguration."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = True
+        behaviour.context.params.mech_contract_address = ZERO_ADDRESS
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(
+                is_policy_set=False, is_marketplace_v2=False
+            )
+            with patch(
+                "packages.valory.skills.decision_maker_abci.behaviours.storage_manager.StorageManagerBehaviour._setup_policy_and_tools"
+            ) as mock_super:
+                result = _run(behaviour._setup_policy_and_tools())
+
+        assert result is True
+        mock_super.assert_not_called()
+        behaviour.context.logger.warning.assert_not_called()
+        behaviour.context.logger.info.assert_called_once_with(
+            "Trading is disabled: redeeming without mech tools or a policy."
+        )
+
     @pytest.mark.parametrize(
         ("mech_address", "is_marketplace_v2", "benchmarking", "skips"),
         [
