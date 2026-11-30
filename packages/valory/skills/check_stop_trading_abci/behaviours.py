@@ -47,7 +47,11 @@ from packages.valory.skills.check_stop_trading_abci.rounds import (
     CheckStopTradingAbciApp,
     CheckStopTradingRound,
 )
+from packages.valory.skills.mech_interact_abci.states.base import (
+    SynchronizedData as MechInteractSynchronizedData,
+)
 from packages.valory.skills.staking_abci.behaviours import (
+    NULL_ADDRESS,
     StakingInteractBaseBehaviour,
     WaitableConditionType,
 )
@@ -69,7 +73,7 @@ class StopTradingResult(NamedTuple):
     ``activity_target_met`` — regime-aware "epoch work done"; the rotation signal.
     ``target`` / ``completed`` — per-epoch progress (target source differs by regime).
     ``epoch_start``         - the staking epoch's checkpoint, ``None`` when unstaked
-                              or not read this cycle (trading disabled).
+                              or not read this cycle (trading disabled or no mech).
     """
 
     stop: bool
@@ -128,6 +132,23 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
     def params(self) -> CheckStopTradingParams:
         """Return the params."""
         return cast(CheckStopTradingParams, self.context.params)
+
+    @property
+    def _v1_mech_lookup_unanswerable(self) -> bool:
+        """Whether tool selection's V1 mech lookup would query the zero address, which never answers.
+
+        Mirrors ``StorageManagerBehaviour._v1_mech_lookup_unanswerable`` in
+        ``decision_maker_abci``, minus its benchmarking clause: this skill has no
+        benchmarking model.
+
+        :return: whether the V1 mech lookup cannot answer.
+        """
+        is_marketplace_v2 = MechInteractSynchronizedData(
+            self.synchronized_data.db
+        ).is_marketplace_v2
+        return (
+            not is_marketplace_v2 and self.params.mech_contract_address == NULL_ADDRESS
+        )
 
     def _required_mech_requests(
         self,
@@ -285,7 +306,13 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
         :yield: contract-read steps.
         """
         self.context.logger.debug(f"{self.params.disable_trading=}")
-        if self.params.disable_trading:
+        no_mech = not self.params.disable_trading and self._v1_mech_lookup_unanswerable
+        if no_mech:
+            self.context.logger.warning(
+                "No mech is configured (mech_contract_address="
+                f"{self.params.mech_contract_address}): skipping trading."
+            )
+        if self.params.disable_trading or no_mech:
             return StopTradingResult(
                 stop=True,
                 staking_kpi_met=False,

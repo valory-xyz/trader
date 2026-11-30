@@ -50,7 +50,10 @@ from packages.valory.skills.check_stop_trading_abci.models import CheckStopTradi
 from packages.valory.skills.check_stop_trading_abci.payloads import (
     CheckStopTradingPayload,
 )
-from packages.valory.skills.staking_abci.behaviours import StakingInteractBaseBehaviour
+from packages.valory.skills.staking_abci.behaviours import (
+    NULL_ADDRESS,
+    StakingInteractBaseBehaviour,
+)
 from packages.valory.skills.staking_abci.rounds import StakingState
 
 
@@ -232,6 +235,55 @@ class TestComputeStopTrading:
             assert result.stop is False
             assert result.staking_kpi_met is True
             assert result.activity_target_met is False
+
+    @pytest.mark.parametrize(
+        ("is_marketplace_v2", "stops"), [(False, True), (True, False)]
+    )
+    def test_zero_mech_with_trading_on_stops_only_on_v1(
+        self, is_marketplace_v2: bool, stops: bool
+    ) -> None:
+        """With no V1 mech to ask, trading is skipped like disable_trading, so tool selection never runs.
+
+        :param is_marketplace_v2: whether the synced data says marketplace V2.
+        :param stops: whether the zero-mech rule is expected to stop trading.
+        """
+        behaviour = object.__new__(CheckStopTradingBehaviour)
+        behaviour._staking_kpi_request_count = 0
+        behaviour._service_staking_state = StakingState.UNSTAKED
+        mock_context = MagicMock()
+        mock_context.params.disable_trading = False
+        mock_context.params.stop_trading_if_staking_kpi_met = False
+        mock_context.params.mech_contract_address = NULL_ADDRESS
+        mock_sync = MagicMock()
+        mock_sync.db.get_strict.return_value = is_marketplace_v2
+        activity = MagicMock(side_effect=_return_gen((False, False, 0, 0)))
+        with (
+            patch.object(
+                type(behaviour),
+                "context",
+                new_callable=PropertyMock,
+                return_value=mock_context,
+            ),
+            patch.object(
+                type(behaviour),
+                "synchronized_data",
+                new_callable=PropertyMock,
+                return_value=mock_sync,
+            ),
+            patch.object(behaviour, "_compute_activity_status", activity),
+        ):
+            gen = behaviour._compute_stop_trading()
+            with pytest.raises(StopIteration) as exc_info:
+                next(gen)
+        result = exc_info.value.value
+        assert result.stop is stops
+        assert activity.called is not stops
+        no_mech_warnings = [
+            c
+            for c in mock_context.logger.warning.call_args_list
+            if "No mech is configured" in str(c)
+        ]
+        assert bool(no_mech_warnings) is stops
 
 
 PERIOD_START = 1000
@@ -734,6 +786,30 @@ class TestComputeActivityStatus:
             with pytest.raises(StopIteration) as exc_info:
                 next(gen)
             assert exc_info.value.value == (False, False, 0, 0)
+
+    def test_zero_staking_contract_reads_no_contract(self) -> None:
+        """On ``no_staking`` the staking state is not read, so the activity read returns at once."""
+        behaviour = self._make_behaviour()
+        behaviour._service_staking_state = StakingState.UNSTAKED
+        mock_context = MagicMock()
+        mock_context.params.staking_contract_address = NULL_ADDRESS
+        mock_context.params.on_chain_service_id = 7
+        interact = MagicMock(side_effect=AssertionError("contract called"))
+        with (
+            patch.object(
+                type(behaviour),
+                "context",
+                new_callable=PropertyMock,
+                return_value=mock_context,
+            ),
+            patch.object(behaviour, "_staking_contract_interact", interact),
+            patch.object(behaviour, "contract_interact", interact),
+        ):
+            gen = behaviour._compute_activity_status()
+            with pytest.raises(StopIteration) as exc_info:
+                next(gen)
+        assert exc_info.value.value == (False, False, 0, 0)
+        interact.assert_not_called()
 
     def _staked_status(self, new_regime: bool, activity_target: int) -> tuple:
         """Drive _compute_activity_status for a staked service in the given regime."""
