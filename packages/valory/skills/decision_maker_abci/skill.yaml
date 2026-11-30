@@ -446,6 +446,7 @@ models:
       exclude_neg_risk_markets: false
       enable_market_ranking: false
       ranking_min_score: 0.5
+      disable_trading: false
     class_name: DecisionMakerParams
   acc_info_fields:
     args:

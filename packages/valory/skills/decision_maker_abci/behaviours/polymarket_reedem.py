@@ -320,8 +320,18 @@ class PolymarketRedeemBehaviour(
             # is back to None; the `is None` gate no-ops it otherwise.
             yield from self._maybe_publish_suitable_tools()
             return True
+        if self._redeems_without_policy:
+            self.context.logger.info(
+                "Trading is disabled: redeeming without mech tools or a policy."
+            )
+            return True
         status = yield from super()._setup_policy_and_tools()
         return status
+
+    @property
+    def _redeems_without_policy(self) -> bool:
+        """Whether this redeem skips the mech tools and the policy, which only trading needs."""
+        return self.params.disable_trading and not self.synchronized_data.is_policy_set
 
     def async_act(self) -> Generator:
         """Do the action."""
@@ -336,8 +346,11 @@ class PolymarketRedeemBehaviour(
             if not success:
                 return
             is_policy_set = self.synchronized_data.is_policy_set
+            without_policy = self._redeems_without_policy
 
-            current_mech_tools = json.dumps(list(self.mech_tools))
+            current_mech_tools = json.dumps(
+                [] if without_policy else list(self.mech_tools)
+            )
 
             yield from self._sweep_deposit_wallet_positions()
 
@@ -353,7 +366,8 @@ class PolymarketRedeemBehaviour(
             # by the Polymarket API with redeemable=True are winning positions, so the
             # update is always called with winning=True.  This mirrors
             # RedeemInfoBehaviour._update_policy in reedem.py for Omen.
-            self._update_policy_for_redeemable_positions(redeemable_positions)
+            if not without_policy:
+                self._update_policy_for_redeemable_positions(redeemable_positions)
             # A V2 row with no value or no PositionManager balance has nothing
             # to claim. V1 rows are all claimed.
             redeemable_positions = [

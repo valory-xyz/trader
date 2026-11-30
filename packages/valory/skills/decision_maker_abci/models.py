@@ -723,6 +723,9 @@ class DecisionMakerParams(
             "enable_market_ranking", kwargs, bool
         )
         self.ranking_min_score: float = self._ensure("ranking_min_score", kwargs, float)
+        # `CheckStopTradingParams` pops the same key first when both are composed
+        if not hasattr(self, "disable_trading"):
+            self.disable_trading: bool = self._ensure("disable_trading", kwargs, bool)
         super().__init__(*args, **kwargs)
 
     @property

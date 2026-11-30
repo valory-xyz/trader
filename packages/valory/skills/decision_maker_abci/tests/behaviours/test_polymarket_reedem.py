@@ -91,6 +91,7 @@ def _make_behaviour():  # type: ignore[no-untyped-def]
 
     context = MagicMock()
     context.agent_address = "test_agent"
+    context.params.disable_trading = False
     behaviour.__dict__["_context"] = context
     # No DepositWallet unless a test gives one.
     behaviour._resolve_deposit_wallet = lambda: None  # type: ignore[method-assign]
@@ -572,6 +573,43 @@ class TestSetupPolicyAndTools:
                     result = e.value
 
         assert result is True
+
+
+    def test_skips_mech_and_policy_setup_when_trading_disabled(self) -> None:
+        """With trading disabled and no policy, setup succeeds without mech discovery."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = True
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(is_policy_set=False)
+            with patch(
+                "packages.valory.skills.decision_maker_abci.behaviours.storage_manager.StorageManagerBehaviour._setup_policy_and_tools"
+            ) as mock_super:
+                result = _run(behaviour._setup_policy_and_tools())
+
+        assert result is True
+        mock_super.assert_not_called()
+
+    def test_uses_synced_policy_when_trading_disabled(self) -> None:
+        """A policy already in synced data is loaded even with trading disabled."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = True
+        policy = _make_policy()
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(
+                is_policy_set=True,
+                policy=policy,
+                available_mech_tools={"tool1"},
+            )
+            result = _run(behaviour._setup_policy_and_tools())
+
+        assert result is True
+        assert behaviour._policy is policy
 
 
 # ---------------------------------------------------------------------------
@@ -1610,6 +1648,34 @@ class TestAsyncAct:
 
         behaviour._record_feed_event.assert_not_called()  # type: ignore[attr-defined]
         assert behaviour.context.state.polymarket_builder_redeems_pending == pending
+
+    def test_async_act_trading_disabled_without_policy_redeems(self) -> None:
+        """With trading disabled and no policy, redeem runs and keeps utilized tools."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = True
+        behaviour._utilized_tools = {"0xcond": "tool1"}
+        behaviour._fetch_redeemable_positions = lambda: _return_gen(  # type: ignore[method-assign]
+            [_position("0xcond", 2, 1)]
+        )
+        behaviour._redeem_via_builder = MagicMock(  # type: ignore[method-assign]
+            side_effect=lambda *args: _noop_gen()
+        )
+        behaviour.finish_behaviour = lambda payload: _noop_gen()  # type: ignore[method-assign]
+        behaviour.payload = None
+        behaviour.context.params.polymarket_builder_program_enabled = True
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(is_policy_set=False)
+            _run(behaviour.async_act())
+
+        behaviour._redeem_via_builder.assert_called_once_with(  # type: ignore[attr-defined]
+            [_position("0xcond", 2, 1)],
+            "[]",
+            None,
+            json.dumps({"0xcond": "tool1"}),
+        )
 
     def test_async_act_setup_fails(self) -> None:
         """Should return early when _setup_policy_and_tools fails."""
