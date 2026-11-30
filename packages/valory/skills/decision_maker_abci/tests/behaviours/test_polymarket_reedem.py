@@ -596,6 +596,10 @@ class TestSetupPolicyAndTools:
 
         assert result is True
         mock_super.assert_not_called()
+        behaviour.context.logger.warning.assert_not_called()
+        behaviour.context.logger.info.assert_called_once_with(
+            "Trading is disabled: redeeming without mech tools or a policy."
+        )
 
     @pytest.mark.parametrize(
         ("mech_address", "is_marketplace_v2", "benchmarking", "skips"),
@@ -638,6 +642,10 @@ class TestSetupPolicyAndTools:
 
         assert result is True
         assert mock_super.called is not skips
+        assert behaviour.context.logger.warning.called is skips
+        if skips:
+            warning = behaviour.context.logger.warning.call_args[0][0]
+            assert mech_address in warning
 
     def test_uses_synced_policy_when_trading_disabled(self) -> None:
         """A policy already in synced data is loaded even with trading disabled."""

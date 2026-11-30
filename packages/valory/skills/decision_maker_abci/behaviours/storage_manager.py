@@ -39,6 +39,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.base import (
     CID_PREFIX,
     DecisionMakerBaseBehaviour,
     WaitableConditionType,
+    ZERO_ADDRESS,
 )
 from packages.valory.skills.decision_maker_abci.models import AgentToolsSpecs
 from packages.valory.skills.decision_maker_abci.policy import (
@@ -293,6 +294,15 @@ class StorageManagerBehaviour(DecisionMakerBaseBehaviour, ABC):
                     address
                 )
         return mechs
+
+    @property
+    def _v1_mech_lookup_unanswerable(self) -> bool:
+        """Whether `_get_tools` would take its V1 lookup against the zero address, which never answers."""
+        return (
+            not self.benchmarking_mode.enabled
+            and not self.synchronized_data.is_marketplace_v2
+            and self.params.mech_contract_address == ZERO_ADDRESS
+        )
 
     def _get_tools(
         self,
