@@ -631,6 +631,8 @@ class TestCheckServiceStaked:
         assert exc_info.value.value is True
         interact.assert_not_called()
         assert b.service_staking_state == StakingState.UNSTAKED
+        warning = mock_ctx.logger.warning.call_args.args[0]
+        assert "zero address" in warning and "42" in warning
 
 
 # ---------------------------------------------------------------------------

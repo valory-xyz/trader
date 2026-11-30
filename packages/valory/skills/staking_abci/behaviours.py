@@ -409,8 +409,10 @@ class StakingInteractBaseBehaviour(BaseBehaviour, ABC):
     def _check_service_staked(self) -> WaitableConditionType:
         """Check whether the service is staked."""
         if not self.has_staking_contract:
-            self.context.logger.info(
-                "No staking contract is configured. Assuming service status 'UNSTAKED'."
+            self.context.logger.warning(
+                "staking_contract_address is the zero address for service "
+                f"{self.params.on_chain_service_id}. Assuming service status "
+                "'UNSTAKED' (expected only on no_staking)."
             )
             return True
 
