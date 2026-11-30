@@ -10,16 +10,16 @@
         "connection/valory/polymarket_client/0.1.0": "bafybeiajfdzdrf7ki4msh5kt2czbsxla3lbsler3ae3lvvp6br6yxttkeu",
         "skill/valory/market_manager_abci/0.1.0": "bafybeigofutmfhbw4yzrpruyv5pbqd4lki4ymp3bfglhurybl3ukgohjxu",
         "skill/valory/decision_maker_abci/0.1.0": "bafybeieua4rusvddtzfiu2ij3hkyulsygfkri2ad6zlq7uldezyukg2t5q",
-        "skill/valory/trader_abci/0.1.0": "bafybeicsw6fynzuadplgxpqo3i3rnjxdlitgedadoawrnfvzjy4pm2zc5e",
+        "skill/valory/trader_abci/0.1.0": "bafybeigydre432w2frxp3ay6kbuloewbl5fbm5pyey37rtbavwrchabmfe",
         "skill/valory/tx_settlement_multiplexer_abci/0.1.0": "bafybeifl75y7pesgvygk6c42fasr5l3cn2vhccnmo2jesmbv7jbryunagq",
         "skill/valory/staking_abci/0.1.0": "bafybeiacwtkg4rusnrp4ur7a3r4yqrp2fwlabohna7246mp2zea5z5obum",
         "skill/valory/agent_topup_abci/0.1.0": "bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a",
         "skill/valory/agent_performance_summary_abci/0.1.0": "bafybeih7zzfsszbe6574qchfrtwzogleohian53eqikahgi3cef45qipyu",
         "skill/valory/check_stop_trading_abci/0.1.0": "bafybeidbrjjvyhmk2zrfp7jxnb3pd4hbbw5lkuanybyhz3pxff2ugjcrzm",
         "skill/valory/chatui_abci/0.1.0": "bafybeibc3detyfv5xa2bf6oracgjlmae2rwdv6szboismicueorn6ez2vi",
-        "agent/valory/trader/0.1.0": "bafybeicdsotylw2327tgysulxotb4zz7xwftmgpiknpn25trerodpolyky",
-        "service/valory/trader_pearl/0.1.0": "bafybeibubgwpdyhkqy32wnuvmbk2my7yape3c33sbe3czyznnlzuucp5qa",
-        "service/valory/polymarket_trader/0.1.0": "bafybeidcpxvabw7tiopqe62sjiyuqy3yiiivmztrzy5pfpy4vdh6oysxr4"
+        "agent/valory/trader/0.1.0": "bafybeia4wz5bwouzy4k27p3cv5gbvwsb7s3olp72ubb25ak6arqwhu54fa",
+        "service/valory/trader_pearl/0.1.0": "bafybeibnrj32cviotlic6mfm3e4jup6r325pkokytktpxlh4hmqrq4k6r4",
+        "service/valory/polymarket_trader/0.1.0": "bafybeicn3fh7pylt4iyzia6b6bhfrnwhcunarkk42svyavp3ggjibilr4q"
     },
     "third_party": {
         "protocol/valory/acn_data_share/0.1.0": "bafybeieqisfr6lhaaesq37lk7vyaxza2h6nucshksgyo2djqfyf2saqo4i",
