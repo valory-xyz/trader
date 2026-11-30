@@ -323,7 +323,7 @@ class PolymarketRedeemBehaviour(
         if self._redeems_without_policy:
             if self.params.disable_trading:
                 self.context.logger.info(
-                    "Trading is disabled: redeeming without mech tools or a policy."
+                    "Trading is disabled: redeeming without setting up a policy."
                 )
             else:
                 self.context.logger.warning(
@@ -332,6 +332,11 @@ class PolymarketRedeemBehaviour(
                     "tools or a policy. Trading cannot proceed until a mech is "
                     "configured."
                 )
+            # V2 tools come from synced `mechs_info` with no mech request, and
+            # keep the ChatUI's tool list while trading is disabled.
+            if self.synchronized_data.is_marketplace_v2:
+                yield from self._get_tools()
+                yield from self._maybe_publish_suitable_tools()
             return True
         status = yield from super()._setup_policy_and_tools()
         return status
@@ -358,9 +363,7 @@ class PolymarketRedeemBehaviour(
             is_policy_set = self.synchronized_data.is_policy_set
             without_policy = self._redeems_without_policy
 
-            current_mech_tools = json.dumps(
-                [] if without_policy else list(self.mech_tools)
-            )
+            current_mech_tools = json.dumps(list(self._mech_tools))
 
             yield from self._sweep_deposit_wallet_positions()
 

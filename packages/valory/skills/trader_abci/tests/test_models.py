@@ -147,7 +147,7 @@ def test_composed_params_let_the_polymarket_redeem_skip_mech_setup(
             PolymarketRedeemBehaviour,
             "synchronized_data",
             new_callable=PropertyMock,
-            return_value=MagicMock(is_policy_set=False),
+            return_value=MagicMock(is_policy_set=False, is_marketplace_v2=False),
         ),
         patch.object(StorageManagerBehaviour, "_setup_policy_and_tools") as base_setup,
     ):

@@ -773,9 +773,10 @@ class StorageManagerBehaviour(DecisionMakerBaseBehaviour, ABC):
         what makes it re-run once per boot: ``available_prediction_tools`` is
         in-memory shared state, so it is ``None`` again after any restart. (On a
         Tendermint-reset restart ``is_policy_set`` also resets, routing the
-        redeem behaviour through ``super()``; on a db-replay restart it does not,
-        which is why the redeem overrides also call this from their
-        ``is_policy_set`` short-circuit branch.)
+        redeem behaviour through ``super()``, or through the Polymarket redeem's
+        no-policy branch when trading is disabled, which also calls this on V2;
+        on a db-replay restart it does not, which is why the redeem overrides
+        also call this from their ``is_policy_set`` short-circuit branch.)
 
         V2-only (the classifier needs the mech manifest) and skipped in
         benchmarking mode. It now sits on the redeem path, so a persistent IPFS
