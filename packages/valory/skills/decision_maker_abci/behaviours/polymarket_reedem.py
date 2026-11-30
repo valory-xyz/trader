@@ -343,7 +343,7 @@ class PolymarketRedeemBehaviour(
 
     @property
     def _redeems_without_policy(self) -> bool:
-        """Whether this redeem skips the mech tools and the policy, which only trading needs."""
+        """Whether this redeem skips setting up the policy, which only trading needs."""
         return not self.synchronized_data.is_policy_set and (
             self.params.disable_trading or self._v1_mech_lookup_unanswerable
         )
