@@ -105,14 +105,20 @@ def _no_staking_params(store_path: Path, disable_trading: bool) -> MagicMock:
 def _forbid_contract_calls(
     behaviour: Any, names: tuple = ("contract_interact", "_staking_contract_interact")
 ) -> List[Any]:
-    """Patches that fail the test on any contract call.
+    """Patches that fail the test if any of the named methods runs.
 
     :param behaviour: the behaviour to patch.
-    :param names: the behaviour's contract-calling methods.
+    :param names: the methods that must not run.
     :return: the patchers.
     """
-    forbidden = MagicMock(side_effect=AssertionError("a contract was called"))
-    return [patch.object(behaviour, name, forbidden) for name in names]
+    return [
+        patch.object(
+            behaviour,
+            name,
+            MagicMock(side_effect=AssertionError(f"{name} must not run")),
+        )
+        for name in names
+    ]
 
 
 def _redeem_setup_succeeds(params: MagicMock) -> bool:
@@ -269,7 +275,7 @@ def _checkpoint_event(staking_state: int) -> StakingEvent:
 def test_withdrawal_armed_in_period_two_is_reached_in_that_period(
     tmp_path: Path, disable_trading: bool
 ) -> None:
-    """Redeem setup, stop check and checkpoint run each period without a contract call, and an armed withdrawal wins in the next period.
+    """Each period's redeem setup and stop check, and period 1's checkpoint, make no contract call, and a withdrawal armed in period two is reached in that period.
 
     :param tmp_path: pytest tmp dir fixture, used as the agent's store path.
     :param disable_trading: the ``DISABLE_TRADING`` value.
