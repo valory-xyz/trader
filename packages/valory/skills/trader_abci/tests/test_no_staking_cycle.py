@@ -20,6 +20,7 @@
 """A Polystrat with no staking contract and no mech keeps cycling until a withdrawal is armed."""
 
 import json
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Generator, List, cast
 from unittest.mock import MagicMock, PropertyMock, patch
@@ -40,6 +41,9 @@ from packages.valory.skills.check_stop_trading_abci.rounds import (
 from packages.valory.skills.check_stop_trading_abci.rounds import Event as StopEvent
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_reedem import (
     PolymarketRedeemBehaviour,
+)
+from packages.valory.skills.decision_maker_abci.behaviours.storage_manager import (
+    StorageManagerBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.states.base import Event as RedeemEvent
 from packages.valory.skills.decision_maker_abci.states.polymarket_redeem import (
@@ -98,17 +102,46 @@ def _no_staking_params(store_path: Path, disable_trading: bool) -> MagicMock:
     return params
 
 
-def _forbid_contract_calls(behaviour: Any) -> List[Any]:
+def _forbid_contract_calls(
+    behaviour: Any, names: tuple = ("contract_interact", "_staking_contract_interact")
+) -> List[Any]:
     """Patches that fail the test on any contract call.
 
     :param behaviour: the behaviour to patch.
+    :param names: the behaviour's contract-calling methods.
     :return: the patchers.
     """
     forbidden = MagicMock(side_effect=AssertionError("a contract was called"))
-    return [
-        patch.object(behaviour, "contract_interact", forbidden),
-        patch.object(behaviour, "_staking_contract_interact", forbidden),
-    ]
+    return [patch.object(behaviour, name, forbidden) for name in names]
+
+
+def _redeem_setup_succeeds(params: MagicMock) -> bool:
+    """Run the real redeem setup on marketplace V1 with no policy, failing on any mech lookup.
+
+    :param params: the params mock.
+    :return: whether the setup let the redeem go ahead.
+    """
+    behaviour = object.__new__(PolymarketRedeemBehaviour)
+    behaviour.__dict__["_context"] = MagicMock(params=params)
+    behaviour.context.benchmarking_mode.enabled = False
+    base_setup = MagicMock(side_effect=AssertionError("mech/policy setup ran"))
+    with ExitStack() as stack:
+        stack.enter_context(
+            patch.object(
+                PolymarketRedeemBehaviour,
+                "synchronized_data",
+                new_callable=PropertyMock,
+                return_value=MagicMock(is_policy_set=False, is_marketplace_v2=False),
+            )
+        )
+        stack.enter_context(
+            patch.object(StorageManagerBehaviour, "_setup_policy_and_tools", base_setup)
+        )
+        for patcher in _forbid_contract_calls(
+            behaviour, ("contract_interact", "_mech_contract_interact", "_get_tools")
+        ):
+            stack.enter_context(patcher)
+        return _run(behaviour._setup_policy_and_tools())
 
 
 def _stop_trading_vote(params: MagicMock) -> bool:
@@ -137,13 +170,10 @@ def _stop_trading_vote(params: MagicMock) -> bool:
         ),
         *_forbid_contract_calls(behaviour),
     ]
-    for patcher in patches:
-        patcher.start()
-    try:
-        return _run(behaviour._compute_stop_trading()).stop
-    finally:
+    with ExitStack() as stack:
         for patcher in patches:
-            patcher.stop()
+            stack.enter_context(patcher)
+        return _run(behaviour._compute_stop_trading()).stop
 
 
 def _stop_trading_event(params: MagicMock, stop: bool) -> StopEvent:
@@ -204,19 +234,16 @@ def _checkpoint_payload_args(params: MagicMock) -> tuple:
         patch.object(behaviour, "wait_until_round_end", lambda: iter(())),
         patch.object(behaviour, "set_done", MagicMock()),
     ]
-    payload_cls = patch(
-        "packages.valory.skills.staking_abci.behaviours.CallCheckpointPayload"
-    )
-    for patcher in patches:
-        patcher.start()
-    payload = payload_cls.start()
-    try:
+    with ExitStack() as stack:
+        for patcher in patches:
+            stack.enter_context(patcher)
+        payload = stack.enter_context(
+            patch(
+                "packages.valory.skills.staking_abci.behaviours.CallCheckpointPayload"
+            )
+        )
         _run(behaviour.async_act())
         return payload.call_args.args
-    finally:
-        payload_cls.stop()
-        for patcher in patches:
-            patcher.stop()
 
 
 def _checkpoint_event(staking_state: int) -> StakingEvent:
@@ -242,7 +269,7 @@ def _checkpoint_event(staking_state: int) -> StakingEvent:
 def test_withdrawal_armed_in_period_two_is_reached_in_that_period(
     tmp_path: Path, disable_trading: bool
 ) -> None:
-    """Every period ends at the reset without a zero-address call, and an armed withdrawal wins in the next period.
+    """Redeem setup, stop check and checkpoint run each period without a contract call, and an armed withdrawal wins in the next period.
 
     :param tmp_path: pytest tmp dir fixture, used as the agent's store path.
     :param disable_trading: the ``DISABLE_TRADING`` value.
@@ -253,6 +280,7 @@ def test_withdrawal_armed_in_period_two_is_reached_in_that_period(
         assert TRANSITIONS[PolymarketRedeemRound][redeem_event] is CheckStopTradingRound
 
     # Period 1: nothing armed, so the period ends through the checkpoint and the reset.
+    assert _redeem_setup_succeeds(params) is True
     stop = _stop_trading_vote(params)
     assert stop is True
     event = _stop_trading_event(params, stop)
@@ -272,21 +300,30 @@ def test_withdrawal_armed_in_period_two_is_reached_in_that_period(
     (tmp_path / CHATUI_PARAM_STORE).write_text(
         json.dumps({"withdrawal_mode": True, "withdrawal_state": "armed"})
     )
+    assert _redeem_setup_succeeds(params) is True
     stop = _stop_trading_vote(params)
     event = _stop_trading_event(params, stop)
     assert event is StopEvent.WITHDRAW_POLYMARKET
     assert TRANSITIONS[CheckStopTradingRound][event] is PolymarketWithdrawTopUpRound
 
 
-@pytest.mark.parametrize("is_marketplace_v2", [False, True])
-@pytest.mark.parametrize("mech_address", [NULL_ADDRESS, REAL_MECH])
+@pytest.mark.parametrize(
+    ("is_marketplace_v2", "mech_address", "unanswerable"),
+    [
+        (False, NULL_ADDRESS, True),
+        (False, REAL_MECH, False),
+        (True, NULL_ADDRESS, False),
+        (True, REAL_MECH, False),
+    ],
+)
 def test_stop_check_and_redeem_agree_on_an_unanswerable_mech(
-    is_marketplace_v2: bool, mech_address: str
+    is_marketplace_v2: bool, mech_address: str, unanswerable: bool
 ) -> None:
-    """The stop check skips trading exactly when the redeem's mech lookup cannot answer.
+    """The stop check and the redeem both find the mech lookup unanswerable only for a zero V1 mech.
 
     :param is_marketplace_v2: whether the synced data says marketplace V2.
     :param mech_address: the configured mech contract address.
+    :param unanswerable: the expected verdict of both predicates.
     """
     params = MagicMock(mech_contract_address=mech_address)
     redeem = object.__new__(PolymarketRedeemBehaviour)
@@ -316,7 +353,5 @@ def test_stop_check_and_redeem_agree_on_an_unanswerable_mech(
             return_value=stop_synced,
         ),
     ):
-        assert (
-            stop_check._v1_mech_lookup_unanswerable
-            is redeem._v1_mech_lookup_unanswerable
-        )
+        assert stop_check._v1_mech_lookup_unanswerable is unanswerable
+        assert redeem._v1_mech_lookup_unanswerable is unanswerable
