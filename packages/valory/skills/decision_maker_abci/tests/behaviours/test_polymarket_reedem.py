@@ -573,6 +573,7 @@ class TestSetupPolicyAndTools:
                     result = e.value
 
         assert result is True
+        mock_super.assert_called_once()
 
     def test_skips_mech_and_policy_setup_when_trading_disabled(self) -> None:
         """With trading disabled and no policy, setup succeeds without mech discovery."""
