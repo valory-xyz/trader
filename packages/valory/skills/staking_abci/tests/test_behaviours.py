@@ -610,6 +610,30 @@ class TestCheckServiceStaked:
                 next(gen)
             assert exc_info.value.value is True
 
+    def test_zero_staking_contract_is_unstaked_without_a_call(self) -> None:
+        """With no staking contract (``no_staking``), no contract is called and the state stays UNSTAKED."""
+        b = _ConcreteStakingBehaviour.__new__(_ConcreteStakingBehaviour)  # type: ignore[type-abstract]
+        b._service_staking_state = StakingState.UNSTAKED
+        mock_ctx = MagicMock()  # type: ignore[type-abstract]
+        mock_ctx.params.on_chain_service_id = 42
+        mock_ctx.params.staking_contract_address = NULL_ADDRESS
+        interact = MagicMock()
+
+        with (
+            patch.object(
+                type(b), "context", new_callable=PropertyMock, return_value=mock_ctx
+            ),
+            patch.object(b, "_staking_contract_interact", interact),
+        ):
+            gen = b._check_service_staked()
+            with pytest.raises(StopIteration) as exc_info:
+                next(gen)
+        assert exc_info.value.value is True
+        interact.assert_not_called()
+        assert b.service_staking_state == StakingState.UNSTAKED
+        warning = mock_ctx.logger.warning.call_args.args[0]
+        assert "zero address" in warning and "42" in warning
+
 
 # ---------------------------------------------------------------------------
 # _get_* methods
@@ -794,6 +818,27 @@ class TestGetAgentIds:
             with pytest.raises(StopIteration) as exc_info:
                 next(gen)
             assert exc_info.value.value is True
+
+    def test_zero_staking_contract_returns_true_without_a_call(self) -> None:
+        """With no staking contract, the agent ids are not read and stay empty."""
+        b = _ConcreteStakingBehaviour.__new__(_ConcreteStakingBehaviour)  # type: ignore[type-abstract]
+        b._agent_ids = "[]"
+        mock_ctx = MagicMock()  # type: ignore[type-abstract]
+        mock_ctx.params.on_chain_service_id = 42
+        mock_ctx.params.staking_contract_address = NULL_ADDRESS
+        interact = MagicMock()
+        with (
+            patch.object(
+                type(b), "context", new_callable=PropertyMock, return_value=mock_ctx
+            ),
+            patch.object(b, "_staking_contract_interact", interact),
+        ):
+            gen = b._get_agent_ids()
+            with pytest.raises(StopIteration) as exc_info:
+                next(gen)
+        assert exc_info.value.value is True
+        interact.assert_not_called()
+        assert b.agent_ids == "[]"
 
 
 # ---------------------------------------------------------------------------
@@ -1493,6 +1538,29 @@ class TestCheckNewEpoch:
                 next(gen)
             assert exc_info.value.value is False
 
+    def test_zero_staking_contract_reports_no_new_epoch(self) -> None:
+        """With no staking contract, the checkpoint is not read and no epoch change is reported."""
+        b = self._make()
+        b._checkpoint_ts = 0
+        mock_ctx = MagicMock()
+        mock_ctx.params.staking_contract_address = NULL_ADDRESS
+        wait = MagicMock()
+        store = MagicMock()
+
+        with (
+            patch.object(
+                type(b), "context", new_callable=PropertyMock, return_value=mock_ctx
+            ),
+            patch.object(b, "wait_for_condition_with_sleep", wait),
+            patch.object(b, "store_timestamp", store),
+        ):
+            gen = b.check_new_epoch()
+            with pytest.raises(StopIteration) as exc_info:
+                next(gen)
+        assert exc_info.value.value is False
+        wait.assert_not_called()
+        store.assert_not_called()
+
     def test_first_period_stored_invalidated(self) -> None:
         """First period with different stored timestamp detects change."""
         b = self._make()
@@ -1623,6 +1691,47 @@ class TestAsyncAct:
             with pytest.raises(StopIteration):
                 next(gen)
         mock_set_done.assert_called_once()
+
+    def test_zero_staking_contract_sends_unstaked_payload_without_calls(
+        self,
+    ) -> None:
+        """With no staking contract, the round gets an UNSTAKED payload and no contract is called."""
+        b = self._make()
+        mock_ctx = MagicMock()
+        mock_ctx.agent_address = "agent_0"
+        mock_ctx.params.on_chain_service_id = 7
+        mock_ctx.params.staking_contract_address = NULL_ADDRESS
+        interact = MagicMock(side_effect=AssertionError("staking contract called"))
+
+        with (
+            patch.object(
+                type(b), "context", new_callable=PropertyMock, return_value=mock_ctx
+            ),
+            patch.object(
+                type(b),
+                "behaviour_id",
+                new_callable=PropertyMock,
+                return_value="test",
+            ),
+            patch.object(b, "_staking_contract_interact", interact),
+            patch.object(b, "contract_interact", interact),
+            patch(
+                "packages.valory.skills.staking_abci.behaviours.CallCheckpointPayload"
+            ) as mock_payload,
+            patch.object(b, "send_a2a_transaction", _noop_gen),
+            patch.object(b, "wait_until_round_end", _noop_gen),
+            patch.object(b, "set_done", MagicMock()),
+        ):
+            gen = b.async_act()
+            with pytest.raises(StopIteration):
+                next(gen)
+
+        interact.assert_not_called()
+        args = mock_payload.call_args.args
+        assert args[2] is None  # no checkpoint tx
+        assert args[3] == StakingState.UNSTAKED.value
+        assert args[5] is False  # is_checkpoint_reached
+        assert args[6] == "[]"  # agent ids
 
     @pytest.mark.parametrize(
         "should_call, expected_tx_hex", [(True, "0xtxhex"), (False, None)]

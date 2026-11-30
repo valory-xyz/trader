@@ -25,10 +25,17 @@ from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import MagicMock, PropertyMock, patch
 
+import pytest
 import yaml
 
 from packages.valory.skills.agent_topup_abci.rounds import Event as AgentTopUpEvent
 from packages.valory.skills.chatui_abci.models import ChatuiParams
+from packages.valory.skills.decision_maker_abci.behaviours.polymarket_reedem import (
+    PolymarketRedeemBehaviour,
+)
+from packages.valory.skills.decision_maker_abci.behaviours.storage_manager import (
+    StorageManagerBehaviour,
+)
 from packages.valory.skills.decision_maker_abci.models import (
     SharedState as BaseSharedState,
 )
@@ -113,6 +120,42 @@ def test_the_chat_can_read_mechs_through_the_composed_context() -> None:
     } <= set(models)
     assert models["params"]["class_name"] == "TraderParams"
     assert "marketplace_api_url" in models["params"]["args"]
+
+
+def test_composed_params_let_the_polymarket_redeem_skip_mech_setup(
+    tmp_path: Path,
+) -> None:
+    """With trading disabled in the composed params, the redeem sets up no mech tools or policy.
+
+    :param tmp_path: pytest tmp dir fixture, used as the params' ``store_path``.
+    """
+    config = yaml.safe_load(
+        (Path(__file__).parents[1] / "skill.yaml").read_text(encoding="utf-8")
+    )
+    args = {
+        **config["models"]["params"]["args"],
+        "disable_trading": True,
+        "store_path": str(tmp_path),
+    }
+
+    params = TraderParams(skill_context=MagicMock(), name="params", **args)
+    behaviour = object.__new__(PolymarketRedeemBehaviour)
+    behaviour.__dict__["_context"] = MagicMock(params=params)
+
+    with (
+        patch.object(
+            PolymarketRedeemBehaviour,
+            "synchronized_data",
+            new_callable=PropertyMock,
+            return_value=MagicMock(is_policy_set=False, is_marketplace_v2=False),
+        ),
+        patch.object(StorageManagerBehaviour, "_setup_policy_and_tools") as base_setup,
+    ):
+        with pytest.raises(StopIteration) as stop:
+            next(behaviour._setup_policy_and_tools())
+
+    assert stop.value.value is True
+    base_setup.assert_not_called()
 
 
 class TestSharedState:

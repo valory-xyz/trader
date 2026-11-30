@@ -793,6 +793,7 @@ def _build_decision_maker_params_kwargs() -> dict:
         "exclude_neg_risk_markets": False,
         "enable_market_ranking": False,
         "ranking_min_score": 0.5,
+        "disable_trading": False,
     }
 
 
@@ -848,6 +849,28 @@ class TestDecisionMakerParams:
             pytest.raises(ValueError, match="must be at least 1"),
         ):
             DecisionMakerParams(**kwargs)
+
+    def test_disable_trading_read_from_kwargs(self) -> None:
+        """Test that a standalone decision maker reads ``disable_trading`` itself."""
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["disable_trading"] = True
+        with patch.object(
+            DecisionMakerParams.__mro__[1], "__init__", return_value=None
+        ):
+            params = DecisionMakerParams(**kwargs)
+        assert params.disable_trading is True
+
+    def test_disable_trading_kept_when_already_set(self) -> None:
+        """Test that a value set earlier in a composed params MRO is kept."""
+        kwargs = _build_decision_maker_params_kwargs()
+        del kwargs["disable_trading"]
+        params = object.__new__(DecisionMakerParams)
+        params.disable_trading = True  # type: ignore[misc]
+        with patch.object(
+            DecisionMakerParams.__mro__[1], "__init__", return_value=None
+        ):
+            params.__init__(**kwargs)  # type: ignore[misc]
+        assert params.disable_trading is True
 
     def test_full_init(self) -> None:
         """Test DecisionMakerParams.__init__ with all required kwargs."""

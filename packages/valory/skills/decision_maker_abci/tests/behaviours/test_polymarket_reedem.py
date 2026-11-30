@@ -34,6 +34,7 @@ from packages.valory.connections.polymarket_client.relayer_proxy import (
 )
 from packages.valory.connections.polymarket_client.tests import test_connection as pm
 from packages.valory.skills.agent_performance_summary_abci.feed import EventType
+from packages.valory.skills.decision_maker_abci.behaviours.base import ZERO_ADDRESS
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_reedem import (
     BLOCK_NUMBER_KEY,
     DEFAULT_TO_BLOCK,
@@ -50,6 +51,8 @@ from packages.valory.skills.decision_maker_abci.policy import (
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+MECH_ADDRESS = "0x77af31De935740567Cf4fF1986D04B2c964A786a"
 
 
 def _noop_gen():  # type: ignore[no-untyped-def]
@@ -91,6 +94,9 @@ def _make_behaviour():  # type: ignore[no-untyped-def]
 
     context = MagicMock()
     context.agent_address = "test_agent"
+    context.params.disable_trading = False
+    context.params.mech_contract_address = MECH_ADDRESS
+    context.benchmarking_mode.enabled = False
     behaviour.__dict__["_context"] = context
     # No DepositWallet unless a test gives one.
     behaviour._resolve_deposit_wallet = lambda: None  # type: ignore[method-assign]
@@ -572,6 +578,147 @@ class TestSetupPolicyAndTools:
                     result = e.value
 
         assert result is True
+        mock_super.assert_called_once()
+
+    @pytest.mark.parametrize("mech_address", [MECH_ADDRESS, ZERO_ADDRESS])
+    def test_trading_disabled_skips_setup_and_logs_info(
+        self, mech_address: str
+    ) -> None:
+        """With trading disabled and no policy, setup is skipped and logs info, whatever the mech.
+
+        :param mech_address: the configured mech contract address.
+        """
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = True
+        behaviour.context.params.mech_contract_address = mech_address
+        behaviour._get_tools = MagicMock()  # type: ignore[method-assign]
+        behaviour._maybe_publish_suitable_tools = MagicMock()  # type: ignore[method-assign]
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(
+                is_policy_set=False, is_marketplace_v2=False
+            )
+            with patch(
+                "packages.valory.skills.decision_maker_abci.behaviours.storage_manager.StorageManagerBehaviour._setup_policy_and_tools"
+            ) as mock_super:
+                result = _run(behaviour._setup_policy_and_tools())
+
+        assert result is True
+        mock_super.assert_not_called()
+        behaviour._get_tools.assert_not_called()  # type: ignore[attr-defined]
+        behaviour._maybe_publish_suitable_tools.assert_not_called()  # type: ignore[attr-defined]
+        behaviour.context.logger.warning.assert_not_called()
+        behaviour.context.logger.info.assert_called_once_with(
+            "Trading is disabled: redeeming without setting up a policy."
+        )
+
+    def test_trading_disabled_on_v2_still_fetches_and_publishes_tools(self) -> None:
+        """On marketplace V2, the skipped setup still loads the tools and publishes them for the ChatUI."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = True
+        calls = []
+
+        def fake_get_tools():  # type: ignore[no-untyped-def]
+            """Stand in for the V2 branch of _get_tools."""
+            calls.append("get_tools")
+            behaviour._mech_tools = {"tool1"}
+            yield
+
+        def fake_publish():  # type: ignore[no-untyped-def]
+            """Spy standing in for _maybe_publish_suitable_tools."""
+            calls.append("publish")
+            yield
+
+        behaviour._get_tools = fake_get_tools  # type: ignore[method-assign]
+        behaviour._maybe_publish_suitable_tools = fake_publish  # type: ignore[method-assign]
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(
+                is_policy_set=False, is_marketplace_v2=True
+            )
+            with patch(
+                "packages.valory.skills.decision_maker_abci.behaviours.storage_manager.StorageManagerBehaviour._setup_policy_and_tools"
+            ) as mock_super:
+                result = _run(behaviour._setup_policy_and_tools())
+
+        assert result is True
+        mock_super.assert_not_called()
+        assert calls == ["get_tools", "publish"]
+        assert behaviour._mech_tools == {"tool1"}
+
+    @pytest.mark.parametrize(
+        ("mech_address", "is_marketplace_v2", "benchmarking", "skips"),
+        [
+            (ZERO_ADDRESS, False, False, True),
+            (ZERO_ADDRESS, True, False, False),
+            (ZERO_ADDRESS, False, True, False),
+            (MECH_ADDRESS, False, False, False),
+        ],
+    )
+    def test_skips_setup_only_when_the_v1_mech_lookup_cannot_answer(
+        self,
+        mech_address: str,
+        is_marketplace_v2: bool,
+        benchmarking: bool,
+        skips: bool,
+    ) -> None:
+        """With trading on, setup is skipped only when the V1 lookup would query the zero address.
+
+        :param mech_address: the configured mech contract address.
+        :param is_marketplace_v2: whether the synced data says marketplace V2.
+        :param benchmarking: whether benchmarking mode is enabled.
+        :param skips: whether the base mech/policy setup is expected to be skipped.
+        """
+        behaviour = _make_behaviour()
+        behaviour.context.params.mech_contract_address = mech_address
+        behaviour.context.benchmarking_mode.enabled = benchmarking
+        behaviour._get_tools = MagicMock()  # type: ignore[method-assign]
+        behaviour._maybe_publish_suitable_tools = MagicMock()  # type: ignore[method-assign]
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(
+                is_policy_set=False, is_marketplace_v2=is_marketplace_v2
+            )
+            with patch(
+                "packages.valory.skills.decision_maker_abci.behaviours.storage_manager.StorageManagerBehaviour._setup_policy_and_tools"
+            ) as mock_super:
+                mock_super.return_value = _return_gen(True)
+                result = _run(behaviour._setup_policy_and_tools())
+
+        assert result is True
+        assert mock_super.called is not skips
+        if skips:
+            behaviour._get_tools.assert_not_called()  # type: ignore[attr-defined]
+            behaviour._maybe_publish_suitable_tools.assert_not_called()  # type: ignore[attr-defined]
+        assert behaviour.context.logger.warning.called is skips
+        if skips:
+            warning = behaviour.context.logger.warning.call_args[0][0]
+            assert mech_address in warning
+
+    def test_uses_synced_policy_when_trading_disabled(self) -> None:
+        """A policy already in synced data is loaded even with trading disabled."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = True
+        policy = _make_policy()
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(
+                is_policy_set=True,
+                policy=policy,
+                available_mech_tools={"tool1"},
+            )
+            result = _run(behaviour._setup_policy_and_tools())
+
+        assert result is True
+        assert behaviour._policy is policy
 
 
 # ---------------------------------------------------------------------------
@@ -1610,6 +1757,117 @@ class TestAsyncAct:
 
         behaviour._record_feed_event.assert_not_called()  # type: ignore[attr-defined]
         assert behaviour.context.state.polymarket_builder_redeems_pending == pending
+
+    @pytest.mark.parametrize(
+        ("disable_trading", "mech_address"),
+        [(True, MECH_ADDRESS), (False, ZERO_ADDRESS)],
+    )
+    def test_async_act_without_policy_redeems_without_tools(
+        self, disable_trading: bool, mech_address: str
+    ) -> None:
+        """With no policy and trading disabled or no mech, redeem runs without tools and keeps utilized tools.
+
+        :param disable_trading: whether trading is disabled.
+        :param mech_address: the configured mech contract address.
+        """
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = disable_trading
+        behaviour.context.params.mech_contract_address = mech_address
+        behaviour.context.params.polymarket_builder_program_enabled = True
+        behaviour._utilized_tools = {"0xcond": "tool1"}
+        behaviour._fetch_redeemable_positions = lambda: _return_gen(  # type: ignore[method-assign]
+            [_position("0xcond", 2, 1)]
+        )
+        behaviour._redeem_via_builder = MagicMock(  # type: ignore[method-assign]
+            side_effect=lambda *args: _noop_gen()
+        )
+        behaviour.finish_behaviour = lambda payload: _noop_gen()  # type: ignore[method-assign]
+        behaviour.payload = None
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(
+                is_policy_set=False, is_marketplace_v2=False
+            )
+            _run(behaviour.async_act())
+
+        behaviour._redeem_via_builder.assert_called_once_with(  # type: ignore[attr-defined]
+            [_position("0xcond", 2, 1)],
+            "[]",
+            None,
+            json.dumps({"0xcond": "tool1"}),
+        )
+
+    def test_async_act_trading_disabled_on_v2_sends_the_tools(self) -> None:
+        """With trading disabled, no policy and V2, the payload carries the tools instead of clearing them."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = True
+        behaviour.context.params.polymarket_builder_program_enabled = True
+        behaviour._utilized_tools = {"0xcond": "tool1"}
+
+        def fake_get_tools():  # type: ignore[no-untyped-def]
+            """Stand in for the V2 branch of _get_tools."""
+            behaviour._mech_tools = {"tool1"}
+            yield
+
+        behaviour._get_tools = fake_get_tools  # type: ignore[method-assign]
+        behaviour._maybe_publish_suitable_tools = lambda: _noop_gen()  # type: ignore[method-assign]
+        behaviour._fetch_redeemable_positions = lambda: _return_gen(  # type: ignore[method-assign]
+            [_position("0xcond", 2, 1)]
+        )
+        behaviour._redeem_via_builder = MagicMock(  # type: ignore[method-assign]
+            side_effect=lambda *args: _noop_gen()
+        )
+        behaviour.finish_behaviour = lambda payload: _noop_gen()  # type: ignore[method-assign]
+        behaviour.payload = None
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(
+                is_policy_set=False, is_marketplace_v2=True
+            )
+            _run(behaviour.async_act())
+
+        behaviour._redeem_via_builder.assert_called_once_with(  # type: ignore[attr-defined]
+            [_position("0xcond", 2, 1)],
+            json.dumps(["tool1"]),
+            None,
+            json.dumps({"0xcond": "tool1"}),
+        )
+
+    def test_async_act_trading_disabled_with_synced_policy_keeps_it(self) -> None:
+        """With trading disabled but a policy synced, redeem keeps the tools and updates accuracy."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.disable_trading = True
+        behaviour.context.params.polymarket_builder_program_enabled = True
+        policy = _make_policy()
+        behaviour._policy = policy
+        behaviour._mech_tools = {"tool1"}
+        behaviour._utilized_tools = {"0xcond": "tool1"}
+        behaviour._setup_policy_and_tools = lambda: _return_gen(True)  # type: ignore[method-assign]
+        behaviour._fetch_redeemable_positions = lambda: _return_gen(  # type: ignore[method-assign]
+            [_position("0xcond", 2, 1)]
+        )
+        behaviour._redeem_via_builder = MagicMock(  # type: ignore[method-assign]
+            side_effect=lambda *args: _noop_gen()
+        )
+        behaviour.finish_behaviour = lambda payload: _noop_gen()  # type: ignore[method-assign]
+        behaviour.payload = None
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(is_policy_set=True)
+            _run(behaviour.async_act())
+
+        behaviour._redeem_via_builder.assert_called_once_with(  # type: ignore[attr-defined]
+            [_position("0xcond", 2, 1)],
+            json.dumps(["tool1"]),
+            policy.serialize(),
+            json.dumps({}),
+        )
 
     def test_async_act_setup_fails(self) -> None:
         """Should return early when _setup_policy_and_tools fails."""

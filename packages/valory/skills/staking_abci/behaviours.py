@@ -177,6 +177,11 @@ class StakingInteractBaseBehaviour(BaseBehaviour, ABC):
         return self.params.staking_contract_address
 
     @property
+    def has_staking_contract(self) -> bool:
+        """Whether a staking contract is configured; on ``no_staking`` it is the zero address."""
+        return self.staking_contract_address != NULL_ADDRESS
+
+    @property
     def mech_activity_checker_contract(self) -> str:
         """Get the staking contract address."""
         return self.params.mech_activity_checker_contract
@@ -403,6 +408,14 @@ class StakingInteractBaseBehaviour(BaseBehaviour, ABC):
 
     def _check_service_staked(self) -> WaitableConditionType:
         """Check whether the service is staked."""
+        if not self.has_staking_contract:
+            self.context.logger.warning(
+                "staking_contract_address is the zero address for service "
+                f"{self.params.on_chain_service_id}. Assuming service status "
+                "'UNSTAKED' (expected only on no_staking)."
+            )
+            return True
+
         service_id = self.params.on_chain_service_id
         if service_id is None:
             self.context.logger.warning(
@@ -489,7 +502,7 @@ class StakingInteractBaseBehaviour(BaseBehaviour, ABC):
 
     def _get_agent_ids(self) -> WaitableConditionType:
         """Get the service information to retrieve the agent ids."""
-        if not self.ensure_service_id():
+        if not self.has_staking_contract or not self.ensure_service_id():
             return True
 
         status = yield from self._staking_contract_interact(
@@ -790,6 +803,9 @@ class CallCheckpointBehaviour(
 
     def check_new_epoch(self) -> Generator[None, None, bool]:
         """Check if a new epoch has been reached."""
+        if not self.has_staking_contract:
+            return False
+
         yield from self.wait_for_condition_with_sleep(self._get_ts_checkpoint)
         stored_timestamp_invalidated = False
 
