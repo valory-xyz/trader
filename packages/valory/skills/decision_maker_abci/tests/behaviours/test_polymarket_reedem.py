@@ -34,6 +34,7 @@ from packages.valory.connections.polymarket_client.relayer_proxy import (
 )
 from packages.valory.connections.polymarket_client.tests import test_connection as pm
 from packages.valory.skills.agent_performance_summary_abci.feed import EventType
+from packages.valory.skills.decision_maker_abci.behaviours.base import ZERO_ADDRESS
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_reedem import (
     BLOCK_NUMBER_KEY,
     DEFAULT_TO_BLOCK,
@@ -50,6 +51,8 @@ from packages.valory.skills.decision_maker_abci.policy import (
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+MECH_ADDRESS = "0x77af31De935740567Cf4fF1986D04B2c964A786a"
 
 
 def _noop_gen():  # type: ignore[no-untyped-def]
@@ -92,6 +95,8 @@ def _make_behaviour():  # type: ignore[no-untyped-def]
     context = MagicMock()
     context.agent_address = "test_agent"
     context.params.disable_trading = False
+    context.params.mech_contract_address = MECH_ADDRESS
+    context.benchmarking_mode.enabled = False
     behaviour.__dict__["_context"] = context
     # No DepositWallet unless a test gives one.
     behaviour._resolve_deposit_wallet = lambda: None  # type: ignore[method-assign]
@@ -591,6 +596,48 @@ class TestSetupPolicyAndTools:
 
         assert result is True
         mock_super.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("mech_address", "is_marketplace_v2", "benchmarking", "skips"),
+        [
+            (ZERO_ADDRESS, False, False, True),
+            (ZERO_ADDRESS, True, False, False),
+            (ZERO_ADDRESS, False, True, False),
+            (MECH_ADDRESS, False, False, False),
+        ],
+    )
+    def test_skips_setup_only_when_the_v1_mech_lookup_cannot_answer(
+        self,
+        mech_address: str,
+        is_marketplace_v2: bool,
+        benchmarking: bool,
+        skips: bool,
+    ) -> None:
+        """With trading on, setup is skipped only when the V1 lookup would query the zero address.
+
+        :param mech_address: the configured mech contract address.
+        :param is_marketplace_v2: whether the synced data says marketplace V2.
+        :param benchmarking: whether benchmarking mode is enabled.
+        :param skips: whether the base mech/policy setup is expected to be skipped.
+        """
+        behaviour = _make_behaviour()
+        behaviour.context.params.mech_contract_address = mech_address
+        behaviour.context.benchmarking_mode.enabled = benchmarking
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(
+                is_policy_set=False, is_marketplace_v2=is_marketplace_v2
+            )
+            with patch(
+                "packages.valory.skills.decision_maker_abci.behaviours.storage_manager.StorageManagerBehaviour._setup_policy_and_tools"
+            ) as mock_super:
+                mock_super.return_value = _return_gen(True)
+                result = _run(behaviour._setup_policy_and_tools())
+
+        assert result is True
+        assert mock_super.called is not skips
 
     def test_uses_synced_policy_when_trading_disabled(self) -> None:
         """A policy already in synced data is loaded even with trading disabled."""
@@ -1668,6 +1715,36 @@ class TestAsyncAct:
             type(behaviour), "synchronized_data", new_callable=PropertyMock
         ) as mock_sd:
             mock_sd.return_value = MagicMock(is_policy_set=False)
+            _run(behaviour.async_act())
+
+        behaviour._redeem_via_builder.assert_called_once_with(  # type: ignore[attr-defined]
+            [_position("0xcond", 2, 1)],
+            "[]",
+            None,
+            json.dumps({"0xcond": "tool1"}),
+        )
+
+    def test_async_act_zero_mech_without_policy_redeems(self) -> None:
+        """With trading on but no mech configured and no policy, redeem runs without tools."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.mech_contract_address = ZERO_ADDRESS
+        behaviour.context.params.polymarket_builder_program_enabled = True
+        behaviour._utilized_tools = {"0xcond": "tool1"}
+        behaviour._fetch_redeemable_positions = lambda: _return_gen(  # type: ignore[method-assign]
+            [_position("0xcond", 2, 1)]
+        )
+        behaviour._redeem_via_builder = MagicMock(  # type: ignore[method-assign]
+            side_effect=lambda *args: _noop_gen()
+        )
+        behaviour.finish_behaviour = lambda payload: _noop_gen()  # type: ignore[method-assign]
+        behaviour.payload = None
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(
+                is_policy_set=False, is_marketplace_v2=False
+            )
             _run(behaviour.async_act())
 
         behaviour._redeem_via_builder.assert_called_once_with(  # type: ignore[attr-defined]

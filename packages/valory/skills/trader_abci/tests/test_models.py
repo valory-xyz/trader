@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import MagicMock, PropertyMock, patch
 
+import pytest
 import yaml
 
 from packages.valory.skills.agent_topup_abci.rounds import Event as AgentTopUpEvent
@@ -150,14 +151,10 @@ def test_composed_params_let_the_polymarket_redeem_skip_mech_setup(
         ),
         patch.object(StorageManagerBehaviour, "_setup_policy_and_tools") as base_setup,
     ):
-        setup = behaviour._setup_policy_and_tools()
-        try:
-            while True:
-                next(setup)
-        except StopIteration as stop:
-            succeeded = stop.value
+        with pytest.raises(StopIteration) as stop:
+            next(behaviour._setup_policy_and_tools())
 
-    assert succeeded is True
+    assert stop.value.value is True
     base_setup.assert_not_called()
 
 

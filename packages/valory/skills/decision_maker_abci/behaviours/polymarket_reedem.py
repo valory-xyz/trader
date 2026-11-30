@@ -39,7 +39,10 @@ from packages.valory.skills.agent_performance_summary_abci.feed import (
     format_amount,
     market_url,
 )
-from packages.valory.skills.decision_maker_abci.behaviours.base import MultisendBatch
+from packages.valory.skills.decision_maker_abci.behaviours.base import (
+    MultisendBatch,
+    ZERO_ADDRESS,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
     PolymarketDepositWalletBehaviour,
 )
@@ -322,16 +325,28 @@ class PolymarketRedeemBehaviour(
             return True
         if self._redeems_without_policy:
             self.context.logger.info(
-                "Trading is disabled: redeeming without mech tools or a policy."
+                "Trading is disabled or no mech is configured: "
+                "redeeming without mech tools or a policy."
             )
             return True
         status = yield from super()._setup_policy_and_tools()
         return status
 
     @property
+    def _mech_lookup_cannot_answer(self) -> bool:
+        """Whether the V1 mech lookup would query the zero address, which never answers."""
+        return (
+            not self.benchmarking_mode.enabled
+            and not self.synchronized_data.is_marketplace_v2
+            and self.params.mech_contract_address == ZERO_ADDRESS
+        )
+
+    @property
     def _redeems_without_policy(self) -> bool:
         """Whether this redeem skips the mech tools and the policy, which only trading needs."""
-        return self.params.disable_trading and not self.synchronized_data.is_policy_set
+        return not self.synchronized_data.is_policy_set and (
+            self.params.disable_trading or self._mech_lookup_cannot_answer
+        )
 
     def async_act(self) -> Generator:
         """Do the action."""
@@ -361,11 +376,7 @@ class PolymarketRedeemBehaviour(
                 f"Fetched {len(redeemable_positions)} redeemable positions"
             )
 
-            # Update the e-greedy policy's accuracy store for every winning position
-            # whose conditionId is recorded in utilized_tools.  All positions returned
-            # by the Polymarket API with redeemable=True are winning positions, so the
-            # update is always called with winning=True.  This mirrors
-            # RedeemInfoBehaviour._update_policy in reedem.py for Omen.
+            # Credit each settled position's tool by outcome; skipped without a policy.
             if not without_policy:
                 self._update_policy_for_redeemable_positions(redeemable_positions)
             # A V2 row with no value or no PositionManager balance has nothing
