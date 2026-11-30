@@ -115,6 +115,25 @@ def test_the_chat_can_read_mechs_through_the_composed_context() -> None:
     assert "marketplace_api_url" in models["params"]["args"]
 
 
+def test_composed_params_share_disable_trading(tmp_path: Path) -> None:
+    """Both the stop-trading check and the redeem read `disable_trading` from one composed params.
+
+    :param tmp_path: pytest tmp dir fixture, used as the params' ``store_path``.
+    """
+    config = yaml.safe_load(
+        (Path(__file__).parents[1] / "skill.yaml").read_text(encoding="utf-8")
+    )
+    args = {
+        **config["models"]["params"]["args"],
+        "disable_trading": True,
+        "store_path": str(tmp_path),
+    }
+
+    params = TraderParams(skill_context=MagicMock(), name="params", **args)
+
+    assert params.disable_trading is True
+
+
 class TestSharedState:
     """Tests for the SharedState model."""
 
