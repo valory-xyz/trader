@@ -574,7 +574,6 @@ class TestSetupPolicyAndTools:
 
         assert result is True
 
-
     def test_skips_mech_and_policy_setup_when_trading_disabled(self) -> None:
         """With trading disabled and no policy, setup succeeds without mech discovery."""
         behaviour = _make_behaviour()
