@@ -580,32 +580,17 @@ class TestSetupPolicyAndTools:
         assert result is True
         mock_super.assert_called_once()
 
-    def test_skips_mech_and_policy_setup_when_trading_disabled(self) -> None:
-        """With trading disabled and no policy, setup succeeds without mech discovery."""
+    @pytest.mark.parametrize("mech_address", [MECH_ADDRESS, ZERO_ADDRESS])
+    def test_trading_disabled_skips_setup_and_logs_info(
+        self, mech_address: str
+    ) -> None:
+        """With trading disabled and no policy, setup is skipped and logs info, whatever the mech.
+
+        :param mech_address: the configured mech contract address.
+        """
         behaviour = _make_behaviour()
         behaviour.context.params.disable_trading = True
-
-        with patch.object(
-            type(behaviour), "synchronized_data", new_callable=PropertyMock
-        ) as mock_sd:
-            mock_sd.return_value = MagicMock(is_policy_set=False)
-            with patch(
-                "packages.valory.skills.decision_maker_abci.behaviours.storage_manager.StorageManagerBehaviour._setup_policy_and_tools"
-            ) as mock_super:
-                result = _run(behaviour._setup_policy_and_tools())
-
-        assert result is True
-        mock_super.assert_not_called()
-        behaviour.context.logger.warning.assert_not_called()
-        behaviour.context.logger.info.assert_called_once_with(
-            "Trading is disabled: redeeming without mech tools or a policy."
-        )
-
-    def test_withdrawal_only_with_zero_mech_logs_info_not_warning(self) -> None:
-        """Trading disabled with a zero mech is withdrawal-only mode, not a misconfiguration."""
-        behaviour = _make_behaviour()
-        behaviour.context.params.disable_trading = True
-        behaviour.context.params.mech_contract_address = ZERO_ADDRESS
+        behaviour.context.params.mech_contract_address = mech_address
 
         with patch.object(
             type(behaviour), "synchronized_data", new_callable=PropertyMock
@@ -1728,38 +1713,21 @@ class TestAsyncAct:
         behaviour._record_feed_event.assert_not_called()  # type: ignore[attr-defined]
         assert behaviour.context.state.polymarket_builder_redeems_pending == pending
 
-    def test_async_act_trading_disabled_without_policy_redeems(self) -> None:
-        """With trading disabled and no policy, redeem runs and keeps utilized tools."""
+    @pytest.mark.parametrize(
+        ("disable_trading", "mech_address"),
+        [(True, MECH_ADDRESS), (False, ZERO_ADDRESS)],
+    )
+    def test_async_act_without_policy_redeems_without_tools(
+        self, disable_trading: bool, mech_address: str
+    ) -> None:
+        """With no policy and trading disabled or no mech, redeem runs without tools and keeps utilized tools.
+
+        :param disable_trading: whether trading is disabled.
+        :param mech_address: the configured mech contract address.
+        """
         behaviour = _make_behaviour()
-        behaviour.context.params.disable_trading = True
-        behaviour._utilized_tools = {"0xcond": "tool1"}
-        behaviour._fetch_redeemable_positions = lambda: _return_gen(  # type: ignore[method-assign]
-            [_position("0xcond", 2, 1)]
-        )
-        behaviour._redeem_via_builder = MagicMock(  # type: ignore[method-assign]
-            side_effect=lambda *args: _noop_gen()
-        )
-        behaviour.finish_behaviour = lambda payload: _noop_gen()  # type: ignore[method-assign]
-        behaviour.payload = None
-        behaviour.context.params.polymarket_builder_program_enabled = True
-
-        with patch.object(
-            type(behaviour), "synchronized_data", new_callable=PropertyMock
-        ) as mock_sd:
-            mock_sd.return_value = MagicMock(is_policy_set=False)
-            _run(behaviour.async_act())
-
-        behaviour._redeem_via_builder.assert_called_once_with(  # type: ignore[attr-defined]
-            [_position("0xcond", 2, 1)],
-            "[]",
-            None,
-            json.dumps({"0xcond": "tool1"}),
-        )
-
-    def test_async_act_zero_mech_without_policy_redeems(self) -> None:
-        """With trading on but no mech configured and no policy, redeem runs without tools."""
-        behaviour = _make_behaviour()
-        behaviour.context.params.mech_contract_address = ZERO_ADDRESS
+        behaviour.context.params.disable_trading = disable_trading
+        behaviour.context.params.mech_contract_address = mech_address
         behaviour.context.params.polymarket_builder_program_enabled = True
         behaviour._utilized_tools = {"0xcond": "tool1"}
         behaviour._fetch_redeemable_positions = lambda: _return_gen(  # type: ignore[method-assign]
