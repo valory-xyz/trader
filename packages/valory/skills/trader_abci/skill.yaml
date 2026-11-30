@@ -21,7 +21,7 @@ fingerprint:
   tests/test_dialogues.py: bafybeibatogwoj6ieapcbiwonij6vskhogc65vfv53tyauqzeyiwmnd2im
   tests/test_handlers.py: bafybeiaefv3pma4k2pijbencnortuo5jl2qodeff7o2bjb3t26y7rahovq
   tests/test_models.py: bafybeihvrjyzg4zg7kkiehebfsoghvtkibf554zl5kcmonyqvwzok3ehpq
-  tests/test_no_staking_cycle.py: bafybeiht7n5d4ve6a4ctaxysmal5brbgwbok2bi6wrvshtvpkpd7el4kha
+  tests/test_no_staking_cycle.py: bafybeiegp2ggrpb34ccngolpodn3rhhzvm7cwvkiqflsrby3wg4xel7qim
   ui-build/omenstrat/README.md: bafybeiccodprvjsh5ejknb7iixrmfvz7igogs57mbkwmeiyq34m2xw22py
   ui-build/omenstrat/assets/index-DNMr_pWR.js: bafybeidrkrdrelma2gruya4o2e66hr5vkm3xmr5iumrxahxjg7rc4zljfy
   ui-build/omenstrat/favicon.ico: bafybeifxjqwpttoghgfbukdabbbex2etjr2x6j274fckatcttdqiduczzm
@@ -48,11 +48,11 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/market_manager_abci:0.1.0:bafybeigofutmfhbw4yzrpruyv5pbqd4lki4ymp3bfglhurybl3ukgohjxu
-- valory/decision_maker_abci:0.1.0:bafybeifryih6m367ikpuubsymfodij5yrpcwa5tnhzdkxoip2saopn2hum
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeigksrytik5h4i4vzq4anwvup54pssco2wtoqmbkoayr4irth24pxy
-- valory/staking_abci:0.1.0:bafybeiaejxwgy7q5665puml7sbpgybl32z2xkihubab5jdar6z6cvjpo3y
+- valory/decision_maker_abci:0.1.0:bafybeicnoyuxsp26isodpk5xa4cdsat3hdousgyzmjdofbtd3x5zhwnyjq
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeiaye57dimje7vciglrcaafjocbastggjsdlwn5kxospaqr5nwa2rm
+- valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeihgvibxjcjgpnq7yz5ixpgbgmszs2n6uz2foyap2yn3n2fyu7hfju
+- valory/check_stop_trading_abci:0.1.0:bafybeigo2k333j55l7aseouhhcoykrokdjgpnoolyu36shqyl4rkwbumzm
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/chatui_abci:0.1.0:bafybeibc3detyfv5xa2bf6oracgjlmae2rwdv6szboismicueorn6ez2vi
 - valory/agent_performance_summary_abci:0.1.0:bafybeih7zzfsszbe6574qchfrtwzogleohian53eqikahgi3cef45qipyu
