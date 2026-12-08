@@ -70,13 +70,13 @@ skills:
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeibmj7zqansjc37rfr6dj5y7hoztixnesxulynkavz4wezaeeepmyq
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeic5cl5uguhbqxo3f6akuxxsjm7lgatgshjxqu5b7tkr2k55jzwbsa
 - valory/market_manager_abci:0.1.0:bafybeigofutmfhbw4yzrpruyv5pbqd4lki4ymp3bfglhurybl3ukgohjxu
-- valory/decision_maker_abci:0.1.0:bafybeihxsrvabeqb22usmuqeqgxp4a4alfc2gudnnh7o6kn4thgublg3im
-- valory/trader_abci:0.1.0:bafybeiakmj3wczxuxeg3o2uaibdmddxklkypsh4eoev6hozjhciflwu7eq
-- valory/staking_abci:0.1.0:bafybeiacwtkg4rusnrp4ur7a3r4yqrp2fwlabohna7246mp2zea5z5obum
+- valory/decision_maker_abci:0.1.0:bafybeiaxbhkncpugxr5cgcbblnwfia4plglz3c4szqcmjw3hatfpv6bgfa
+- valory/trader_abci:0.1.0:bafybeicuzxbkm2dg7jf4qlqsojcpdouqlcpjoqfmgpngrfyw2w6g7i2kyy
+- valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeibsbbpd7gx2o3froxxo6bbj2k2pldmmwrh3ml3gvxttk25ttkeypu
+- valory/check_stop_trading_abci:0.1.0:bafybeiadadq6kdqiigjylhqlsskfi6wfqirq2ys4m7slsliykn6ijo4yg4
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/chatui_abci:0.1.0:bafybeig2zyla57q7m7dtd56hvho5jhbtsw5k4l5gps7pcyffld2iqqqfty
 - valory/agent_performance_summary_abci:0.1.0:bafybeih7zzfsszbe6574qchfrtwzogleohian53eqikahgi3cef45qipyu
@@ -580,6 +580,7 @@ config:
   mech_facilitator_base_url: ${MECH_FACILITATOR_BASE_URL:str:https://x402.olas.autonolas.tech}
   mech_standard_route: ${MECH_STANDARD_ROUTE:bool:true}
   mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:dict:{"gnosis":"0x0E43bEF3472DB83D7418f76947F64159748B78a7","polygon":"0x7390dD0cDB8ae7d3744B409AB1b9326417Aa11E1"}}
+  mech_facilitator_payment_types: ${MECH_FACILITATOR_PAYMENT_TYPES:dict:{"gnosis":"ba699a34be8fe0e7725e93dcbce1701b0211a8ca61330aaeb8a05bf2ec7abed1","polygon":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}}
   mech_delivery_rate_limits: ${MECH_CHAT_DELIVERY_RATE_LIMITS:dict:{"gnosis":30000000000000000,"polygon":30000}}
   mech_chain: ${MECH_CHAIN_ID:str:gnosis}
   mech_safe_addresses: ${SAFE_CONTRACT_ADDRESSES:dict:{"gnosis":"0x0000000000000000000000000000000000000000"}}

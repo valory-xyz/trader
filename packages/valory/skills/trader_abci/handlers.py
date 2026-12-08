@@ -1095,10 +1095,8 @@ class HttpHandler(BaseHttpHandler):
         :param chain: chain name.
         :return: the 32-byte payment type, or ``None`` when unreadable.
 
-        Read on chain from the configured facilitator mech, the mech every
-        facilitator request on this chain is addressed to, so nothing the
-        facilitator answers decides which pot is funded. The marketplace,
-        and therefore the tracker, still come from configuration.
+        Read on chain from the configured facilitator mech, never from a
+        facilitator answer.
         """
         mech_address = self.params.mech_facilitator_mech_addresses.get(chain)
         if not mech_address:
@@ -1631,8 +1629,6 @@ class HttpHandler(BaseHttpHandler):
 
         The Safe comes from the FSM and the marketplace from configuration, so
         the deposit can only ever target the marketplace the operator set.
-        Which of that marketplace's assets to pay in is the facilitator mech's
-        payment type, read on chain.
         """
         safe_address = self._safe_address_for_payments()
         if not safe_address:

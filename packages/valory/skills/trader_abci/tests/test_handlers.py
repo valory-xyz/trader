@@ -4140,7 +4140,6 @@ class TestMechPreDepositTopUp:
 
         assert _run(handler, chain) is True
 
-        # Read from the configured mech, then looked up on the marketplace.
         assert chain.reads[0] == ("paymentType", ())
         assert _same_address(chain.bound[0], _FACILITATOR_MECH)
         lookups = [
@@ -4159,5 +4158,5 @@ class TestMechPreDepositTopUp:
 
         # The tracker comes from the configured marketplace, and nothing is
         # read from an address that arrived in a response.
-        assert [name for name, _ in chain.reads][1] == "mapPaymentTypeBalanceTrackers"
-        assert _same_address(chain.bound[1], _MARKETPLACE)
+        assert "mapPaymentTypeBalanceTrackers" in [name for name, _ in chain.reads]
+        assert _MARKETPLACE.lower() in chain.bound

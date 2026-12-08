@@ -211,9 +211,12 @@ class TraderParams(
         self.mech_pre_deposit_cap: int = int(kwargs.pop("mech_pre_deposit_cap", 0))
         # The facilitator mech per chain, the one the genai connection sends
         # paid calls to; its on-chain payment type picks the pre-deposit pot.
-        self.mech_facilitator_mech_addresses: Dict[str, str] = dict(
-            kwargs.pop("mech_facilitator_mech_addresses", None) or {}
-        )
+        self.mech_facilitator_mech_addresses: Dict[str, str] = {
+            str(chain).lower(): address
+            for chain, address in (
+                kwargs.pop("mech_facilitator_mech_addresses", None) or {}
+            ).items()
+        }
         # Native balance a top-up must leave the EOA. At or above the agent's
         # own refill threshold in ``fund_requirements``, or a deposit drops the
         # EOA under it and the service reports itself low on funds.
