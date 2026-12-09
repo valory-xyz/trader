@@ -30,7 +30,6 @@ from packages.valory.skills.decision_maker_abci.tests.service_config import (
     repo_root,
 )
 
-
 SERVICE_YAML = repo_root() / "packages/valory/services/polymarket_trader/service.yaml"
 
 BEST_ASK_YES = 0.55

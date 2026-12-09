@@ -43,7 +43,6 @@ from packages.valory.skills.decision_maker_abci.tests.service_config import (
     repo_root,
 )
 
-
 ROOT = repo_root()
 
 # Every config that pins the runtime strategy pointer.

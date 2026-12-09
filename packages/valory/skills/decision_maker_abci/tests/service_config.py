@@ -24,7 +24,6 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-
 # An env-var param with a ``dict:<json>`` payload: ``${dict:{...}}`` (agent
 # default) or ``${VAR:dict:{...}}`` (service override).
 _DICT_RE = re.compile(r"dict:(\{.*\})\}\s*$")
