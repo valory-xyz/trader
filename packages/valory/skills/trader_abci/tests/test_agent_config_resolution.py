@@ -339,59 +339,56 @@ def test_service_http_server_timeout(service: str) -> None:
         assert doc["config"]["timeout"] == expected
 
 
+def _strategies_kwargs(service: str) -> Dict[str, Any]:
+    """Return a service's default ``strategies_kwargs``.
+
+    :param service: the service package name.
+    :return: the resolved default strategy kwargs.
+    """
+    args = _override(_resolve_service(service, {}), "trader_abci")["models"]["params"][
+        "args"
+    ]
+    return args["strategies_kwargs"]
+
+
 @pytest.mark.parametrize("service", ["trader_pearl", "polymarket_trader"])
 def test_service_min_oracle_prob_default(service: str) -> None:
     """Each Pearl service rejects a side its own forecast rates below 0.5.
 
     :param service: the service package name.
     """
-    args = _override(_resolve_service(service, {}), "trader_abci")["models"]["params"][
-        "args"
-    ]
-    assert args["strategies_kwargs"]["min_oracle_prob"] == 0.5
-
-
-def _polymarket_strategies_kwargs() -> Dict[str, Any]:
-    """Return the Polystrat service's default ``strategies_kwargs``.
-
-    :return: the resolved default strategy kwargs.
-    """
-    args = _override(_resolve_service("polymarket_trader", {}), "trader_abci")[
-        "models"
-    ]["params"]["args"]
-    return args["strategies_kwargs"]
+    assert _strategies_kwargs(service)["min_oracle_prob"] == 0.5
 
 
 def test_polymarket_default_edge_band() -> None:
     """The Polystrat default band is [min_edge, 0.15] and not inverted, so kelly trades."""
-    kwargs = _polymarket_strategies_kwargs()
+    kwargs = _strategies_kwargs("polymarket_trader")
     assert kwargs["min_edge"] <= kwargs["max_edge"] == 0.15
 
 
+BEST_ASK_YES = 0.55
+
+
 @pytest.mark.parametrize(
-    "p_yes, placed",
-    [
-        (0.69, True),  # edge 0.14 over the best ask
-        (0.71, False),  # edge 0.16
-        (0.75, False),  # edge 0.20
-    ],
+    "edge, placed",
+    [(0.14, True), (0.16, False), (0.20, False)],
 )
-def test_polymarket_default_max_edge_caps_clob_buys(p_yes: float, placed: bool) -> None:
+def test_polymarket_default_max_edge_caps_clob_buys(edge: float, placed: bool) -> None:
     """Under the Polystrat defaults kelly buys a CLOB side only up to an edge of 0.15.
 
-    :param p_yes: the forecast probability of YES.
+    :param edge: the forecast's edge over the YES best ask.
     :param placed: whether a bet is expected.
     """
-    kwargs = _polymarket_strategies_kwargs()
+    kwargs = _strategies_kwargs("polymarket_trader")
     market = {
         "bankroll": 10_000_000,
-        "p_yes": p_yes,
+        "p_yes": BEST_ASK_YES + edge,
         "market_type": "clob",
-        "price_yes": 0.55,
-        "price_no": 0.45,
+        "price_yes": BEST_ASK_YES,
+        "price_no": 1 - BEST_ASK_YES,
         "token_decimals": 6,  # nosec B105 - USDC decimal places, not a password
         "orderbook_asks_yes": [
-            {"price": "0.55", "size": "100"},
+            {"price": str(BEST_ASK_YES), "size": "100"},
             {"price": "0.57", "size": "100"},
         ],
         "orderbook_asks_no": [{"price": "0.45", "size": "100"}],
