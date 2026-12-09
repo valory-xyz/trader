@@ -81,6 +81,43 @@ class TestTraderParams:
         assert params.polygon_ledger_rpc == "https://polygon-rpc.example.com"
         assert params.use_x402 is True
 
+    @pytest.mark.parametrize(
+        ("configured", "expected"),
+        [
+            ({"Gnosis": "0xabc"}, {"gnosis": "0xabc"}),
+            (
+                {"gnosis": "0xabc", "POLYGON": "0xdef"},
+                {"gnosis": "0xabc", "polygon": "0xdef"},
+            ),
+            ({}, {}),
+            (None, {}),
+        ],
+    )
+    def test_facilitator_mech_chain_keys_are_lowercased(
+        self, configured: Any, expected: Dict[str, str]
+    ) -> None:
+        """Chain keys match the lowercase chain names the handler looks up.
+
+        :param configured: the configured mapping.
+        :param expected: the mapping the params expose.
+        """
+        kwargs: Dict[str, Any] = {
+            "mech_interact_round_timeout_seconds": 300,
+            "genai_api_key": "",
+            "x402_payment_requirements": {},
+            "lifi_quote_to_amount_url": "",
+            "gnosis_ledger_rpc": "",
+            "polygon_ledger_rpc": "",
+            "use_x402": False,
+            "mech_facilitator_mech_addresses": configured,
+            "skill_context": MagicMock(),
+        }
+        with patch.object(TraderParams.__mro__[1], "__init__", return_value=None):
+            params = TraderParams.__new__(TraderParams)
+            TraderParams.__init__(params, **kwargs)
+
+        assert params.mech_facilitator_mech_addresses == expected
+
 
 def test_trader_params_set_every_chat_param() -> None:
     """The chat handler reads `context.params`, which is `TraderParams` in the agent.
