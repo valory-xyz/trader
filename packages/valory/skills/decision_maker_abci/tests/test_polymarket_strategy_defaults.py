@@ -19,21 +19,19 @@
 
 """The Polystrat service's default strategy kwargs bound the edge kelly accepts."""
 
-import json
-import re
-from pathlib import Path
 from typing import Any, Dict
 
 import pytest
 import yaml
 
 from packages.valory.customs.kelly_criterion.kelly_criterion import run
-
-
-SERVICE_YAML = (
-    Path(__file__).resolve().parents[3] / "services/polymarket_trader/service.yaml"
+from packages.valory.skills.decision_maker_abci.tests.service_config import (
+    parse_env_dict,
+    repo_root,
 )
-_DICT_RE = re.compile(r"dict:(\{.*\})\}\s*$")
+
+
+SERVICE_YAML = repo_root() / "packages/valory/services/polymarket_trader/service.yaml"
 
 BEST_ASK_YES = 0.55
 
@@ -43,9 +41,9 @@ def _default_strategies_kwargs() -> Dict[str, Any]:
     for document in yaml.safe_load_all(SERVICE_YAML.read_text()):
         if document.get("public_id", "").startswith("valory/trader_abci:"):
             value = document["models"]["params"]["args"]["strategies_kwargs"]
-            match = _DICT_RE.search(value)
-            assert match is not None, f"Unparseable strategies_kwargs: {value}"
-            return json.loads(match.group(1))
+            kwargs = parse_env_dict(value)
+            assert kwargs is not None, f"Unparseable strategies_kwargs: {value}"
+            return kwargs
     raise AssertionError("No trader_abci override in polymarket_trader/service.yaml")
 
 
@@ -67,7 +65,7 @@ def _clob_market(p_yes: float) -> Dict[str, Any]:
 
 
 def test_default_edge_band_is_valid() -> None:
-    """The default band must not be inverted, or kelly refuses every trade."""
+    """The default band is [min_edge, 0.15] and not inverted, so kelly can trade."""
     kwargs = _default_strategies_kwargs()
     assert kwargs["min_edge"] <= kwargs["max_edge"] == 0.15
 
@@ -82,5 +80,11 @@ def test_default_edge_band_is_valid() -> None:
 )
 def test_default_max_edge_caps_clob_buys(p_yes: float, placed: bool) -> None:
     """Under the default kwargs kelly buys a CLOB side only up to an edge of 0.15."""
-    result = run(**{**_default_strategies_kwargs(), **_clob_market(p_yes)})
+    kwargs = _default_strategies_kwargs()
+    # The bet bounds the decision maker passes alongside the service kwargs.
+    bounds = {
+        "min_bet": kwargs["absolute_min_bet_size"],
+        "max_bet": kwargs["default_max_bet_size"],
+    }
+    result = run(**{**kwargs, **bounds, **_clob_market(p_yes)})
     assert (result["bet_amount"] > 0) is placed, result
