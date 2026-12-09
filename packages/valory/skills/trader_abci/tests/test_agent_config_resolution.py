@@ -48,6 +48,7 @@ from aea.helpers.env_vars import (
 )
 from aea.helpers.yaml_utils import yaml_load_all
 
+from packages.valory.customs.kelly_criterion.kelly_criterion import run as kelly_run
 from packages.valory.skills.funds_manager.models import NATIVE_ADDRESSES, Params
 
 # packages/valory/skills/trader_abci/tests/ -> packages/valory/
@@ -348,6 +349,56 @@ def test_service_min_oracle_prob_default(service: str) -> None:
         "args"
     ]
     assert args["strategies_kwargs"]["min_oracle_prob"] == 0.5
+
+
+def _polymarket_strategies_kwargs() -> Dict[str, Any]:
+    """Return the Polystrat service's default ``strategies_kwargs``.
+
+    :return: the resolved default strategy kwargs.
+    """
+    args = _override(_resolve_service("polymarket_trader", {}), "trader_abci")[
+        "models"
+    ]["params"]["args"]
+    return args["strategies_kwargs"]
+
+
+def test_polymarket_default_edge_band() -> None:
+    """The Polystrat default band is [min_edge, 0.15] and not inverted, so kelly trades."""
+    kwargs = _polymarket_strategies_kwargs()
+    assert kwargs["min_edge"] <= kwargs["max_edge"] == 0.15
+
+
+@pytest.mark.parametrize(
+    "p_yes, placed",
+    [
+        (0.69, True),  # edge 0.14 over the best ask
+        (0.71, False),  # edge 0.16
+        (0.75, False),  # edge 0.20
+    ],
+)
+def test_polymarket_default_max_edge_caps_clob_buys(p_yes: float, placed: bool) -> None:
+    """Under the Polystrat defaults kelly buys a CLOB side only up to an edge of 0.15.
+
+    :param p_yes: the forecast probability of YES.
+    :param placed: whether a bet is expected.
+    """
+    kwargs = _polymarket_strategies_kwargs()
+    market = {
+        "bankroll": 10_000_000,
+        "p_yes": p_yes,
+        "market_type": "clob",
+        "price_yes": 0.55,
+        "price_no": 0.45,
+        "token_decimals": 6,  # nosec B105 - USDC decimal places, not a password
+        "orderbook_asks_yes": [
+            {"price": "0.55", "size": "100"},
+            {"price": "0.57", "size": "100"},
+        ],
+        "orderbook_asks_no": [{"price": "0.45", "size": "100"}],
+    }
+    # The decision maker always adds min_bet from absolute_min_bet_size.
+    result = kelly_run(**kwargs, **market, min_bet=kwargs["absolute_min_bet_size"])
+    assert (result["bet_amount"] > 0) is placed, result
 
 
 @pytest.mark.parametrize(

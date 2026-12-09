@@ -38,12 +38,16 @@ from typing import Any, Dict, List, Tuple
 import pytest
 import yaml
 
-from packages.valory.skills.decision_maker_abci.tests.service_config import (
-    parse_env_dict,
-    repo_root,
-)
 
-ROOT = repo_root()
+def _repo_root() -> Path:
+    """Return the repo root, i.e. the directory holding ``packages/packages.json``."""
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "packages" / "packages.json").is_file():
+            return parent
+    raise RuntimeError("Could not locate packages/packages.json above this test.")
+
+
+ROOT = _repo_root()
 
 # Every config that pins the runtime strategy pointer.
 POINTER_FILES = (
@@ -51,6 +55,13 @@ POINTER_FILES = (
     ROOT / "packages/valory/services/trader_pearl/service.yaml",
     ROOT / "packages/valory/agents/trader/aea-config.yaml",
 )
+
+# The pointer is an aea env-var param whose value is a ``${...}`` string with a
+# ``dict:<json>`` payload -- either ``${dict:{...}}`` (agent default) or
+# ``${VAR:dict:{...}}`` (service override). Read the file as YAML (robust to
+# whitespace / line-formatting), locate the value, then peel the ``dict:``
+# wrapper and JSON-parse the mapping.
+_DICT_RE = re.compile(r"dict:(\{.*\})\}\s*$")
 
 
 def _config_id(path: Path) -> str:
@@ -101,9 +112,10 @@ def _pointer_entries(path: Path) -> List[Tuple[str, str]]:
             break
     if not isinstance(value, str):
         return []
-    mapping = parse_env_dict(value)  # {cid: [strategy_name, ...]}
-    if mapping is None:
+    match = _DICT_RE.search(value)
+    if match is None:
         return []
+    mapping = json.loads(match.group(1))  # {cid: [strategy_name, ...]}
     return [(name, cid) for cid, names in mapping.items() for name in names]
 
 
