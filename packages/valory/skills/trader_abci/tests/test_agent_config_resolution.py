@@ -361,9 +361,9 @@ def test_service_min_oracle_prob_default(service: str) -> None:
 
 
 def test_polymarket_default_edge_band() -> None:
-    """The Polystrat default band is [min_edge, 0.15] and not inverted, so kelly trades."""
+    """The Polystrat default band is [min_edge, 0.20] and not inverted, so kelly trades."""
     kwargs = _strategies_kwargs("polymarket_trader")
-    assert kwargs["min_edge"] <= kwargs["max_edge"] == 0.15
+    assert kwargs["min_edge"] <= kwargs["max_edge"] == 0.20
 
 
 BEST_ASK_YES = 0.55
@@ -371,10 +371,10 @@ BEST_ASK_YES = 0.55
 
 @pytest.mark.parametrize(
     "edge, placed",
-    [(0.14, True), (0.16, False), (0.20, False)],
+    [(0.19, True), (0.21, False), (0.25, False)],
 )
 def test_polymarket_default_max_edge_caps_clob_buys(edge: float, placed: bool) -> None:
-    """Under the Polystrat defaults kelly buys a CLOB side only up to an edge of 0.15.
+    """Under the Polystrat defaults kelly buys a CLOB side only up to an edge of 0.20.
 
     :param edge: the forecast's edge over the YES best ask.
     :param placed: whether a bet is expected.
