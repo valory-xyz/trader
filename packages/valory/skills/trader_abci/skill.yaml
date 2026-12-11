@@ -15,7 +15,7 @@ fingerprint:
   handlers.py: bafybeicxlt2n6oufo6r4fbn7n5xvquxwrklcvwwx7s7jxciococyrkqos4
   models.py: bafybeigk75uqmbpmzkhd5dwkqvzyglbyhh2sxkiavcn2p4aaif3ofbt5om
   tests/__init__.py: bafybeiadatapyjh3e7ucg2ehz77oms3ihrbutwb2cs2tkjehy54utwvuyi
-  tests/test_agent_config_resolution.py: bafybeigzexe7p5ndjuwt56gzhti5v4e53y3yjksprtujxcuyj5qkqtnmda
+  tests/test_agent_config_resolution.py: bafybeic37t4btqbqd4m2idg4e6hwqyjw7t7hptisep7m7j23hw547qwtz4
   tests/test_behaviours.py: bafybeicovtjruufnh2yd5lhfvc6pgcletuyj2s3jaz5sz55wsdo2w22xle
   tests/test_composition.py: bafybeideosqnfkaxdgvxzewm42u4wk3g54xhs4cuamb6tj2tg3x3u5sdh4
   tests/test_dialogues.py: bafybeibatogwoj6ieapcbiwonij6vskhogc65vfv53tyauqzeyiwmnd2im
