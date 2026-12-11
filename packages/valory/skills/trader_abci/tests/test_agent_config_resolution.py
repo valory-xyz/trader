@@ -48,7 +48,6 @@ from aea.helpers.env_vars import (
 )
 from aea.helpers.yaml_utils import yaml_load_all
 
-from packages.valory.customs.kelly_criterion.kelly_criterion import run as kelly_run
 from packages.valory.skills.funds_manager.models import NATIVE_ADDRESSES, Params
 
 # packages/valory/skills/trader_abci/tests/ -> packages/valory/
@@ -393,6 +392,11 @@ def test_polymarket_default_max_edge_caps_clob_buys(edge: float, placed: bool) -
         ],
         "orderbook_asks_no": [{"price": "0.45", "size": "100"}],
     }
+    # Imported here: open-aea imports every skill module, tests included, when it
+    # loads the skill, and the built agent has no packages.valory.customs to import.
+    # pylint: disable-next=import-outside-toplevel
+    from packages.valory.customs.kelly_criterion.kelly_criterion import run as kelly_run
+
     # The decision maker always adds min_bet from absolute_min_bet_size.
     result = kelly_run(**kwargs, **market, min_bet=kwargs["absolute_min_bet_size"])
     assert (result["bet_amount"] > 0) is placed, result
