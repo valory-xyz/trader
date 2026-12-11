@@ -392,8 +392,7 @@ def test_polymarket_default_max_edge_caps_clob_buys(edge: float, placed: bool) -
         ],
         "orderbook_asks_no": [{"price": "0.45", "size": "100"}],
     }
-    # Imported here: open-aea imports every skill module, tests included, when it
-    # loads the skill, and the built agent has no packages.valory.customs to import.
+    # Not top-level: the agent imports skill tests on load and has no customs.
     # pylint: disable-next=import-outside-toplevel
     from packages.valory.customs.kelly_criterion.kelly_criterion import run as kelly_run
 

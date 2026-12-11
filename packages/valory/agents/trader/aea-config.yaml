@@ -73,7 +73,7 @@ skills:
 - valory/tx_settlement_multiplexer_abci:0.1.0:bafybeic5cl5uguhbqxo3f6akuxxsjm7lgatgshjxqu5b7tkr2k55jzwbsa
 - valory/market_manager_abci:0.1.0:bafybeigofutmfhbw4yzrpruyv5pbqd4lki4ymp3bfglhurybl3ukgohjxu
 - valory/decision_maker_abci:0.1.0:bafybeiaxbhkncpugxr5cgcbblnwfia4plglz3c4szqcmjw3hatfpv6bgfa
-- valory/trader_abci:0.1.0:bafybeiaome6bih3xitimkyjiklzgpsll3xepd3ctursj3sf65fo4geh6ne
+- valory/trader_abci:0.1.0:bafybeicnkxfdk7lgvvvi2hokxce2utsybykxfi35gjlkkzrgj3gob6fgku
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/check_stop_trading_abci:0.1.0:bafybeiadadq6kdqiigjylhqlsskfi6wfqirq2ys4m7slsliykn6ijo4yg4
