@@ -87,6 +87,8 @@ class TestCheckStopTradingParamsInit:
                 skill_context=mock_skill_context,
                 mech_contract_address="0xabc",
                 disable_trading=False,
+                paper_trading=False,
+                paper_budget=0,
                 stop_trading_if_staking_kpi_met=True,
                 use_mech_marketplace=False,
                 enable_position_review=True,
@@ -96,6 +98,8 @@ class TestCheckStopTradingParamsInit:
             )
         assert params.mech_contract_address == "0xabc"
         assert params.disable_trading is False
+        assert params.paper_trading is False
+        assert params.paper_budget == 0
         assert params.stop_trading_if_staking_kpi_met is True
         assert params.use_mech_marketplace is False
         assert params.enable_position_review is True
@@ -112,6 +116,8 @@ class TestCheckStopTradingParamsInit:
                 skill_context=mock_skill_context,
                 mech_contract_address="0xabc",
                 disable_trading=False,
+                paper_trading=False,
+                paper_budget=0,
                 stop_trading_if_staking_kpi_met=True,
                 use_mech_marketplace=True,
                 enable_position_review=True,
@@ -135,6 +141,8 @@ class TestCheckStopTradingParamsInit:
                 skill_context=MagicMock(),
                 mech_contract_address="0xabc",
                 disable_trading=False,
+                paper_trading=False,
+                paper_budget=0,
                 stop_trading_if_staking_kpi_met=True,
                 use_mech_marketplace=False,
                 enable_position_review=False,
@@ -154,6 +162,8 @@ class TestCheckStopTradingParamsInit:
                 skill_context=MagicMock(),
                 mech_contract_address="0xabc",
                 disable_trading=False,
+                paper_trading=False,
+                paper_budget=0,
                 stop_trading_if_staking_kpi_met=True,
                 use_mech_marketplace=False,
                 enable_position_review=False,

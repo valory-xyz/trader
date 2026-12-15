@@ -447,6 +447,8 @@ models:
       enable_market_ranking: false
       ranking_min_score: 0.5
       disable_trading: false
+      paper_trading: false
+      paper_budget: 0
     class_name: DecisionMakerParams
   acc_info_fields:
     args:

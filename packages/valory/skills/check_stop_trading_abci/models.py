@@ -56,6 +56,8 @@ class CheckStopTradingParams(StakingParams):
         # Initialize basic parameters
         self.mech_contract_address: str = str(kwargs["mech_contract_address"])
         self.disable_trading: bool = self._ensure("disable_trading", kwargs, bool)
+        self.paper_trading: bool = self._ensure("paper_trading", kwargs, bool)
+        self.paper_budget: int = self._ensure("paper_budget", kwargs, int)
         self.stop_trading_if_staking_kpi_met: bool = self._ensure(
             "stop_trading_if_staking_kpi_met", kwargs, bool
         )

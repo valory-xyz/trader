@@ -726,7 +726,15 @@ class DecisionMakerParams(
         # `CheckStopTradingParams` pops the same key first when both are composed
         if not hasattr(self, "disable_trading"):
             self.disable_trading: bool = self._ensure("disable_trading", kwargs, bool)
+        if not hasattr(self, "paper_trading"):
+            self.paper_trading: bool = self._ensure("paper_trading", kwargs, bool)
+            self.paper_budget: int = self._ensure("paper_budget", kwargs, int)
         super().__init__(*args, **kwargs)
+        # Omen's bet placement has no paper branch, so it would trade for real.
+        enforce(
+            not self.paper_trading or self.is_running_on_polymarket,
+            "'paper_trading' is only supported when running on Polymarket",
+        )
 
     @property
     def prompt_template(self) -> PromptTemplate:

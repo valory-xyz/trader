@@ -262,6 +262,8 @@ models:
       staking_contract_address: '0x2Ef503950Be67a98746F484DA0bBAdA339DF3326'
       staking_interaction_sleep_time: 5
       disable_trading: false
+      paper_trading: false
+      paper_budget: 0
       stop_trading_if_staking_kpi_met: true
       activity_target: 8
       default_activity_goal: 8

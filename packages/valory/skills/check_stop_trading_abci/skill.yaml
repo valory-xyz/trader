@@ -137,6 +137,8 @@ models:
       light_slash_unit_amount: 5000000000000000
       serious_slash_unit_amount: 8000000000000000
       disable_trading: false
+      paper_trading: false
+      paper_budget: 0
       stop_trading_if_staking_kpi_met: true
       enable_position_review: false
       review_period_seconds: 86400

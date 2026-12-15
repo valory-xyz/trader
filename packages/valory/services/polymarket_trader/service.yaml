@@ -125,6 +125,8 @@ models:
       staking_contract_address: ${STAKING_CONTRACT_ADDRESS:str:0x0000000000000000000000000000000000000000}
       staking_interaction_sleep_time: ${STAKING_INTERACTION_SLEEP_TIME:int:5}
       disable_trading: ${DISABLE_TRADING:bool:false}
+      paper_trading: ${PAPER_TRADING:bool:false}
+      paper_budget: ${PAPER_BUDGET:int:0}
       stop_trading_if_staking_kpi_met: ${STOP_TRADING_IF_STAKING_KPI_MET:bool:true}
       activity_target: ${ACTIVITY_TARGET:int:8}
       default_activity_goal: ${DEFAULT_ACTIVITY_GOAL:int:1}

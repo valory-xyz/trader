@@ -25,6 +25,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from hexbytes import HexBytes
+from aea.exceptions import AEAEnforceError
 from web3.constants import HASH_ZERO
 
 from packages.valory.connections.polymarket_client.request_types import (
@@ -794,6 +795,8 @@ def _build_decision_maker_params_kwargs() -> dict:
         "enable_market_ranking": False,
         "ranking_min_score": 0.5,
         "disable_trading": False,
+        "paper_trading": False,
+        "paper_budget": 0,
     }
 
 
@@ -871,6 +874,54 @@ class TestDecisionMakerParams:
         ):
             params.__init__(**kwargs)  # type: ignore[misc]
         assert params.disable_trading is True
+
+    @staticmethod
+    def _init_on_venue(kwargs: dict, on_polymarket: bool) -> DecisionMakerParams:
+        """Build the params with the parent init only setting the venue flag."""
+
+        def _set_venue(self: DecisionMakerParams, *_: Any, **__: Any) -> None:
+            self.is_running_on_polymarket = on_polymarket
+
+        with patch.object(DecisionMakerParams.__mro__[1], "__init__", _set_venue):
+            return DecisionMakerParams(**kwargs)
+
+    def test_paper_trading_read_from_kwargs(self) -> None:
+        """A standalone decision maker reads the paper settings itself."""
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["paper_trading"] = True
+        kwargs["paper_budget"] = 10_000_000_000
+        params = self._init_on_venue(kwargs, on_polymarket=True)
+        assert params.paper_trading is True
+        assert params.paper_budget == 10_000_000_000
+
+    def test_paper_trading_kept_when_already_set(self) -> None:
+        """Paper settings read earlier in a composed params MRO are kept."""
+        kwargs = _build_decision_maker_params_kwargs()
+        del kwargs["paper_trading"], kwargs["paper_budget"]
+        params = object.__new__(DecisionMakerParams)
+        params.paper_trading = True  # type: ignore[misc]
+        params.paper_budget = 5  # type: ignore[misc]
+
+        def _set_venue(self: DecisionMakerParams, *_: Any, **__: Any) -> None:
+            self.is_running_on_polymarket = True
+
+        with patch.object(DecisionMakerParams.__mro__[1], "__init__", _set_venue):
+            params.__init__(**kwargs)  # type: ignore[misc]
+        assert params.paper_trading is True
+        assert params.paper_budget == 5
+
+    def test_params_reject_paper_trading_off_polymarket(self) -> None:
+        """The agent refuses to start in paper mode on Omen."""
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["paper_trading"] = True
+        with pytest.raises(AEAEnforceError, match="paper_trading"):
+            self._init_on_venue(kwargs, on_polymarket=False)
+
+    def test_params_allow_omen_with_paper_trading_off(self) -> None:
+        """Omen starts as before while the flag is off."""
+        kwargs = _build_decision_maker_params_kwargs()
+        params = self._init_on_venue(kwargs, on_polymarket=False)
+        assert params.paper_trading is False
 
     def test_full_init(self) -> None:
         """Test DecisionMakerParams.__init__ with all required kwargs."""
