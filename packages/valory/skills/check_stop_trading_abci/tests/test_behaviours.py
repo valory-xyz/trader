@@ -1050,17 +1050,6 @@ class TestComputeStopTradingPaperBudget:
         context.logger.error.assert_called_once()
         assert (tmp_path / PAPER_TRADES_FILE).read_text() == "{"
 
-    def test_stop_trading_paper_fee_bound_unreadable(self, tmp_path: Path) -> None:
-        """A store that becomes unreadable between the two reads still stops trading."""
-        with patch(
-            "packages.valory.skills.check_stop_trading_abci.behaviours.read_paper_fee_bound",
-            return_value=None,
-        ):
-            result, _, activity = self._compute(tmp_path, True, 10_000_000)
-
-        assert result.stop is True
-        activity.assert_not_called()
-
     def test_stop_trading_paper_store_unreadable_with_no_min_bet(
         self, tmp_path: Path
     ) -> None:

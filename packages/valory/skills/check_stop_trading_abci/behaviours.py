@@ -37,8 +37,7 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
 from packages.valory.skills.agent_performance_summary_abci.models import ActivityGoal
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     is_paper_trading,
-    read_paper_budget_left,
-    read_paper_fee_bound,
+    read_paper_budget,
 )
 from packages.valory.skills.chatui_abci.models import (
     ACTIVITY_GOAL_FIELD,
@@ -311,19 +310,17 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
         """
         if not is_paper_trading(self.params):
             return False
-        store_path = self.params.store_path
-        logger = self.context.logger
-        left = read_paper_budget_left(store_path, self.params.paper_budget, logger)
-        if left is None:
-            return True
-        fee_bound = read_paper_fee_bound(store_path, logger)
-        if fee_bound is None:
+        paper_budget = read_paper_budget(
+            self.params.store_path, self.params.paper_budget, self.context.logger
+        )
+        if paper_budget is None:
             return True
         min_bet = self.context.params.strategies_kwargs["absolute_min_bet_size"]
-        if left < min_bet + fee_bound:
-            logger.info(
-                f"Paper budget left ({left}) is below the smallest trade "
-                f"({min_bet}) plus the fee bound ({fee_bound}): skipping trading."
+        if paper_budget.left < min_bet + paper_budget.fee_bound:
+            self.context.logger.info(
+                f"Paper budget left ({paper_budget.left}) is below the smallest "
+                f"trade ({min_bet}) plus the fee bound ({paper_budget.fee_bound}): "
+                "skipping trading."
             )
             return True
         return False

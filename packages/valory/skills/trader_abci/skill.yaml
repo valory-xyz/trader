@@ -49,14 +49,14 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeiew6krpvpi7jk2swuhil5j5lehl7pjkay7cfjsxkez46tyi7am6bm
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeigbufaoytuaj6avt6qyqgrksrszicfwfkersn3hbiszwspremaoay
+- valory/decision_maker_abci:0.1.0:bafybeigno763t5lfmmkbswvktttmwdlheacd54xtvf5utublkrqkppiklq
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeiedagov6rmsnxnoedfhu3hyqqvqwvgdka2btrhk4pscpnhngaqu7a
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeig3jm5sx3ftcudfgzag54sbr7yymfdqk2eeroiyqvcpwoqvsqfmze
+- valory/check_stop_trading_abci:0.1.0:bafybeietf2pg6apvdsh63bfddjkjbaizrkhtpfjbqjtt6eupfadjcm2tle
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
-- valory/chatui_abci:0.1.0:bafybeicxcsposn2tsyqsib3opahcbqylrd6euejodugsa3skgv2vxeeepe
-- valory/agent_performance_summary_abci:0.1.0:bafybeihqiychojzavbu6pykjt6twoq3leybbvbp4dahlcr74nwviulrtla
+- valory/chatui_abci:0.1.0:bafybeigfn4dfie6hvftfy7etptqkircy45g3iz3v5gae6bzvsthurayyqy
+- valory/agent_performance_summary_abci:0.1.0:bafybeiewh7snwwupin7572vluseh7u4366jurtwfspuznankidap36lazi
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 behaviours:
   main:
