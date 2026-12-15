@@ -526,7 +526,7 @@ class HttpHandler(BaseHttpHandler):
         """
         try:
             content = read_paper_trades_text(Path(self.context.params.store_path))
-        except OSError as e:
+        except (OSError, ValueError) as e:
             self.context.logger.error(f"Could not read the paper trades store: {e}")
             self._send_internal_server_error_response(
                 http_msg, http_dialogue, {"error": "Failed to read the paper trades"}

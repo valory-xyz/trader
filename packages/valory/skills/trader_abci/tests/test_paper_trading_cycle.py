@@ -26,7 +26,7 @@ from unittest.mock import MagicMock, PropertyMock, patch
 
 from packages.valory.skills.abstract_round_abci.base import AbstractRound
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
-    paper_budget_left,
+    read_paper_budget_left,
     read_paper_trades,
 )
 from packages.valory.skills.check_stop_trading_abci.behaviours import (
@@ -54,6 +54,7 @@ from packages.valory.skills.staking_abci.rounds import CallCheckpointRound
 from packages.valory.skills.staking_abci.rounds import Event as StakingEvent
 from packages.valory.skills.staking_abci.rounds import StakingState
 from packages.valory.skills.trader_abci.composition import TraderAbciApp
+from packages.valory.skills.trader_abci.tests.test_no_staking_cycle import _run
 
 TRANSITIONS = TraderAbciApp.transition_function
 SIZE = 100_000_000
@@ -61,19 +62,6 @@ FEE_USD = 1.5
 FEE = 1_500_000
 MIN_BET = 1_000_000
 CYCLES = 12
-
-
-def _run(gen: Generator[Any, None, Any]) -> Any:
-    """Exhaust a generator and return its value.
-
-    :param gen: the generator to run.
-    :return: the generator's return value.
-    """
-    try:
-        while True:
-            next(gen)
-    except StopIteration as stop:
-        return stop.value
 
 
 def _returning(value: Any) -> Generator:
@@ -147,7 +135,9 @@ def _place_paper_bet(params: MagicMock, requests: List[str], period: int) -> Any
     behaviour = object.__new__(PolymarketBetPlacementBehaviour)
     behaviour.buy_amount = 0
     behaviour._utilized_tools = {}
-    behaviour.token_balance = paper_budget_left(params.store_path, params.paper_budget)
+    behaviour.token_balance = cast(
+        int, read_paper_budget_left(params.store_path, params.paper_budget, MagicMock())
+    )
     bet = MagicMock(id="m", condition_id="0xc", outcome_token_ids={"Yes": "tok"})
     bet.get_outcome.return_value = "Yes"
     bet.prediction_response.p_yes = 0.7
@@ -281,7 +271,9 @@ def test_paper_cycles_end_in_reset_and_pause(tmp_path: Path) -> None:
 
     assert requests == ["quote_buy"] * CYCLES
     assert len(read_paper_trades(tmp_path)) == CYCLES
-    assert paper_budget_left(tmp_path, params.paper_budget) == MIN_BET - 1
+    assert read_paper_budget_left(tmp_path, params.paper_budget, MagicMock()) == (
+        MIN_BET - 1
+    )
 
     assert _stop_vote(params) is True
     assert TRANSITIONS[CheckStopTradingRound][StopEvent.SKIP_TRADING] is (

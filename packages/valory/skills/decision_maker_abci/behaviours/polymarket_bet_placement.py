@@ -22,7 +22,7 @@
 import json
 import math
 import re
-from typing import Any, Generator, Optional
+from typing import Any, Generator, Optional, Tuple
 
 from packages.valory.connections.polymarket_client.connection import (
     MIN_MARKETABLE_USD,
@@ -105,6 +105,18 @@ class PolymarketBetPlacementBehaviour(
         # *plus* the quoted fee (see ``PolymarketTopUpBehaviour._top_up_amount``);
         # the fee then comes out of that reserve instead of out of the bet.
         amount = self.usdc_to_native(self.investment_amount)
+
+        # Before the balance check: the recorded trade has already spent the budget.
+        if self.is_paper_trading and self._paper_trade_recorded(token_id):
+            payload = PolymarketBetPlacementPayload(
+                self.context.agent_address,
+                None,
+                None,
+                False,
+                event=Event.MOCK_TX.value,
+            )
+            yield from self.finish_behaviour(payload)
+            return
 
         if self.investment_amount > self.token_balance:
             self.context.logger.error("Failed to place bet: insufficient token balance")
@@ -309,6 +321,28 @@ class PolymarketBetPlacementBehaviour(
         )
         yield from self.finish_behaviour(payload)
 
+    def _paper_trade_key(self, token_id: str) -> Tuple[int, str, str]:
+        """Return the key of this round's paper trade on ``token_id``.
+
+        :param token_id: the outcome token the order would buy.
+        :return: the period count, the bet id and the token id.
+        """
+        return (self.synchronized_data.period_count, self.sampled_bet.id, token_id)
+
+    def _paper_trade_recorded(self, token_id: str) -> bool:
+        """Return whether this round already recorded its paper trade, before a re-entry.
+
+        :param token_id: the outcome token the order would buy.
+        :return: whether the trade is recorded.
+        """
+        # In memory: the period count restarts with the agent but the store does not.
+        if self.shared_state.last_paper_trade_key != self._paper_trade_key(token_id):
+            return False
+        self.context.logger.warning(
+            f"Paper trade on token {token_id} was already recorded by this round."
+        )
+        return True
+
     def _record_paper_bet(
         self, token_id: str, outcome: str, amount: float
     ) -> Generator[None, None, Event]:
@@ -322,14 +356,6 @@ class PolymarketBetPlacementBehaviour(
         """
         bet = self.sampled_bet
         where = f"market {bet.id}, token {token_id}"
-        # In memory: the period count restarts with the agent but the store does not.
-        key = (self.synchronized_data.period_count, bet.id, token_id)
-        if self.shared_state.last_paper_trade_key == key:
-            self.context.logger.warning(
-                f"Paper trade on {where} was already recorded by this round."
-            )
-            return Event.MOCK_TX
-
         trade = yield from self._quote_paper_trade(
             bet, where, token_id, outcome, amount
         )
@@ -342,7 +368,7 @@ class PolymarketBetPlacementBehaviour(
                 f"Could not record the paper trade {trade}, so it is not placed: {e}"
             )
             return Event.BET_PLACEMENT_IMPOSSIBLE
-        self.shared_state.last_paper_trade_key = key
+        self.shared_state.last_paper_trade_key = self._paper_trade_key(token_id)
         self.context.logger.info(f"Paper trade recorded: {trade}")
         self.update_bet_transaction_information(record_ledger=False)
         return Event.MOCK_TX

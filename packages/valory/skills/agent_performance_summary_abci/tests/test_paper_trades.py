@@ -32,7 +32,6 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PaperBudget,
     PaperTrade,
     is_paper_trading,
-    paper_budget_left,
     read_paper_budget,
     read_paper_budget_left,
     read_paper_trades,
@@ -145,25 +144,26 @@ def test_record_paper_trade_malformed_file_raises(tmp_path: Path, content: str) 
     assert (tmp_path / PAPER_TRADES_FILE).read_text() == content
 
 
-def test_paper_budget_left_sums_size_and_fee(tmp_path: Path) -> None:
+def test_read_paper_budget_sums_size_and_fee(tmp_path: Path) -> None:
     """The budget left is recomputed from the store, so a restart loses nothing."""
     record_paper_trade(tmp_path, paper_trade(size=100_000_000, fee=1_500_000))
     record_paper_trade(tmp_path, paper_trade(size=40_000_000, fee=0))
 
-    assert paper_budget_left(tmp_path, 10_000_000_000) == 9_858_500_000
+    budget = read_paper_budget(tmp_path, 10_000_000_000, MagicMock())
+    assert budget is not None and budget.left == 9_858_500_000
 
 
-def test_paper_budget_left_without_trades_is_the_budget(tmp_path: Path) -> None:
+def test_read_paper_budget_without_trades_is_the_budget(tmp_path: Path) -> None:
     """Nothing is spent before the first trade."""
-    assert paper_budget_left(tmp_path, 10_000_000_000) == 10_000_000_000
+    budget = read_paper_budget(tmp_path, 10_000_000_000, MagicMock())
+    assert budget is not None and budget.left == 10_000_000_000
 
 
-def test_paper_budget_left_malformed_store_raises(tmp_path: Path) -> None:
+def test_read_paper_budget_malformed_store_is_unknown(tmp_path: Path) -> None:
     """An unreadable store never reads as an unspent budget."""
     _write(tmp_path, "[{]")
 
-    with pytest.raises(ValueError):
-        paper_budget_left(tmp_path, 10_000_000_000)
+    assert read_paper_budget(tmp_path, 10_000_000_000, MagicMock()) is None
 
 
 def test_read_paper_trades_text_missing_store_is_an_empty_list(tmp_path: Path) -> None:
@@ -233,3 +233,17 @@ def test_read_paper_budget_before_the_first_trade(tmp_path: Path) -> None:
     assert read_paper_budget(tmp_path, 10_000_000, MagicMock()) == PaperBudget(
         left=10_000_000, fee_bound=0
     )
+
+
+@pytest.mark.parametrize("field, value", [("fee", -1), ("condition_id", None)])
+def test_record_paper_trade_rejects_a_malformed_trade(
+    tmp_path: Path, field: str, value: Any
+) -> None:
+    """A trade that would make the store unreadable is never written."""
+    record_paper_trade(tmp_path, paper_trade())
+    before = (tmp_path / PAPER_TRADES_FILE).read_text()
+
+    with pytest.raises(ValueError):
+        record_paper_trade(tmp_path, {**paper_trade(), field: value})  # type: ignore[misc]
+
+    assert (tmp_path / PAPER_TRADES_FILE).read_text() == before

@@ -22,9 +22,9 @@ fingerprint:
   graph_tooling/predictions_helper.py: bafybeigkdpltyf42roxjkipelaj7uycnd3h5kwslytm4x7waqquzmrbxz4
   graph_tooling/queries.py: bafybeid5567jcqokixgktdgpk56bvjosabe72jqqlmv4ypfpercfohi3dq
   graph_tooling/requests.py: bafybeig37qcpgt5opldsunxwvpjcpgcelpgllsm4pt752w6ymjpvs7ol4i
-  handlers.py: bafybeiaxmil75zbev77suho2wqeeyhe46iw56xhatgek3ks4fqswbzdosi
+  handlers.py: bafybeigxx6yl6qs2tvhxxahdwb7h3qhnrodknxdwoi7qenbwozxglcafri
   models.py: bafybeihp37z5isxfrpzpuhkkjzexjbz7ct4ddluzykh25r7ecpejdmpcku
-  paper_trades.py: bafybeifaoruypa5han7f6jmeggqjxxhaluzwklx5l5bvderebjm46kwfoa
+  paper_trades.py: bafybeifer2n37o34xbrrqvjpn5tcqzfdphdubms5s4tejlds3mcwepbyie
   payloads.py: bafybeigp52f7hcfpzmoinznqt5run3ha4vpsaaoccgvmo5skmze7flupnm
   rounds.py: bafybeien3ggbtbjigfkuzv3yadnusifrg7htnk6ialmwkd3o464oughh6i
   tests/__init__.py: bafybeibrmret5n6j7oz42ahs3hhfgmr46diwtffrccjzs7z4bcj6bcbtqy
@@ -44,9 +44,9 @@ fingerprint:
   tests/test_behaviours.py: bafybeicpr5u7smmraqs2qzzk4vgkncrtxxeqkd3wth2j3l2etadludsalu
   tests/test_dialogues.py: bafybeigezi53b2jukm5ju6z6zvecfjkjtzxcge3ehnzxryuhpambzknc3y
   tests/test_feed.py: bafybeiaumkgwfwfoadhkmukagzqe4vsadr6usq76xbomkhybefizj2rje4
-  tests/test_handlers.py: bafybeiagkme46iixyflu2bifhwp7e7mnxgtld36uuhadz3ct5kvmx2hbsy
+  tests/test_handlers.py: bafybeih6tyow6u3doi5zql2i56tij4wfv5rxc5xobhedhxu2c7k64v6gay
   tests/test_models.py: bafybeicdpzcb3qwwwigbxndojhbpaqrjyitglbv6qt4qc3n4vlfqq4lwmu
-  tests/test_paper_trades.py: bafybeig35iu3l2lnkncsab2r4nbyp5p7ygj7ozpqbb37ydnhvq6fgv6mdi
+  tests/test_paper_trades.py: bafybeihk73z7ez6zt7mnke4tcleeihgwnkzekt7nkdkvg5ghbgirqfo4ga
   tests/test_payloads.py: bafybeiet4tbmqjf7h23huifwpephtjtx4jwrcapt2kibmkl2oyeclgiggy
   tests/test_rounds.py: bafybeicrddacjku5s6h5wn3b6up552qchk7avkfputkqeuj7zcwwcb7jou
   tests/test_save_performance_summary.py: bafybeiecy6km36y2fh5oxlkimhjue7ryhlkbfx5i53xks7ta5wzah2vdiu

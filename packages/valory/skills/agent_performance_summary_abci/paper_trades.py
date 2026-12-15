@@ -137,21 +137,13 @@ def record_paper_trade(store_path: Path, trade: PaperTrade) -> None:
 
     :param store_path: directory containing the store.
     :param trade: the trade to append.
+    :raises ValueError: if the trade is not well typed, so the store stays readable.
     """
+    if not _is_paper_trade(trade):
+        raise ValueError(f"Not a well-typed paper trade: {trade}")
     trades = read_paper_trades(store_path)
     trades.append(trade)
     write_json_atomically(store_path / PAPER_TRADES_FILE, trades)
-
-
-def paper_budget_left(store_path: Path, budget: int) -> int:
-    """Return the paper budget not yet spent on stored trades and their fees.
-
-    :param store_path: directory containing the store.
-    :param budget: the paper budget for the whole trial.
-    :return: the budget minus every stored trade's size and fee.
-    """
-    spent = sum(trade["size"] + trade["fee"] for trade in read_paper_trades(store_path))
-    return budget - spent
 
 
 class PaperBudget(NamedTuple):
@@ -166,8 +158,7 @@ def read_paper_budget(
 ) -> Optional[PaperBudget]:
     """Return the budget left and the largest fee paid, or ``None`` when unreadable.
 
-    No trade pays a larger fee than one already stored, so the largest fee
-    bounds the fee of the next smallest trade.
+    The fee bound is the largest fee on a stored trade; it does not cap a later trade's fee.
 
     :param store_path: directory containing the store.
     :param budget: the paper budget for the whole trial.

@@ -70,16 +70,16 @@ skills:
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeicu7druqrk5zep3yqdie75k3yrv7mupggz5jmjdzu2hcplxabpqfm
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeib73f72mvdhsxx42gajkau57rcturmj4pbv4jcsmaptq6h33lo62e
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeie4faret5ejhbcykvazs2wjbtrjjlzchs7eodln6j544n42uyxo3u
-- valory/trader_abci:0.1.0:bafybeiesv33iz65sk3pw4l6s6xib4n5kuf4se66kytghhovm5xcgbv4neq
+- valory/decision_maker_abci:0.1.0:bafybeiaqw4ov7jncz5xdfomwtf342f5ynjsm575hekfvyc4uaad7tgqd6q
+- valory/trader_abci:0.1.0:bafybeigozqnduomcsrmtrgsgblgezw72tarnwkvyuyerasnwdrqs7cd3nm
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeietf2pg6apvdsh63bfddjkjbaizrkhtpfjbqjtt6eupfadjcm2tle
+- valory/check_stop_trading_abci:0.1.0:bafybeia7zwzzi22q4cvpmgjwggyip2onc42zl5ut54kwq6zaby4akgssue
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
-- valory/chatui_abci:0.1.0:bafybeigfn4dfie6hvftfy7etptqkircy45g3iz3v5gae6bzvsthurayyqy
-- valory/agent_performance_summary_abci:0.1.0:bafybeiewh7snwwupin7572vluseh7u4366jurtwfspuznankidap36lazi
+- valory/chatui_abci:0.1.0:bafybeieowkrobh7r3un2pr2pdj45ul3tgmpsbhzagvavge4ptyo7j4bfse
+- valory/agent_performance_summary_abci:0.1.0:bafybeieydgl2bqx4zazprnvuqfbaco42r4jicfehdn7ggx3bk5r2czm34e
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 customs:
 - valory/kelly_criterion:0.1.0:bafybeicilvsozfawzdcsmtcwxiutr33dtixeebhawn7nolxmm5vj74z5h4

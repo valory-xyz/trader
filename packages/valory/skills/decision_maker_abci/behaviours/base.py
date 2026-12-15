@@ -479,6 +479,12 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         # Determine native token name based on collateral token
         native_token_name = "POL" if self.is_usdc else "xDAI"
         collateral = self._collateral_amount_info(self.token_balance)
+        if self.is_paper_trading:
+            self.context.logger.info(
+                f"The safe has {native:.6f} {native_token_name}. "
+                f"Paper budget left: {collateral}."
+            )
+            return
         self.context.logger.info(
             f"The safe has {native:.6f} {native_token_name} and {collateral}."
         )
@@ -490,7 +496,7 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         self._report_balance()
 
     def check_balance(self) -> WaitableConditionType:
-        """Check the safe's balance."""
+        """Check the safe's balance; in paper mode the collateral is the paper budget left."""
         if self.benchmarking_mode.enabled:
             self._mock_balance_check()
             return True

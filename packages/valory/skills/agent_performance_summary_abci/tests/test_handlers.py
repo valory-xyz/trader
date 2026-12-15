@@ -854,6 +854,15 @@ class TestHandleGetPaperTrades:
 
         assert ok.call_args[0][2:] == (content, HttpContentType.JSON.header)
 
+    def test_undecodable_store_is_a_server_error(self, tmp_path: Path) -> None:
+        """A store that is not UTF-8 answers 500 instead of stopping the agent."""
+        (tmp_path / PAPER_TRADES_FILE).write_bytes(b"\xff\xfe[")
+
+        ok, err, _ = self._get(tmp_path)
+
+        ok.assert_not_called()
+        err.assert_called_once()
+
     def test_unreadable_store_is_a_server_error(self, tmp_path: Path) -> None:
         """A store that cannot be opened answers 500 and is logged."""
         (tmp_path / PAPER_TRADES_FILE).mkdir()

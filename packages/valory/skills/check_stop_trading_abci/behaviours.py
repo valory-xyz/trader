@@ -304,7 +304,7 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
             self.context.logger.warning(f"Could not prune the trades ledger: {e}")
 
     def _paper_budget_blocks_trading(self) -> bool:
-        """Return whether paper mode cannot afford the smallest trade and its fee, or cannot tell.
+        """Return whether paper mode cannot afford the smallest trade plus the fee bound, or cannot tell.
 
         :return: whether the cycle must stop before its mech request.
         """

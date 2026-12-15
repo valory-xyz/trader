@@ -982,6 +982,25 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
         assert self.behaviour.token_balance == 0
         self.behaviour.context.logger.error.assert_called()
 
+    def test_report_balance_paper_names_the_budget(self) -> None:
+        """In paper mode the collateral figure is logged as the paper budget, not the Safe's."""
+        behaviour = self.behaviour
+        behaviour.benchmarking_mode.enabled = False
+        behaviour.params.paper_trading = True
+        behaviour.wallet_balance = 10**18
+        behaviour.token_balance = 10**6
+        with mock.patch.object(
+            type(behaviour),
+            "collateral_token",
+            new_callable=PropertyMock,
+            return_value=PUSD_POLYGON,
+        ):
+            behaviour._report_balance()
+
+        message = behaviour.context.logger.info.call_args[0][0]
+        assert "Paper budget left: 1.000000 pUSD" in message
+        assert " and " not in message
+
     def test_paper_flag_mock_params_read_off(self) -> None:
         """A flag that is a MagicMock reads as off, so the chain balance is used."""
         self.behaviour.params.paper_trading = MagicMock()

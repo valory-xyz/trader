@@ -1763,6 +1763,22 @@ class TestPolymarketBetPlacementPaper:
         assert requests == ["quote_buy"]
         assert len(_stored(tmp_path)) == 2
 
+    def test_bet_placement_paper_reentry_after_budget_spent_is_mock_tx(  # type: ignore[no-untyped-def]
+        self, tmp_path
+    ) -> None:
+        """A re-entered round still ends in MOCK_TX once its trade used the budget up."""
+        state = MagicMock(last_paper_trade_key=None)
+        _run_paper(tmp_path, state=state)
+
+        behaviour, payload, requests = _run_paper(
+            tmp_path, state=state, budget_left=PAPER_SIZE - 1
+        )
+
+        assert payload.event == Event.MOCK_TX.value
+        assert requests == []
+        assert len(_stored(tmp_path)) == 1
+        behaviour._record_market_skipped.assert_not_called()
+
     def test_bet_placement_paper_same_period_after_restart_records(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A restarted agent reusing a period number still records its new trade."""
         _run_paper(tmp_path)
