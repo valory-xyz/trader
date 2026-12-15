@@ -22,7 +22,7 @@ fingerprint:
   tests/test_handlers.py: bafybeibw56qiyvi62n56sa5sagtkjjuwykyldjkrzv76z3mdkvcthuhsee
   tests/test_models.py: bafybeibvkw4a6o6iqfneqk64kqyhzr7ult5yttsv72qx7xdlsgytlhn36u
   tests/test_no_staking_cycle.py: bafybeiavcqb2g2axfjuw5ucykf3qotvy2fzjnmqpqjdpetjeqaj4scmjpa
-  tests/test_paper_trading_cycle.py: bafybeic6q5tlidxcj5l6fodqqtsb6erkqh5z6j6v3amdqfo2ryurhehpay
+  tests/test_paper_trading_cycle.py: bafybeihluoiel7cokuuquztwsbsrolvbe7noui7k4pyoibosbpz4oohhmi
   ui-build/omenstrat/README.md: bafybeiccodprvjsh5ejknb7iixrmfvz7igogs57mbkwmeiyq34m2xw22py
   ui-build/omenstrat/assets/index-DNMr_pWR.js: bafybeidrkrdrelma2gruya4o2e66hr5vkm3xmr5iumrxahxjg7rc4zljfy
   ui-build/omenstrat/favicon.ico: bafybeifxjqwpttoghgfbukdabbbex2etjr2x6j274fckatcttdqiduczzm
@@ -49,8 +49,8 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/market_manager_abci:0.1.0:bafybeicusabrqtuje4bykgn574ippaoozffdl3pm32t5u3zxybwiddr53m
-- valory/decision_maker_abci:0.1.0:bafybeihhvma37iykkesq5esmodutlr6xttmbcz554qtxxppsg33bpg4teq
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeidzifwhmffvnvaovf6t4hypxdebfu5ytirxt6mz7idd5uqctkxmzi
+- valory/decision_maker_abci:0.1.0:bafybeihkjkbb5jt3t2t47qx54redurcwyni6el6ka5ssvwaoqc45xu4xum
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeifny47qcr626ky3zmfde2t3tgba62vkcrub2hba7546nag74rverq
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/check_stop_trading_abci:0.1.0:bafybeiehvevwbmijd4tqwahcvzuiebkwxe76axhqzbwyfoh2bbry3xvpay

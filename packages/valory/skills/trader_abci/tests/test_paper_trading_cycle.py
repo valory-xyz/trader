@@ -153,12 +153,12 @@ def _place_paper_bet(params: MagicMock, requests: List[str]) -> Any:
     bet.prediction_response.confidence = 0.8
     sent: List[Any] = []
 
-    def _srr(request_type: Any, _params: Any) -> Generator:
+    def _srr(request_type: Any, _params: Any) -> Generator[None, None, Any]:
         requests.append(request_type.value)
         yield
         return {"price": 0.5, "fee_usd": FEE_USD}
 
-    def _place(payload: Any) -> Generator:
+    def _place(payload: Any) -> Generator[None, None, Any]:
         requests.append(payload["request_type"])
         yield
         return {"status": "matched"}
@@ -168,7 +168,7 @@ def _place_paper_bet(params: MagicMock, requests: List[str]) -> Any:
         yield
 
     cls = type(behaviour)
-    patches = [
+    patches: List[Any] = [
         patch.object(
             cls,
             "context",
@@ -203,7 +203,7 @@ def _place_paper_bet(params: MagicMock, requests: List[str]) -> Any:
     return sent[0]
 
 
-def _book() -> Generator:
+def _book() -> Generator[None, None, Any]:
     """An order book read with one ask.
 
     :yield: once, as the connection request would.

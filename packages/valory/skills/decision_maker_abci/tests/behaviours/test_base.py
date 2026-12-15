@@ -981,7 +981,7 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
         self.behaviour.context.logger.error.assert_called()
 
     def test_paper_flag_mock_params_read_off(self) -> None:
-        """MagicMock params read as paper mode off, so the chain balance is used."""
+        """A flag that is a MagicMock reads as off, so the chain balance is used."""
         self.behaviour.params.paper_trading = MagicMock()
 
         assert self.behaviour.is_paper_trading is False
