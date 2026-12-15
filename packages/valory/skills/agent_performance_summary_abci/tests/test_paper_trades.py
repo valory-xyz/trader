@@ -104,9 +104,8 @@ def test_read_paper_trades_accepts_optional_fields_unset(tmp_path: Path) -> None
 
 def test_record_paper_trade_appends_every_field(tmp_path: Path) -> None:
     """Recorded trades are appended in order, with every field kept."""
-    first, second = paper_trade(), paper_trade(
-        market_id="m2", best_ask=None, mech_tool=None
-    )
+    first = paper_trade()
+    second = paper_trade(market_id="m2", best_ask=None, mech_tool=None)
 
     record_paper_trade(tmp_path, first)
     record_paper_trade(tmp_path, second)
