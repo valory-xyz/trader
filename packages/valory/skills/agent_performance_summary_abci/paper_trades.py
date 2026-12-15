@@ -165,7 +165,7 @@ def read_paper_store(store_path: Path) -> PaperStore:
     """
     file_path = store_path / PAPER_TRADES_FILE
     try:
-        with open(file_path, "r") as f:
+        with open(file_path, "r", encoding="utf-8") as f:
             store = json.load(f)
     except FileNotFoundError:
         return empty_paper_store()
@@ -186,7 +186,7 @@ def read_paper_store_text(store_path: Path) -> str:
     :return: the store's JSON text.
     """
     try:
-        return (store_path / PAPER_TRADES_FILE).read_text()
+        return (store_path / PAPER_TRADES_FILE).read_text(encoding="utf-8")
     except FileNotFoundError:
         return json.dumps(empty_paper_store())
 

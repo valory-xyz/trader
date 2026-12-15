@@ -184,6 +184,20 @@ def test_read_paper_store_text_missing_store_is_an_empty_store(tmp_path: Path) -
     assert read_paper_store_text(tmp_path) == '{"predictions": [], "rankings": []}'
 
 
+def test_store_is_read_as_utf_8_whatever_the_locale(tmp_path: Path) -> None:
+    """Non-ASCII text in the store reads back as written, not in the locale's encoding."""
+    store = paper_store(
+        paper_prediction(market={"id": "m1", "slug": "s", "title": "Caf\u00e9?"})
+    )
+    text = json.dumps(store, ensure_ascii=False)
+    (tmp_path / PAPER_TRADES_FILE).write_bytes(text.encode("utf-8"))
+
+    assert read_paper_store_text(tmp_path) == text
+    assert (
+        read_paper_store(tmp_path)["predictions"][0]["market"]["title"] == "Caf\u00e9?"
+    )
+
+
 def test_read_paper_store_text_is_the_store_as_stored(tmp_path: Path) -> None:
     """The content comes back unchanged, unvalidated."""
     _write(tmp_path, '{"predictions": 1}')

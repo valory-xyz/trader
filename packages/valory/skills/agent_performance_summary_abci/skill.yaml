@@ -25,7 +25,7 @@ fingerprint:
   handlers.py: bafybeic2zwbuhwmeb4usj33yn52ymdujoahw5g6uqo3cwilzapeyucqri4
   models.py: bafybeihp37z5isxfrpzpuhkkjzexjbz7ct4ddluzykh25r7ecpejdmpcku
   paper_resolutions.py: bafybeic4pgt5y2jen56ntq572snrp36rrqekw7oycp6n55ai27wkojeyhi
-  paper_trades.py: bafybeicvoiohpaoffbjbjsogo3lg7af3kmrkzk7f2e3ttlydanhm3i7vuq
+  paper_trades.py: bafybeibcuwd2nl52xj65i44neeyhnoy6rlwkscmmm7wmauqencueu3hgxu
   payloads.py: bafybeigp52f7hcfpzmoinznqt5run3ha4vpsaaoccgvmo5skmze7flupnm
   rounds.py: bafybeien3ggbtbjigfkuzv3yadnusifrg7htnk6ialmwkd3o464oughh6i
   tests/__init__.py: bafybeibrmret5n6j7oz42ahs3hhfgmr46diwtffrccjzs7z4bcj6bcbtqy
@@ -48,7 +48,7 @@ fingerprint:
   tests/test_handlers.py: bafybeielnji62xky7lmvyxninlww4kx4d7kscsqqtqx3rxwnzfl4h3eavi
   tests/test_models.py: bafybeicdpzcb3qwwwigbxndojhbpaqrjyitglbv6qt4qc3n4vlfqq4lwmu
   tests/test_paper_resolutions.py: bafybeigk4t4w7i3apexhkcbzcvgatigc2eroa6ivgc4wz6p2swferyvvkm
-  tests/test_paper_trades.py: bafybeigveaqcgdepcwzwthijffwzemdfpltypdtcwkqjdbj3lcc6x37b74
+  tests/test_paper_trades.py: bafybeiadiqcmuvzzr7eieqgdeo4yvkdfhhzif4hhxtm2gdz3xtspqdce3i
   tests/test_payloads.py: bafybeiet4tbmqjf7h23huifwpephtjtx4jwrcapt2kibmkl2oyeclgiggy
   tests/test_rounds.py: bafybeicrddacjku5s6h5wn3b6up552qchk7avkfputkqeuj7zcwwcb7jou
   tests/test_save_performance_summary.py: bafybeiecy6km36y2fh5oxlkimhjue7ryhlkbfx5i53xks7ta5wzah2vdiu
