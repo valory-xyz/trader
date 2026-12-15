@@ -1511,6 +1511,7 @@ def _run_paper(  # type: ignore[no-untyped-def]
     budget_left=10_000_000_000,
     size=PAPER_SIZE,
     paper_trading=True,
+    tool="tool-a",
 ):
     """Run one placement in paper mode against a mocked CLOB.
 
@@ -1520,6 +1521,7 @@ def _run_paper(  # type: ignore[no-untyped-def]
     :param budget_left: the paper budget left, as ``check_balance`` set it.
     :param size: the bet, in pUSD base units.
     :param paper_trading: the flag.
+    :param tool: the mech tool key in the synced data.
     :return: the behaviour, the payload sent and the requests made.
     """
     behaviour = _make_behaviour()
@@ -1570,7 +1572,7 @@ def _run_paper(  # type: ignore[no-untyped-def]
             return_value=MagicMock(
                 period_count=1,
                 cached_signed_orders={},
-                mech_tool_key="tool-a",
+                mech_tool_key=tool,
                 is_policy_set=False,
             ),
         ),
@@ -1680,6 +1682,14 @@ class TestPolymarketBetPlacementPaper:
         assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
         assert requests == []
         assert _stored(tmp_path) is None
+
+    def test_live_fill_without_a_tool_key_records_no_tool(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A live fill with no mech tool key leaves utilized_tools as it was."""
+        behaviour, payload, _ = _run_paper(tmp_path, paper_trading=False, tool=None)
+
+        assert payload.event == Event.BET_PLACEMENT_DONE.value
+        assert behaviour._utilized_tools == {}
+        assert payload.utilized_tools is None
 
     def test_bet_placement_paper_at_clob_minimum_records(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A trade of exactly the CLOB's marketable minimum is recorded."""
