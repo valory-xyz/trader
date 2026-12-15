@@ -330,7 +330,7 @@ class PolymarketBetPlacementBehaviour(
         return (self.synchronized_data.period_count, self.sampled_bet.id, token_id)
 
     def _paper_trade_recorded(self, token_id: str) -> bool:
-        """Return whether this round already recorded its paper trade, before a re-entry.
+        """Return whether this round already recorded its paper trade.
 
         :param token_id: the outcome token the order would buy.
         :return: whether the trade is recorded.

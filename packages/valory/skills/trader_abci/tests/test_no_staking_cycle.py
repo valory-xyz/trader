@@ -70,7 +70,7 @@ TRANSITIONS = TraderAbciApp.transition_function
 REAL_MECH = "0x77af31De935740567Cf4fF1986D04B2c964A786a"
 
 
-def _run(gen: Generator[Any, None, Any]) -> Any:
+def run_generator(gen: Generator[Any, None, Any]) -> Any:
     """Exhaust a generator and return its value.
 
     :param gen: the generator to run.
@@ -147,7 +147,7 @@ def _redeem_setup_succeeds(params: MagicMock) -> bool:
             behaviour, ("contract_interact", "_mech_contract_interact", "_get_tools")
         ):
             stack.enter_context(patcher)
-        return _run(behaviour._setup_policy_and_tools())
+        return run_generator(behaviour._setup_policy_and_tools())
 
 
 def _stop_trading_vote(params: MagicMock) -> bool:
@@ -179,7 +179,7 @@ def _stop_trading_vote(params: MagicMock) -> bool:
     with ExitStack() as stack:
         for patcher in patches:
             stack.enter_context(patcher)
-        return _run(behaviour._compute_stop_trading()).stop
+        return run_generator(behaviour._compute_stop_trading()).stop
 
 
 def _stop_trading_event(params: MagicMock, stop: bool) -> StopEvent:
@@ -248,7 +248,7 @@ def _checkpoint_payload_args(params: MagicMock) -> tuple:
                 "packages.valory.skills.staking_abci.behaviours.CallCheckpointPayload"
             )
         )
-        _run(behaviour.async_act())
+        run_generator(behaviour.async_act())
         return payload.call_args.args
 
 

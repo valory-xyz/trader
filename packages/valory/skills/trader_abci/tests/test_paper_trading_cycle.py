@@ -54,7 +54,7 @@ from packages.valory.skills.staking_abci.rounds import CallCheckpointRound
 from packages.valory.skills.staking_abci.rounds import Event as StakingEvent
 from packages.valory.skills.staking_abci.rounds import StakingState
 from packages.valory.skills.trader_abci.composition import TraderAbciApp
-from packages.valory.skills.trader_abci.tests.test_no_staking_cycle import _run
+from packages.valory.skills.trader_abci.tests.test_no_staking_cycle import run_generator
 
 TRANSITIONS = TraderAbciApp.transition_function
 SIZE = 100_000_000
@@ -119,7 +119,7 @@ def _stop_vote(params: MagicMock) -> bool:
         patch.object(behaviour, "_compute_activity_status", activity),
         patch.object(behaviour, "_prune_unstaked_trades"),
     ):
-        stop = _run(behaviour._compute_stop_trading()).stop
+        stop = run_generator(behaviour._compute_stop_trading()).stop
     assert activity.called is not stop
     return stop
 
@@ -190,7 +190,7 @@ def _place_paper_bet(params: MagicMock, requests: List[str], period: int) -> Any
     with ExitStack() as stack:
         for patcher in patches:
             stack.enter_context(patcher)
-        _run(behaviour.async_act())
+        run_generator(behaviour.async_act())
     return sent[0]
 
 

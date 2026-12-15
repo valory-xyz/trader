@@ -156,9 +156,7 @@ class PaperBudget(NamedTuple):
 def read_paper_budget(
     store_path: Path, budget: int, logger: Logger
 ) -> Optional[PaperBudget]:
-    """Return the budget left and the largest fee paid, or ``None`` when unreadable.
-
-    The fee bound is the largest fee on a stored trade; it does not cap a later trade's fee.
+    """Return the budget left and the largest stored fee (no cap on later fees), or ``None``.
 
     :param store_path: directory containing the store.
     :param budget: the paper budget for the whole trial.
