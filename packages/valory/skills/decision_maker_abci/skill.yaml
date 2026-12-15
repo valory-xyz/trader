@@ -21,7 +21,7 @@ fingerprint:
   behaviours/handle_failed_tx.py: bafybeic7nenqq2ll4mrvq5k7fcpdraz42dlmrf53ya7vggxqta3dindobu
   behaviours/omen_withdraw.py: bafybeig4tpxbf54hyfsdeyqeg4auerpulfwfbukfbyj6cspg7haisrppk4
   behaviours/omen_withdrawal_store.py: bafybeie3b6pyz5akthcbfoeds3blbs5asupl3fwqdnqdtn3jpxekzvjywe
-  behaviours/polymarket_bet_placement.py: bafybeigqmypjc63nd5ibufbfvi67ti66y75iq3sc6vwhbgrcf6msth6sxi
+  behaviours/polymarket_bet_placement.py: bafybeiem73vpa5xa3azz4phpik6cpamkfx2ej7y7jbpkaia3hohjfl4r3u
   behaviours/polymarket_deposit_wallet.py: bafybeidskx6zvwptrkvdilyi7fqkdg5otu6p3gdsvw6ulxy67hyenvl5ru
   behaviours/polymarket_post_set_approval.py: bafybeiglxfjk3n66mzz2u2szsgjfotgt7vn2rhrkgktbp7s5nfgpqcfnnq
   behaviours/polymarket_reedem.py: bafybeiemauywsgund7hapcflg4vndjuu6kiupuivhwdxrfoih7p2mlcpoi
@@ -39,7 +39,7 @@ fingerprint:
   behaviours/redeem_router.py: bafybeibgo4kmgqgbyc6twx6toxammpgvkjhhddg2e3ezogwvvgazib27nu
   behaviours/reedem.py: bafybeihaqmcry2qy776cqvl2qunw2zafdgs5wpaudrog5jgoeuxzdbmfsm
   behaviours/round_behaviour.py: bafybeiaf7tmcpywo7myeskrozkvvg5mtdabip5uz4lvymf3wyrrdpjpjou
-  behaviours/sampling.py: bafybeidbstioivfo2gzc3sug5q6ro5gn737uxelweh5bommauudrtpkdem
+  behaviours/sampling.py: bafybeiewqhn2runfjicdkerv56j3vavpzgtq5cgu3jntyxs2lllwdhwbqu
   behaviours/sell_outcome_tokens.py: bafybeih6xtmqtuasnm63b5u3qau6ssj7dvvgvmwmepll6ydwo3aqc7tzv4
   behaviours/storage_manager.py: bafybeiae2set26ivtpqdyfpmximdgubmsdyw3vmgwkig3ihdam2zkdbt7m
   behaviours/tool_selection.py: bafybeidpklb4qnjgus27jozbbbze32fvpoxybeg6jdtwcs7m3sm3sbpvq4
@@ -48,7 +48,7 @@ fingerprint:
   handlers.py: bafybeificxuzivwb5nxcunjzampluwkxnxhmrjjjmadooq2lf4brr36h7a
   io_/__init__.py: bafybeifxgmmwjqzezzn3e6keh2bfo4cyo7y5dq2ept3stfmgglbrzfl5rq
   io_/loader.py: bafybeidxedelj7gmprur3oriwdinxjnutroxttt5ltnhi6uglhxfawzgmq
-  models.py: bafybeicdyfqioyop6rrrlxxbexwlpwhyhp2rrvb4mnfk35v74tdhl3qpvq
+  models.py: bafybeide6bw4p74yyoyntvtgtojq4zhf7wq4tpbmdl42elklp77trx75e4
   payloads.py: bafybeie4knecscknqwmm2hneiwtqojgacssfi25sslzrfht7qpjzmhiory
   policy.py: bafybeigiczejrlln5jnumrjsowbzq5ibcavox56mfsyf2dfv7hvfdjow6i
   redeem_info.py: bafybeihssy2mx3z5pcxpkyt3y265futflpihd3boa5l6qkwrjvyjtee4f4
@@ -89,7 +89,7 @@ fingerprint:
   tests/behaviours/data/.gitkeep: bafybeiekl43sjsyqfgl6y27ve5ydo4svcngrptgtffblokmspfezroxvvi
   tests/behaviours/dummy_strategy/__init__.py: bafybeiep5w5yckjzy724v63qd5cmzfn3uxytmnizynomxggfobbysfcttq
   tests/behaviours/dummy_strategy/dummy_strategy.py: bafybeih6fpzt2674zd43dpmncnxkm4wnzqe5zpty5a2upqsf5qcooasiwm
-  tests/behaviours/test_base.py: bafybeiam3crjry35ll2ywxxaf5e3sadj47dwhzdaapt4dafrwhonzzcxmy
+  tests/behaviours/test_base.py: bafybeid72jth7qx4jarxffsl4ngovd62s7exznty5oc5bnopzpoy7wkism
   tests/behaviours/test_bet_placement.py: bafybeiajpmr5atpu4ymcjhplag6ibger7pnepnfmxy77ardllnv5meg3cy
   tests/behaviours/test_blacklisting.py: bafybeifozr5xl6x5f2nt3iazhaadfrh5qkxrtwypok2shcjizpxdyqvkzu
   tests/behaviours/test_check_benchmarking.py: bafybeihfdlrjliykbuwfqsv3snkgzge3jfug3dezp7uan5qooufoevtbnq
@@ -97,7 +97,7 @@ fingerprint:
   tests/behaviours/test_decision_request.py: bafybeiacd7ji65apfapxongatdljsne6kl3q3sgmzgkgihtevgz5hfppky
   tests/behaviours/test_handle_failed_tx.py: bafybeibejwondwq5cbewtrobgpopydfroz7pk7uf456wumofdo4ehmbgba
   tests/behaviours/test_omen_withdrawal_store.py: bafybeideljsqwfekjexwrq3mq36fv7gh4qonsuuh22k3frypt7fvifrqz4
-  tests/behaviours/test_polymarket_bet_placement.py: bafybeiemgkefqd7yqxbcoe3tvmaclej43nh5pcyiyb566jus56p7enot3q
+  tests/behaviours/test_polymarket_bet_placement.py: bafybeidrgcnnat6v7zs7rxdcawr3p4zxensk6l4jzddxh7rrtbmtbybuze
   tests/behaviours/test_polymarket_dw_behaviours_extra.py: bafybeihgndegqjnrnrbpm767jfm6facokhrb5dncpzqlwqcodyjdelnvoi
   tests/behaviours/test_polymarket_post_set_approval.py: bafybeiaotjhqbay62hz4rxk2glqsqvooxdhyyskibupsimzskusmx2omau
   tests/behaviours/test_polymarket_redeem_accuracy.py: bafybeiek363wvv3tmijumamfydej42m2i3qyr35jgdmrhedqeepkypq24e
@@ -185,8 +185,8 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
-- valory/agent_performance_summary_abci:0.1.0:bafybeibialz5uannipv5lniawghhomn4nvmhkulln6aot3n5jpguq6tbcm
-- valory/chatui_abci:0.1.0:bafybeihgemzfkcrvl2bmlij6zsoqyryoa22nkimfibzm6igdqr5xj5y7qe
+- valory/agent_performance_summary_abci:0.1.0:bafybeih4ja4qb4fg75xfpyjqomjdfkqiwdeayggwzy7dcpphlmauynshvi
+- valory/chatui_abci:0.1.0:bafybeiaybo5qa5suwjartdpdc34xx2f62yiq3qzooavrib2nuddqpsv3di
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 behaviours:

@@ -970,7 +970,6 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
             "p_yes": 0.7,
             "confidence": 0.8,
             "timestamp": 1,
-            "period_count": 1,
         }
         (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps([trade]))
         self.behaviour.params.paper_trading = True

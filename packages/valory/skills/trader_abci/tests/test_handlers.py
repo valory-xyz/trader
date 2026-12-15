@@ -198,6 +198,14 @@ class TestHttpHandler:
         )
         assert handler == self.handler._handle_get_paper_trades
 
+    def test_paper_trades_route_is_anchored(self) -> None:
+        """A path merely starting with ``paper-trades`` does not reach the store."""
+        handler, _ = self.handler._get_handler(
+            "http://127.0.0.1:8716/api/v1/agent/paper-tradesXYZ",
+            HttpMethod.GET.value,
+        )
+        assert handler == self.handler._handle_get_static_file
+
     def test_leaderboard_route_is_anchored(self) -> None:
         """A path merely starting with ``leaderboard`` does not reach the endpoint."""
         handler, _ = self.handler._get_handler(

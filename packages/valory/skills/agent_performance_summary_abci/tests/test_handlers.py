@@ -828,7 +828,7 @@ class TestHandleGetPaperTrades:
     def _get(
         self, store_path: Path
     ) -> Tuple[MagicMock, MagicMock, _TestableHttpHandler]:
-        """Call the handler against ``store_path``; return the ok and error mocks."""
+        """Call the handler against ``store_path``; return the ok and error mocks and the handler."""
         handler = _make_handler(store_path=str(store_path))
         http_msg = _make_http_msg(url="http://localhost:8080/api/v1/agent/paper-trades")
         with (

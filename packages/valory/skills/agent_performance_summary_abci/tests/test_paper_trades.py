@@ -29,11 +29,11 @@ import pytest
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PAPER_TRADES_FILE,
     PaperTrade,
-    is_paper_trade_recorded,
     is_paper_trading,
     paper_budget_left,
     read_paper_budget_left,
     read_paper_trades,
+    read_paper_trades_text,
     record_paper_trade,
 )
 
@@ -54,7 +54,6 @@ def _trade(**overrides: Any) -> PaperTrade:
         "p_yes": 0.7,
         "confidence": 0.8,
         "timestamp": 1_791_331_200,
-        "period_count": 3,
     }
     values.update(overrides)  # type: ignore[typeddict-item]
     return values
@@ -126,24 +125,16 @@ def test_paper_budget_left_malformed_store_raises(tmp_path: Path) -> None:
         paper_budget_left(tmp_path, 10_000_000_000)
 
 
-@pytest.mark.parametrize(
-    ("period_count", "market_id", "token_id", "expected"),
-    [
-        (3, "m1", "123", True),
-        (4, "m1", "123", False),
-        (3, "m2", "123", False),
-        (3, "m1", "456", False),
-    ],
-)
-def test_is_paper_trade_recorded_matches_period_market_and_token(
-    tmp_path: Path, period_count: int, market_id: str, token_id: str, expected: bool
-) -> None:
-    """Only the same period, market and outcome token count as already recorded."""
-    record_paper_trade(tmp_path, _trade())
+def test_read_paper_trades_text_missing_store_is_an_empty_list(tmp_path: Path) -> None:
+    """Before the first trade the store reads as ``[]``."""
+    assert read_paper_trades_text(tmp_path) == "[]"
 
-    assert (
-        is_paper_trade_recorded(tmp_path, period_count, market_id, token_id) is expected
-    )
+
+def test_read_paper_trades_text_is_the_store_as_stored(tmp_path: Path) -> None:
+    """The content comes back unchanged, unvalidated."""
+    _write(tmp_path, '[{"market_id": "m1"}]')
+
+    assert read_paper_trades_text(tmp_path) == '[{"market_id": "m1"}]'
 
 
 @pytest.mark.parametrize(

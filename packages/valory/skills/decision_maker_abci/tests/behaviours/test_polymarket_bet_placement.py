@@ -1515,6 +1515,7 @@ def _run_paper(  # type: ignore[no-untyped-def]
     period=1,
     policy=None,
     condition_id="0xc1",
+    state=None,
 ):
     """Run one placement in paper mode against a mocked CLOB.
 
@@ -1528,9 +1529,11 @@ def _run_paper(  # type: ignore[no-untyped-def]
     :param period: the period the placement runs in.
     :param policy: the synced tool policy, when one is set.
     :param condition_id: the sampled bet's condition id.
+    :param state: the shared state, kept across runs of the same agent.
     :return: the behaviour, the payload sent and the requests made.
     """
     behaviour = _make_behaviour()
+    behaviour.context.state = state or MagicMock(last_paper_trade_key=None)
     behaviour.token_balance = budget_left
     behaviour.context.params.paper_trading = paper_trading
     behaviour.context.params.store_path = store_path
@@ -1624,7 +1627,6 @@ class TestPolymarketBetPlacementPaper:
                 "p_yes": 0.7,
                 "confidence": 0.8,
                 "timestamp": 1_700,
-                "period_count": 1,
             }
         ]
         behaviour.update_bet_transaction_information.assert_called_once_with(
@@ -1696,14 +1698,31 @@ class TestPolymarketBetPlacementPaper:
 
     def test_bet_placement_paper_reentered_round_records_once(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A round re-entered after its trade was recorded neither records nor charges it again."""
-        _run_paper(tmp_path)
+        state = MagicMock(last_paper_trade_key=None)
+        _run_paper(tmp_path, state=state)
 
-        behaviour, payload, requests = _run_paper(tmp_path)
+        behaviour, payload, requests = _run_paper(tmp_path, state=state)
 
         assert payload.event == Event.MOCK_TX.value
         assert requests == []
         assert len(_stored(tmp_path)) == 1
         behaviour.update_bet_transaction_information.assert_not_called()
+
+    def test_bet_placement_paper_same_period_after_restart_records(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A restarted agent reusing a period number still records its new trade."""
+        _run_paper(tmp_path)
+
+        _, payload, _ = _run_paper(tmp_path)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert len(_stored(tmp_path)) == 2
+
+    def test_bet_placement_paper_failed_write_is_retried(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A trade that could not be written is not remembered as recorded."""
+        state = MagicMock(last_paper_trade_key=None)
+        _run_paper(tmp_path / "missing", state=state)
+
+        assert state.last_paper_trade_key is None
 
     def test_bet_placement_paper_without_condition_id_skips(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A bet with no condition id is skipped before any quote."""
@@ -1748,7 +1767,7 @@ class TestPolymarketBetPlacementPaper:
         _run_paper(tmp_path, paper_trading=False)
         assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
 
-        _run_paper(tmp_path, period=2)
+        _run_paper(tmp_path)
         assert len(_stored(tmp_path)) == 2
 
 

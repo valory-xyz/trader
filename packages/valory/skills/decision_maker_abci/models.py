@@ -256,6 +256,8 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         # Withdrawal mode lasts until a restart, re-running the sweep each
         # cycle; only its first result is the withdrawal the user asked for.
         self.positions_sold_recorded: bool = False
+        # (period_count, bet id, token id) of the last paper trade recorded by this run.
+        self.last_paper_trade_key: Optional[Tuple[int, str, str]] = None
         self.strategy_to_filehash: Dict[str, str] = {}
         self.strategies_executables: Dict[str, Tuple[str, str]] = {}
         self.in_flight_req: bool = False

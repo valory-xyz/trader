@@ -714,7 +714,7 @@ class SamplingBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
         :param hi: the highest accepted spread.
         :return: the reason, or `None`.
         """
-        best_ask = min((float(a["price"]) for a in asks), default=None)
+        best_ask = cls.best_ask(asks)
         if best_ask is None:
             return "no asks"
         if best_ask >= MAX_BETTABLE_ASK:

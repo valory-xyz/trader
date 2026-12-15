@@ -75,7 +75,7 @@ from packages.valory.skills.agent_performance_summary_abci.models import (
     get_leaderboard_agent_type,
 )
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
-    PAPER_TRADES_FILE,
+    read_paper_trades_text,
 )
 
 # Constants
@@ -211,7 +211,9 @@ class HttpHandler(BaseHttpHandler):
         agent_leaderboard_url_regex = (
             rf"{self.hostname_regex}\/api\/v1\/agent\/leaderboard(?:\?.*)?$"
         )
-        paper_trades_url_regex = rf"{self.hostname_regex}\/api\/v1\/agent\/paper-trades"
+        paper_trades_url_regex = (
+            rf"{self.hostname_regex}\/api\/v1\/agent\/paper-trades(?:\?.*)?$"
+        )
 
         self.routes = {
             **self.routes,  # persisting routes from base class
@@ -522,13 +524,10 @@ class HttpHandler(BaseHttpHandler):
         :param http_msg: the incoming HTTP message
         :param http_dialogue: the HTTP dialogue
         """
-        file_path = Path(self.context.params.store_path) / PAPER_TRADES_FILE
         try:
-            content = file_path.read_text()
-        except FileNotFoundError:
-            content = "[]"
+            content = read_paper_trades_text(Path(self.context.params.store_path))
         except OSError as e:
-            self.context.logger.error(f"Could not read {file_path}: {e}")
+            self.context.logger.error(f"Could not read the paper trades store: {e}")
             self._send_internal_server_error_response(
                 http_msg, http_dialogue, {"error": "Failed to read the paper trades"}
             )

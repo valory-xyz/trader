@@ -69,10 +69,7 @@ def _is_trade_entry(entry: Any) -> bool:
 
 
 def read_trades(store_path: Path) -> List[Dict[str, Any]]:
-    """Return the ledger of placed trades.
-
-    A missing ledger reads as empty. An unusable one raises ``ValueError``
-    rather than reading as empty, so that no caller overwrites its trades.
+    """Return the ledger of placed trades; a missing ledger reads as empty.
 
     :param store_path: directory containing the ledger.
     :return: the ledger entries with a usable timestamp.

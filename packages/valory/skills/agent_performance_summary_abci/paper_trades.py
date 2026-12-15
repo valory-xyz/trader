@@ -48,7 +48,6 @@ class PaperTrade(TypedDict):
     p_yes: float
     confidence: float
     timestamp: int
-    period_count: int
 
 
 def is_paper_trading(params: Any) -> bool:
@@ -87,22 +86,16 @@ def read_paper_trades(store_path: Path) -> List[PaperTrade]:
     return trades
 
 
-def is_paper_trade_recorded(
-    store_path: Path, period_count: int, market_id: str, token_id: str
-) -> bool:
-    """Return whether this period already recorded a trade on this market and outcome.
+def read_paper_trades_text(store_path: Path) -> str:
+    """Return the store's content as stored; ``[]`` when it does not exist yet.
 
     :param store_path: directory containing the store.
-    :param period_count: the period the placement belongs to.
-    :param market_id: the market traded.
-    :param token_id: the outcome token traded.
-    :return: whether a re-entered placement round would record the trade twice.
+    :return: the store's JSON text.
     """
-    return any(
-        (trade["period_count"], trade["market_id"], trade["token_id"])
-        == (period_count, market_id, token_id)
-        for trade in read_paper_trades(store_path)
-    )
+    try:
+        return (store_path / PAPER_TRADES_FILE).read_text()
+    except FileNotFoundError:
+        return "[]"
 
 
 def record_paper_trade(store_path: Path, trade: PaperTrade) -> None:

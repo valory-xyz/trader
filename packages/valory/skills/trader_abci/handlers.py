@@ -265,7 +265,9 @@ class HttpHandler(BaseHttpHandler):
         agent_leaderboard_url_regex = (
             rf"{hostname_regex}\/api\/v1\/agent\/leaderboard(?:\?.*)?$"
         )
-        paper_trades_url_regex = rf"{hostname_regex}\/api\/v1\/agent\/paper-trades"
+        paper_trades_url_regex = (
+            rf"{hostname_regex}\/api\/v1\/agent\/paper-trades(?:\?.*)?$"
+        )
 
         static_files_regex = (
             rf"{hostname_regex}\/(.*)"  # New regex for serving static files
