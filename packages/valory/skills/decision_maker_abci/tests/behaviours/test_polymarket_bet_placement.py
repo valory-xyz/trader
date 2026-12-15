@@ -1718,11 +1718,15 @@ class TestPolymarketBetPlacementPaper:
         assert len(_stored(tmp_path)) == 2
 
     def test_bet_placement_paper_failed_write_is_retried(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """A trade that could not be written is not remembered as recorded."""
+        """A trade that could not be written is recorded when the round runs again."""
         state = MagicMock(last_paper_trade_key=None)
-        _run_paper(tmp_path / "missing", state=state)
+        _, failed, _ = _run_paper(tmp_path / "missing", state=state)
 
-        assert state.last_paper_trade_key is None
+        _, retried, _ = _run_paper(tmp_path, state=state)
+
+        assert failed.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert retried.event == Event.MOCK_TX.value
+        assert len(_stored(tmp_path)) == 1
 
     def test_bet_placement_paper_without_condition_id_skips(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A bet with no condition id is skipped before any quote."""

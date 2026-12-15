@@ -158,6 +158,7 @@ def test_read_paper_budget_left_logs_the_budget(tmp_path: Path) -> None:
 
     assert read_paper_budget_left(tmp_path, 200_000_000, logger) == 98_500_000
     logger.error.assert_not_called()
+    assert "98500000" in logger.info.call_args[0][0]
 
 
 @pytest.mark.parametrize("unreadable", ["malformed", "directory"])
