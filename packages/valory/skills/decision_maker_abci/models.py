@@ -258,6 +258,8 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         self.positions_sold_recorded: bool = False
         # (period_count, bet id, token id) of the last paper trade recorded by this run.
         self.last_paper_trade_key: Optional[Tuple[int, str, str]] = None
+        # (period_count, bet id) of the last paper prediction recorded by this run.
+        self.last_paper_prediction_key: Optional[Tuple[int, str]] = None
         # (period_count, strategy input, strategy output) of the last sizing, for the paper store.
         self.paper_strategy_call: Optional[
             Tuple[int, Dict[str, Any], Dict[str, Any]]

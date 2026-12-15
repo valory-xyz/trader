@@ -111,6 +111,7 @@ def _skip(
     synced: MagicMock,
     paper_trading: Any = True,
     strategy_call: Optional[Tuple[int, Dict[str, Any], Dict[str, Any]]] = None,
+    recorded_key: Optional[Tuple[int, str]] = None,
 ) -> Tuple[BlacklistingBehaviour, MagicMock]:
     """Report a skipped market, as a no-trade exit does."""
     behaviour = object.__new__(BlacklistingBehaviour)
@@ -120,6 +121,7 @@ def _skip(
     context.params.price_token = PRICE_TOKEN
     context.params.is_running_on_polymarket = True
     context.state.paper_strategy_call = strategy_call
+    context.state.last_paper_prediction_key = recorded_key
     cls = type(behaviour)
     with (
         patch.object(cls, "context", new_callable=PropertyMock, return_value=context),
@@ -177,6 +179,28 @@ def test_skip_records_the_prediction_with_its_reason(tmp_path: Path) -> None:
         None,
     )
     assert context.state.paper_strategy_call is None
+    assert context.state.last_paper_prediction_key == (3, "m1")
+
+
+def test_prediction_recorded_by_this_period_is_not_written_again(
+    tmp_path: Path,
+) -> None:
+    """A round re-run after its write leaves one record per prediction."""
+    _skip(tmp_path, _synced([_response()]))
+
+    _, context = _skip(tmp_path, _synced([_response()]), recorded_key=(3, "m1"))
+
+    assert len(_predictions(tmp_path)) == 1
+    context.logger.warning.assert_called_once()
+
+
+def test_prediction_of_another_period_on_the_same_market_is_written(
+    tmp_path: Path,
+) -> None:
+    """The guard is per period: the next period's prediction on the market is stored."""
+    _skip(tmp_path, _synced([_response()]), recorded_key=(2, "m1"))
+
+    assert len(_predictions(tmp_path)) == 1
 
 
 def test_strategy_call_of_another_period_is_not_used(tmp_path: Path) -> None:
@@ -198,13 +222,15 @@ def test_strategy_call_of_another_period_is_not_used(tmp_path: Path) -> None:
         (PaymentType.TOKEN_USDC.value, PRICE_TOKEN),
         (PaymentType.TOKEN_OLAS.value, PRICE_TOKEN),
         (PaymentType.NATIVE.value, ZERO_ADDRESS),
+        (PaymentType.NATIVE_NVM.value, ZERO_ADDRESS),
+        (PaymentType.TOKEN_NVM_USDC.value, None),
         (None, None),
     ],
 )
 def test_payment_token_follows_the_mech_payment_type(
     tmp_path: Path, payment_type: Optional[str], token: Optional[str]
 ) -> None:
-    """A token payment type names the price token, native the zero address, an unknown mech none."""
+    """A token payment type names the price token, native the zero address; other or unknown, none."""
     _skip(tmp_path, _synced([_response()], payment_type=payment_type))
 
     assert _predictions(tmp_path)[0]["request"]["payment_token"] == token
@@ -246,12 +272,18 @@ def test_skip_with_paper_mode_off_writes_nothing(tmp_path: Path, flag: Any) -> N
     assert not (tmp_path / PAPER_TRADES_FILE).exists()
 
 
-def test_failed_write_is_logged_and_reported(tmp_path: Path) -> None:
-    """A record that cannot be written is logged, and the writer says so."""
-    behaviour, context = _skip(tmp_path / "missing", _synced([_response()]))
+def test_failed_write_is_logged_and_keeps_the_strategy_call(tmp_path: Path) -> None:
+    """A record that cannot be written is logged; the strategy call stays for the next write."""
+    strategy = (3, {"bankroll": 5}, {"bet_amount": 0})
+
+    _, context = _skip(
+        tmp_path / "missing", _synced([_response()]), strategy_call=strategy
+    )
 
     context.logger.error.assert_called_once()
     assert "m1" in context.logger.error.call_args[0][0]
+    assert context.state.paper_strategy_call == strategy
+    assert context.state.last_paper_prediction_key is None
 
 
 def test_record_with_a_trade_is_written_once(tmp_path: Path) -> None:
@@ -262,6 +294,7 @@ def test_record_with_a_trade_is_written_once(tmp_path: Path) -> None:
     context.params.store_path = tmp_path
     context.params.price_token = PRICE_TOKEN
     context.state.paper_strategy_call = None
+    context.state.last_paper_prediction_key = None
     cls = type(behaviour)
     with (
         patch.object(cls, "context", new_callable=PropertyMock, return_value=context),

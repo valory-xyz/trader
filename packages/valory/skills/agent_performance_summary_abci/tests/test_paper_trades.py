@@ -17,31 +17,29 @@
 #
 # ------------------------------------------------------------------------------
 
-"""Tests for the paper store: records, resolutions and the budget left."""
+"""Tests for the paper store: records, resolutions applied and the budget left."""
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Generator, List
+from typing import Any, Dict
 from unittest.mock import MagicMock
 
 import pytest
 
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
-    EMPTY_STORE_TEXT,
     PAPER_TRADES_FILE,
     PAPER_TRADE_FIELD_CHECKS,
     PaperBudget,
     PaperTrade,
     apply_resolutions,
-    final_outcome_prices,
+    is_paper_reinvesting,
     is_paper_trading,
     read_paper_budget,
     read_paper_budget_left,
     read_paper_store,
-    read_paper_trades_text,
+    read_paper_store_text,
     record_paper_prediction,
     record_paper_ranking,
-    resolve_paper_predictions,
 )
 from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
     paper_prediction,
@@ -181,17 +179,16 @@ def test_record_paper_ranking_appends_beside_the_predictions(tmp_path: Path) -> 
     assert _stored(tmp_path) == paper_store(paper_prediction(), rankings=[ranking])
 
 
-def test_read_paper_trades_text_missing_store_is_an_empty_store(tmp_path: Path) -> None:
+def test_read_paper_store_text_missing_store_is_an_empty_store(tmp_path: Path) -> None:
     """Before the first record the route serves an empty store."""
-    assert read_paper_trades_text(tmp_path) == EMPTY_STORE_TEXT
-    assert json.loads(EMPTY_STORE_TEXT) == paper_store()
+    assert read_paper_store_text(tmp_path) == '{"predictions": [], "rankings": []}'
 
 
-def test_read_paper_trades_text_is_the_store_as_stored(tmp_path: Path) -> None:
+def test_read_paper_store_text_is_the_store_as_stored(tmp_path: Path) -> None:
     """The content comes back unchanged, unvalidated."""
     _write(tmp_path, '{"predictions": 1}')
 
-    assert read_paper_trades_text(tmp_path) == '{"predictions": 1}'
+    assert read_paper_store_text(tmp_path) == '{"predictions": 1}'
 
 
 @pytest.mark.parametrize(
@@ -206,6 +203,20 @@ def test_read_paper_trades_text_is_the_store_as_stored(tmp_path: Path) -> None:
 def test_is_paper_trading_needs_exactly_true(params: Any, expected: bool) -> None:
     """A MagicMock or missing flag reads as off."""
     assert is_paper_trading(params) is expected
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        (MagicMock(paper_reinvest=True), True),
+        (MagicMock(paper_reinvest=False), False),
+        (MagicMock(), False),
+        (object(), False),
+    ],
+)
+def test_is_paper_reinvesting_needs_exactly_true(params: Any, expected: bool) -> None:
+    """A MagicMock or missing setting reads as off."""
+    assert is_paper_reinvesting(params) is expected
 
 
 def _resolved(payout: int) -> Dict[str, Any]:
@@ -269,38 +280,23 @@ def test_read_paper_budget_left_is_the_budget_left(tmp_path: Path) -> None:
     assert read_paper_budget_left(tmp_path, 100, False, MagicMock()) == 89
 
 
-@pytest.mark.parametrize(
-    ("market", "expected"),
-    [
-        ({"closed": True, "outcomePrices": '["1", "0"]'}, [1.0, 0.0]),
-        ({"closed": True, "outcomePrices": '["0.5", "0.5"]'}, [0.5, 0.5]),
-        ({"closed": True, "outcomePrices": '["0.97", "0.03"]'}, None),
-        ({"closed": False, "outcomePrices": '["1", "0"]'}, None),
-        ({"closed": True, "outcomePrices": "[]"}, None),
-        ({"closed": True, "outcomePrices": "oops"}, None),
-        ({"closed": True}, None),
-        ({"error": "not found"}, None),
-        (None, None),
-    ],
-)
-def test_final_outcome_prices(market: Any, expected: Any) -> None:
-    """Only a closed market with final prices counts as resolved."""
-    assert final_outcome_prices(market) == expected
-
-
 def test_apply_resolutions_pays_shares_at_the_final_price() -> None:
-    """A trade pays its shares at its side's final price; a prediction without one gets prices only."""
+    """A trade pays its shares at its side's final price; a prediction without one gets prices only.
+
+    A trade on an outcome the final prices miss stays unresolved.
+    """
     store = paper_store(
         paper_prediction(paper_trade(size=40_000_000, price=0.4, outcome_index=0)),
         paper_prediction(paper_trade(size=40_000_000, price=0.4, outcome_index=1)),
         paper_prediction(),
         paper_prediction(paper_trade(), market={"id": "m2", "slug": "s2"}),
         paper_prediction(resolution=_resolved(7)),
+        paper_prediction(paper_trade(outcome_index=2)),
     )
 
-    resolved = apply_resolutions(store, {"m1": [1.0, 0.0]})  # type: ignore[arg-type]
+    resolved, unpriced = apply_resolutions(store, {"m1": [1.0, 0.0]})  # type: ignore[arg-type]
 
-    assert resolved == 3
+    assert (resolved, unpriced) == (3, ["m1"])
     resolutions = [record["resolution"] for record in store["predictions"]]
     assert resolutions == [
         {"outcome_prices": [1.0, 0.0], "payout": 100_000_000},
@@ -308,142 +304,5 @@ def test_apply_resolutions_pays_shares_at_the_final_price() -> None:
         {"outcome_prices": [1.0, 0.0]},
         None,
         _resolved(7),
-    ]
-
-
-def _sender(answers: Dict[str, Any], sent: List[Dict[str, Any]]) -> Any:
-    """A Polymarket sender answering by request type, recording what it sent."""
-
-    def send(payload: Dict[str, Any]) -> Generator[None, None, Any]:
-        sent.append(payload)
-        yield
-        answer = answers[payload["request_type"]]
-        return answer(payload) if callable(answer) else answer
-
-    return send
-
-
-def _run(gen: Generator[None, None, Any]) -> Any:
-    """Exhaust a generator and return its value."""
-    try:
-        while True:
-            next(gen)
-    except StopIteration as stop:
-        return stop.value
-
-
-def test_resolve_paper_predictions_fills_in_resolved_markets(tmp_path: Path) -> None:
-    """Closed markets with final prices are resolved; the rest stay open."""
-    _write(
-        tmp_path,
-        paper_store(
-            paper_prediction(paper_trade(size=40_000_000, price=0.4)),
-            paper_prediction(market={"id": "m2", "slug": "s2"}),
-            paper_prediction(market={"id": "m3", "slug": "s3"}),
-            paper_prediction(market={"id": "m4", "slug": None}),
-        ),
-    )
-    markets = {
-        "will-it-rain": {"closed": True, "outcomePrices": '["1", "0"]'},
-        "s2": {"closed": True, "outcomePrices": '["0.9", "0.1"]'},
-    }
-    sent: List[Dict[str, Any]] = []
-    send = _sender(
-        {
-            "check_closed_markets": {"closed_ids": ["m1", "m2", "m4"]},
-            "fetch_market": lambda payload: markets[payload["params"]["slug"]],
-        },
-        sent,
-    )
-
-    _run(resolve_paper_predictions(tmp_path, send, MagicMock()))
-
-    assert sent[0]["params"] == {"market_ids": ["m1", "m2", "m3", "m4"]}
-    assert [payload["params"] for payload in sent[1:]] == [
-        {"slug": "will-it-rain"},
-        {"slug": "s2"},
-    ]
-    resolutions = [record["resolution"] for record in _stored(tmp_path)["predictions"]]
-    assert resolutions == [
-        {"outcome_prices": [1.0, 0.0], "payout": 100_000_000},
-        None,
-        None,
         None,
     ]
-
-
-@pytest.mark.parametrize("answer", [None, {"error": "down"}, "oops"])
-def test_resolve_paper_predictions_failed_check_changes_nothing(
-    tmp_path: Path, answer: Any
-) -> None:
-    """A failed closed-market check leaves the store as it was."""
-    _write(tmp_path, paper_store(paper_prediction(paper_trade())))
-    before = (tmp_path / PAPER_TRADES_FILE).read_text()
-    logger = MagicMock()
-
-    _run(
-        resolve_paper_predictions(
-            tmp_path, _sender({"check_closed_markets": answer}, []), logger
-        )
-    )
-
-    assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
-    logger.warning.assert_called_once()
-
-
-def test_resolve_paper_predictions_failed_lookup_changes_nothing(
-    tmp_path: Path,
-) -> None:
-    """A market lookup that fails leaves its prediction unresolved."""
-    _write(tmp_path, paper_store(paper_prediction(paper_trade())))
-    before = (tmp_path / PAPER_TRADES_FILE).read_text()
-    send = _sender(
-        {
-            "check_closed_markets": {"closed_ids": ["m1"]},
-            "fetch_market": {"error": "timeout"},
-        },
-        [],
-    )
-
-    _run(resolve_paper_predictions(tmp_path, send, MagicMock()))
-
-    assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
-
-
-@pytest.mark.parametrize(
-    "content", [None, "{", paper_store(paper_prediction(resolution=_resolved(1)))]
-)
-def test_resolve_paper_predictions_has_nothing_to_ask(
-    tmp_path: Path, content: Any
-) -> None:
-    """No store, an unreadable one, or nothing unresolved: no request is sent."""
-    if content is not None:
-        _write(tmp_path, content)
-    sent: List[Dict[str, Any]] = []
-
-    _run(resolve_paper_predictions(tmp_path, _sender({}, sent), MagicMock()))
-
-    assert sent == []
-
-
-def test_resolve_paper_predictions_failed_write_is_logged(tmp_path: Path) -> None:
-    """A resolution that cannot be written is logged; the cycle goes on."""
-    _write(tmp_path, paper_store(paper_prediction(paper_trade())))
-    send = _sender(
-        {
-            "check_closed_markets": {"closed_ids": ["m1"]},
-            "fetch_market": {"closed": True, "outcomePrices": '["1", "0"]'},
-        },
-        [],
-    )
-    logger = MagicMock()
-    failing_write = MagicMock(side_effect=OSError("disk full"))
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(
-            "packages.valory.skills.agent_performance_summary_abci.paper_trades.write_paper_store",
-            failing_write,
-        )
-        _run(resolve_paper_predictions(tmp_path, send, logger))
-
-    logger.error.assert_called_once()

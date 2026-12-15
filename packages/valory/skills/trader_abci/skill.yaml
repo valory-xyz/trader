@@ -22,7 +22,7 @@ fingerprint:
   tests/test_handlers.py: bafybeia77q4mxf2t4pkf5whbuxlsffj6uibxkhk76h7gjtlhzxw5w3zkee
   tests/test_models.py: bafybeibvkw4a6o6iqfneqk64kqyhzr7ult5yttsv72qx7xdlsgytlhn36u
   tests/test_no_staking_cycle.py: bafybeidgad7rwxpgc4qusmnz5phfyjnnbki653am6vyqc6zvisnl2mydqa
-  tests/test_paper_trading_cycle.py: bafybeieasw27khtnn3v5g6leldbnw5fhcr6q56bls3okritzvjxkt2xf3e
+  tests/test_paper_trading_cycle.py: bafybeibbcittkora6fhhzg2n6phupvzjvu5kzcy4cbp7rkgst6apartwlq
   ui-build/omenstrat/README.md: bafybeiccodprvjsh5ejknb7iixrmfvz7igogs57mbkwmeiyq34m2xw22py
   ui-build/omenstrat/assets/index-DNMr_pWR.js: bafybeidrkrdrelma2gruya4o2e66hr5vkm3xmr5iumrxahxjg7rc4zljfy
   ui-build/omenstrat/favicon.ico: bafybeifxjqwpttoghgfbukdabbbex2etjr2x6j274fckatcttdqiduczzm
@@ -49,14 +49,14 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeiazzuwzgifokitqspy62cmnijncco5ersrcnkxztmycnngd2gxkxa
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeicac3qnpr6jm6nmt23bsitft3sgmdt6qcqkp6p3qux4jtodpponjq
+- valory/decision_maker_abci:0.1.0:bafybeibjkymcyv4342dgxn5md24oxb2tvegpk7ozuwnt5urpecyipqyqby
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeiguv7ew6jppn6ftnfiygpdcmoip65c645wyx2lxmzhlgk7ommscyi
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeidrinouprc7fec2xqnq2h7ztdvfgdwc24bl6towxdqiu2jcbzof6y
+- valory/check_stop_trading_abci:0.1.0:bafybeibnyauqja5jogejos4jjylvipmhgdcobvwwej55gekicuiivlqomm
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
-- valory/chatui_abci:0.1.0:bafybeifiec7oj5mdjryoefk4uhry3643wwuuebfan75vukfzjuyb6sr2pi
-- valory/agent_performance_summary_abci:0.1.0:bafybeif6zv4ll6anv5o4f5ebpwuekjpff64ozb6fimtsaadrcxvwhfhaq4
+- valory/chatui_abci:0.1.0:bafybeibsov5sxplehkbmtoeoahyaaprmokd4sdg6lw3d4qpb2f5ajdq4b4
+- valory/agent_performance_summary_abci:0.1.0:bafybeigb34padtiifk4piy73rwwv2z7dyruptybbq2d6wsp6pky4frrcby
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 behaviours:
   main:

@@ -66,6 +66,7 @@ from packages.valory.skills.agent_performance_summary_abci.feed import (
 )
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PaperTrade,
+    is_paper_reinvesting,
     is_paper_trading,
     read_paper_budget_left,
     record_paper_prediction,
@@ -97,6 +98,7 @@ from packages.valory.skills.market_manager_abci.bets import (
     PredictionResponse,
 )
 from packages.valory.skills.mech_interact_abci.payment_types import (
+    PaymentType,
     TOKEN_PAYMENT_TYPES,
 )
 from packages.valory.skills.mech_interact_abci.states.base import (
@@ -123,6 +125,9 @@ PUSD_UNITS = 10**6
 BET_AMOUNT_FIELD = "bet_amount"
 SUPPORTED_STRATEGY_LOG_LEVELS = ("info", "warning", "error")
 ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
+NATIVE_PAYMENT_TYPES = frozenset(
+    {PaymentType.NATIVE.value, PaymentType.NATIVE_NVM.value}
+)
 NEW_LINE = "\n"
 QUOTE = '"'
 TWO_QUOTES = '""'
@@ -540,7 +545,7 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
             left = read_paper_budget_left(
                 self.params.store_path,
                 self.params.paper_budget,
-                self.params.paper_reinvest is True,
+                is_paper_reinvesting(self.params),
                 self.context.logger,
             )
             self.token_balance = 0 if left is None else left
@@ -626,12 +631,15 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         :param reason: why no trade was placed, or ``None`` when one was.
         :return: whether the record was written.
         """
+        period = self.synchronized_data.period_count
+        # In memory: a round re-run after its write must not record the prediction twice.
+        if self.shared_state.last_paper_prediction_key == (period, bet.id):
+            self.context.logger.warning(
+                f"Paper prediction on market {bet.id} was already recorded by this period."
+            )
+            return False
         strategy_call = self.shared_state.paper_strategy_call
-        self.shared_state.paper_strategy_call = None
-        if (
-            strategy_call is not None
-            and strategy_call[0] != self.synchronized_data.period_count
-        ):
+        if strategy_call is not None and strategy_call[0] != period:
             strategy_call = None
         response = self._paper_mech_response()
         record = {
@@ -652,6 +660,8 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
                 f"Could not write the paper prediction on market {bet.id}: {e}"
             )
             return False
+        self.shared_state.last_paper_prediction_key = (period, bet.id)
+        self.shared_state.paper_strategy_call = None
         return True
 
     def _paper_mech_response(self) -> Optional[MechInteractionResponse]:
@@ -686,7 +696,8 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         """Return the address of the token ``mech_address`` is paid in.
 
         :param mech_address: the mech that answered.
-        :return: the price token, the zero address for native payment, else ``None``.
+        :return: the price token for token payment, the zero address for native
+            payment, else ``None``.
         """
         if mech_address is None:
             return None
@@ -698,11 +709,11 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
             ),
             None,
         )
-        if payment_type is None:
-            return None
         if payment_type in {kind.value for kind in TOKEN_PAYMENT_TYPES}:
             return self.params.price_token
-        return ZERO_ADDRESS
+        if payment_type in NATIVE_PAYMENT_TYPES:
+            return ZERO_ADDRESS
+        return None
 
     @staticmethod
     def _swept_position(record: Dict[str, Any]) -> Optional[Tuple[Any, ...]]:
@@ -1444,5 +1455,5 @@ def _paper_prediction(
         return None
     try:
         return dataclasses.asdict(PredictionResponse(**loads_bounded(response.result)))
-    except Exception:  # pylint: disable=broad-except  # the result is mech-supplied
+    except (KeyError, TypeError, ValueError):  # the result is mech-supplied
         return None

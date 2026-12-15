@@ -35,13 +35,16 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
     update_activity_goal,
 )
 from packages.valory.skills.agent_performance_summary_abci.graph_tooling.requests import (
-    send_polymarket_request,
+    PolymarketRequestMixin,
 )
 from packages.valory.skills.agent_performance_summary_abci.models import ActivityGoal
+from packages.valory.skills.agent_performance_summary_abci.paper_resolutions import (
+    resolve_paper_predictions,
+)
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    is_paper_reinvesting,
     is_paper_trading,
     read_paper_budget,
-    resolve_paper_predictions,
 )
 from packages.valory.skills.chatui_abci.models import (
     ACTIVITY_GOAL_FIELD,
@@ -92,7 +95,7 @@ class StopTradingResult(NamedTuple):
     epoch_start: Optional[int]
 
 
-class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
+class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestMixin):
     """A behaviour that checks stop trading conditions."""
 
     matching_round = CheckStopTradingRound
@@ -318,14 +321,12 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
         if not is_paper_trading(self.params):
             return False
         yield from resolve_paper_predictions(
-            self.params.store_path,
-            lambda payload: send_polymarket_request(self, payload),
-            self.context.logger,
+            self.params.store_path, self.send_polymarket_request, self.context.logger
         )
         paper_budget = read_paper_budget(
             self.params.store_path,
             self.params.paper_budget,
-            self.params.paper_reinvest is True,
+            is_paper_reinvesting(self.params),
             self.context.logger,
         )
         if paper_budget is None:

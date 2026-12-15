@@ -120,8 +120,9 @@ def _stop_vote(params: MagicMock) -> bool:
         ),
         patch.object(behaviour, "_compute_activity_status", activity),
         patch.object(behaviour, "_prune_unstaked_trades"),
-        patch(
-            "packages.valory.skills.check_stop_trading_abci.behaviours.send_polymarket_request",
+        patch.object(
+            cls,
+            "send_polymarket_request",
             lambda _behaviour, _payload: _returning({"closed_ids": []}),
         ),
     ):

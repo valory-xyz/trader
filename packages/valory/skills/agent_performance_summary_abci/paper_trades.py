@@ -22,29 +22,14 @@
 import json
 from logging import Logger
 from pathlib import Path
-from typing import (
-    Any,
-    Callable,
-    Dict,
-    Generator,
-    List,
-    NamedTuple,
-    Optional,
-    TypedDict,
-)
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, TypedDict
 
-from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.agent_performance_summary_abci.models import (
     is_plain_int,
     write_json_atomically,
 )
 
 PAPER_TRADES_FILE = "paper_trades.json"
-EMPTY_STORE_TEXT = '{"predictions": [], "rankings": []}'
-# A resolved market's final outcome prices: a win, a loss or a 50-50 split.
-FINAL_PRICES = (0.0, 0.5, 1.0)
-
-PolymarketSender = Callable[[Dict[str, Any]], Generator[None, None, Any]]
 
 
 class PaperTrade(TypedDict):
@@ -66,6 +51,14 @@ class PaperStore(TypedDict):
     rankings: List[Dict[str, Any]]
 
 
+def empty_paper_store() -> PaperStore:
+    """Return the store before its first write.
+
+    :return: a store with no predictions and no rankings.
+    """
+    return PaperStore(predictions=[], rankings=[])
+
+
 class PaperBudget(NamedTuple):
     """The paper budget as the stored trades leave it, in pUSD base units."""
 
@@ -80,6 +73,15 @@ def is_paper_trading(params: Any) -> bool:
     :return: whether orders are recorded to the paper store instead of sent.
     """
     return getattr(params, "paper_trading", False) is True
+
+
+def is_paper_reinvesting(params: Any) -> bool:
+    """Return whether payouts return to the paper budget; read as ``is_paper_trading`` is.
+
+    :param params: the skill's params.
+    :return: whether resolved trades' payouts are added to the budget left.
+    """
+    return getattr(params, "paper_reinvest", False) is True
 
 
 def _is_number(value: Any) -> bool:
@@ -127,7 +129,7 @@ def _is_resolution(resolution: Any) -> bool:
     """Return whether ``resolution`` is unset or a resolution the budget can read.
 
     :param resolution: the candidate resolution.
-    :return: whether it is ``None`` or holds final prices and a valid payout.
+    :return: whether it is ``None`` or has a list of outcome prices and, if set, a valid payout.
     """
     if resolution is None:
         return True
@@ -166,7 +168,7 @@ def read_paper_store(store_path: Path) -> PaperStore:
         with open(file_path, "r") as f:
             store = json.load(f)
     except FileNotFoundError:
-        return PaperStore(predictions=[], rankings=[])
+        return empty_paper_store()
     if (
         not isinstance(store, dict)
         or not isinstance(store.get("predictions"), list)
@@ -177,7 +179,7 @@ def read_paper_store(store_path: Path) -> PaperStore:
     return PaperStore(predictions=store["predictions"], rankings=store["rankings"])
 
 
-def read_paper_trades_text(store_path: Path) -> str:
+def read_paper_store_text(store_path: Path) -> str:
     """Return the store's content as stored; an empty store when it does not exist yet.
 
     :param store_path: directory containing the store.
@@ -186,7 +188,7 @@ def read_paper_trades_text(store_path: Path) -> str:
     try:
         return (store_path / PAPER_TRADES_FILE).read_text()
     except FileNotFoundError:
-        return EMPTY_STORE_TEXT
+        return json.dumps(empty_paper_store())
 
 
 def write_paper_store(store_path: Path, store: PaperStore) -> None:
@@ -266,91 +268,31 @@ def read_paper_budget_left(
     return None if paper_budget is None else paper_budget.left
 
 
-def final_outcome_prices(market: Any) -> Optional[List[float]]:
-    """Return a Gamma market's final outcome prices, or ``None`` while it is unresolved.
-
-    :param market: the market as Gamma returns it.
-    :return: one final price per outcome, each 0, 0.5 or 1.
-    """
-    if not isinstance(market, dict) or market.get("closed") is not True:
-        return None
-    try:
-        prices = [float(price) for price in json.loads(market["outcomePrices"])]
-    except (KeyError, TypeError, ValueError):
-        return None
-    if not prices or any(price not in FINAL_PRICES for price in prices):
-        return None
-    return prices
-
-
-def apply_resolutions(store: PaperStore, final_prices: Dict[str, List[float]]) -> int:
+def apply_resolutions(
+    store: PaperStore, final_prices: Dict[str, List[float]]
+) -> Tuple[int, List[str]]:
     """Fill in the resolution of every unresolved prediction on a resolved market.
+
+    A trade whose outcome has no final price stays unresolved: its payout is unknown.
 
     :param store: the store to update in place.
     :param final_prices: final outcome prices by market id.
-    :return: how many predictions were resolved.
+    :return: how many predictions were resolved, and the markets of the trades left unresolved.
     """
-    resolved = 0
+    resolved, unpriced = 0, []
     for record in store["predictions"]:
-        prices = final_prices.get(record["market"]["id"])
+        market_id = record["market"]["id"]
+        prices = final_prices.get(market_id)
         if record.get("resolution") is not None or prices is None:
             continue
         resolution: Dict[str, Any] = {"outcome_prices": prices}
         trade = record["trade"]
-        if trade is not None and trade["outcome_index"] < len(prices):
+        if trade is not None:
+            if not 0 <= trade["outcome_index"] < len(prices):
+                unpriced.append(market_id)
+                continue
             shares = trade["size"] / trade["price"]
             resolution["payout"] = int(shares * prices[trade["outcome_index"]])
         record["resolution"] = resolution
         resolved += 1
-    return resolved
-
-
-def resolve_paper_predictions(
-    store_path: Path, send: PolymarketSender, logger: Logger
-) -> Generator[None, None, None]:
-    """Fill in the resolutions of stored predictions whose markets have resolved.
-
-    A lookup or a write that fails changes nothing, and the cycle goes on.
-
-    :param store_path: directory containing the store.
-    :param send: sends one request to the Polymarket connection and returns its answer.
-    :param logger: where to report a failed lookup or write.
-    :yield: framework yields around the Gamma requests.
-    """
-    try:
-        store = read_paper_store(store_path)
-    except (OSError, ValueError):
-        return
-    unresolved = {
-        record["market"]["id"]: record["market"].get("slug")
-        for record in store["predictions"]
-        if record.get("resolution") is None
-    }
-    if not unresolved:
-        return
-    closed = yield from send(
-        {
-            "request_type": RequestType.CHECK_CLOSED_MARKETS.value,
-            "params": {"market_ids": list(unresolved)},
-        }
-    )
-    if not isinstance(closed, dict) or closed.get("error"):
-        logger.warning(f"Paper resolutions: closed-market check failed: {closed}")
-        return
-    final_prices: Dict[str, List[float]] = {}
-    for market_id in closed.get("closed_ids") or []:
-        slug = unresolved.get(market_id)
-        if not slug:
-            continue
-        market = yield from send(
-            {"request_type": RequestType.FETCH_MARKET.value, "params": {"slug": slug}}
-        )
-        prices = final_outcome_prices(market)
-        if prices is not None:
-            final_prices[market_id] = prices
-    if not apply_resolutions(store, final_prices):
-        return
-    try:
-        write_paper_store(store_path, store)
-    except OSError as e:
-        logger.error(f"Paper resolutions: could not write the store: {e}")
+    return resolved, unpriced

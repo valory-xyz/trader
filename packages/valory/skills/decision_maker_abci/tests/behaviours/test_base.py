@@ -959,19 +959,25 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
                 return e.value
         raise AssertionError("check_balance did not finish")  # pragma: no cover
 
-    def test_check_balance_paper_uses_budget_left(self, tmp_path: Path) -> None:
-        """In paper mode the bankroll is the budget left; native is still read."""
+    @pytest.mark.parametrize(
+        ("reinvest", "left"), [(False, 9_898_500_000), (True, 9_898_500_000 + 250)]
+    )
+    def test_check_balance_paper_uses_budget_left(
+        self, tmp_path: Path, reinvest: bool, left: int
+    ) -> None:
+        """In paper mode the bankroll is the budget left, payouts in when reinvesting; native is still read."""
         trade = paper_trade(size=100_000_000, fee=1_500_000)
-        store = paper_store(paper_prediction(trade))
+        resolution = {"outcome_prices": [1.0, 0.0], "payout": 250}
+        store = paper_store(paper_prediction(trade, resolution=resolution))
         (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps(store))
         self.behaviour.params.paper_trading = True
-        self.behaviour.params.paper_reinvest = False
+        self.behaviour.params.paper_reinvest = reinvest
         self.behaviour.params.paper_budget = 10_000_000_000
         self.behaviour.params.store_path = tmp_path
 
         assert self._check_balance_on_chain(token=0, wallet=7) is True
 
-        assert self.behaviour.token_balance == 9_898_500_000
+        assert self.behaviour.token_balance == left
         assert self.behaviour.wallet_balance == 7
 
     def test_check_balance_paper_store_unreadable(self, tmp_path: Path) -> None:

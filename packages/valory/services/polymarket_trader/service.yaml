@@ -8,7 +8,7 @@ license: Apache-2.0
 fingerprint:
   README.md: bafybeichoh5tnk4qctaazcjcrxvpwc5yasodleqoeapnfapwrrdh3tm5gu
 fingerprint_ignore_patterns: []
-agent: valory/trader:0.1.0:bafybeihe2hxth4scdwzn4jxalr6cti2ouabn4qq2qw5mp7lhok6iebzmaq
+agent: valory/trader:0.1.0:bafybeic3noxrgkxsfbgd6cj7rf6bw52pmqqos7fmrc24caikciyllptpxy
 number_of_agents: 1
 deployment:
   agent:

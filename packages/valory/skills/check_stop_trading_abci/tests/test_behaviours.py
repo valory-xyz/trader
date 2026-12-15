@@ -971,14 +971,12 @@ class TestComputeStopTradingPaperBudget:
     ) -> Tuple[Any, MagicMock, MagicMock]:
         """Run the gate on an unstaked service whose activity check would trade.
 
-        ``gamma`` answers the Polymarket requests by type; by default no market is closed.
-
         :param tmp_path: the agent's store path.
         :param paper_trading: the paper mode flag as configured.
         :param budget: the paper budget.
         :param min_bet: the smallest bet the strategy places.
         :param reinvest: whether payouts return to the budget.
-        :param gamma: the Polymarket answers by request type.
+        :param gamma: the Polymarket answers by request type; by default no market is closed.
         :return: the gate result, the context and the activity check.
         """
         behaviour = object.__new__(CheckStopTradingBehaviour)
@@ -1000,10 +998,7 @@ class TestComputeStopTradingPaperBudget:
             return answers[payload["request_type"]]
 
         with (
-            patch(
-                "packages.valory.skills.check_stop_trading_abci.behaviours.send_polymarket_request",
-                _send,
-            ),
+            patch.object(type(behaviour), "send_polymarket_request", _send),
             patch.object(
                 type(behaviour),
                 "context",

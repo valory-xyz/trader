@@ -75,7 +75,7 @@ from packages.valory.skills.agent_performance_summary_abci.models import (
     get_leaderboard_agent_type,
 )
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
-    read_paper_trades_text,
+    read_paper_store_text,
 )
 
 # Constants
@@ -525,7 +525,7 @@ class HttpHandler(BaseHttpHandler):
         :param http_dialogue: the HTTP dialogue
         """
         try:
-            content = read_paper_trades_text(Path(self.context.params.store_path))
+            content = read_paper_store_text(Path(self.context.params.store_path))
         except (OSError, ValueError) as e:
             self.context.logger.error(f"Could not read the paper trades store: {e}")
             self._send_internal_server_error_response(
