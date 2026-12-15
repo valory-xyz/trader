@@ -1662,7 +1662,9 @@ class TestPolymarketBetPlacementPaper:
 
         assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
         behaviour._record_market_skipped.assert_called_once()
-        assert behaviour._record_market_skipped.call_args[0][1] == SKIP_ORDER_IMPOSSIBLE
+        skipped_bet, reason = behaviour._record_market_skipped.call_args[0]
+        assert skipped_bet.id == "bet1"
+        assert reason == SKIP_ORDER_IMPOSSIBLE
 
     def test_bet_placement_paper_trade_posts_no_market_skipped(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A recorded paper trade, or a re-entered round, posts no skip."""
