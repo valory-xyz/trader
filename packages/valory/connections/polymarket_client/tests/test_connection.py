@@ -1007,11 +1007,7 @@ class TestBuySizing:
         assert "taker fee" in quote["blocked_reason"]
 
     def test_quote_buy_without_deposit_wallet(self) -> None:
-        """A service with no DepositWallet still gets the price and fee for its size.
-
-        Paper mode prices its trades this way, so neither a DepositWallet nor
-        a balance read may be needed.
-        """
+        """A service with no DepositWallet still gets the price and fee for its size."""
         conn = _make_connection()
         conn.client = None
         conn._client_funder = None

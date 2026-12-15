@@ -132,7 +132,6 @@ def _stop_vote(params: MagicMock) -> bool:
         patch.object(behaviour, "_prune_unstaked_trades"),
     ):
         stop = _run(behaviour._compute_stop_trading()).stop
-    # A cycle that stops never reaches the activity check, which precedes the mech request.
     assert activity.called is not stop
     return stop
 

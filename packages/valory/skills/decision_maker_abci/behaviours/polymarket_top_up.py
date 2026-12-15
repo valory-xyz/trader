@@ -27,7 +27,10 @@ from hexbytes import HexBytes
 
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.abstract_round_abci.base import BaseTxPayload
-from packages.valory.skills.decision_maker_abci.behaviours.base import MultisendBatch
+from packages.valory.skills.decision_maker_abci.behaviours.base import (
+    MultisendBatch,
+    PUSD_UNITS,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
     PolymarketDepositWalletBehaviour,
 )
@@ -38,8 +41,6 @@ from packages.valory.skills.decision_maker_abci.states.polymarket_top_up import 
 )
 
 ERC20_TRANSFER_SELECTOR = "0xa9059cbb"  # keccak("transfer(address,uint256)")[:4]
-# Must stay the exact inverse of the 6 decimals ``usdc_to_native`` hardcodes.
-PUSD_UNITS = 10**6
 FEE_HEADROOM_RATIO = 1.5
 
 

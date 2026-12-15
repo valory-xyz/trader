@@ -1534,6 +1534,7 @@ def _run_paper(  # type: ignore[no-untyped-def]
 
     def _srr(request_type, params):  # type: ignore[no-untyped-def]
         requests.append(request_type.value)
+        behaviour.quote_params = params
         return _return_gen(quote)
 
     def _place(payload):  # type: ignore[no-untyped-def]
@@ -1595,6 +1596,7 @@ class TestPolymarketBetPlacementPaper:
 
         assert payload.event == Event.MOCK_TX.value
         assert requests == ["quote_buy"]
+        assert behaviour.quote_params == {"token_id": "tok", "amount": 100.0}
         assert _stored(tmp_path) == [
             {
                 "market_id": "bet1",
@@ -1672,12 +1674,19 @@ class TestPolymarketBetPlacementPaper:
         assert payload.event == Event.MOCK_TX.value
 
     def test_bet_placement_paper_under_clob_minimum_skips(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """A trade under the CLOB's $1 minimum is skipped before any quote."""
+        """A trade under the CLOB's marketable minimum is skipped before any quote."""
         _, payload, requests = _run_paper(tmp_path, size=999_999)
 
         assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
         assert requests == []
         assert _stored(tmp_path) is None
+
+    def test_bet_placement_paper_at_clob_minimum_records(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A trade of exactly the CLOB's marketable minimum is recorded."""
+        _, payload, _ = _run_paper(tmp_path, size=1_000_000)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert [trade["size"] for trade in _stored(tmp_path)] == [1_000_000]
 
     @pytest.mark.parametrize("flag", [False, MagicMock()])
     def test_paper_flag_off_takes_live_paths(self, tmp_path, flag) -> None:  # type: ignore[no-untyped-def]

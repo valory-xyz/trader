@@ -34,6 +34,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     record_paper_trade,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
+    PUSD_UNITS,
     SKIP_ORDER_IMPOSSIBLE,
     SKIP_ORDER_NOT_FILLED,
 )
@@ -61,8 +62,6 @@ CLOB_VERSION = "v2"
 ORDER_CONFIRM_BACKOFFS_S = (2.0, 5.0, 10.0, 15.0, 25.0)
 # ``post_order``'s status for an order matched on the spot.
 POST_STATUS_MATCHED = "matched"
-# pUSD base units per pUSD.
-PUSD_UNITS = 10**6
 # The CLOB's answer to a resent order: "order 0x... is invalid. Duplicated."
 DUPLICATED_ORDER_ID_RE = re.compile(r"order\s+(0x[0-9a-fA-F]+)\s+is invalid", re.I)
 

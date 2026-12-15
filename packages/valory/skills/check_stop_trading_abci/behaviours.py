@@ -302,7 +302,7 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
         except (OSError, ValueError) as e:
             self.context.logger.warning(f"Could not prune the trades ledger: {e}")
 
-    def _paper_budget_spent(self) -> bool:
+    def _paper_budget_blocks_trading(self) -> bool:
         """Return whether paper mode has too little budget left for the smallest trade.
 
         :return: whether the cycle must stop before its mech request.
@@ -338,7 +338,11 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
                 "No mech is configured (mech_contract_address="
                 f"{self.params.mech_contract_address}): skipping trading."
             )
-        if self.params.disable_trading or no_mech or self._paper_budget_spent():
+        if (
+            self.params.disable_trading
+            or no_mech
+            or self._paper_budget_blocks_trading()
+        ):
             return StopTradingResult(
                 stop=True,
                 staking_kpi_met=False,
