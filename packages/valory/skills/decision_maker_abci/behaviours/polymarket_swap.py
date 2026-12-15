@@ -66,7 +66,7 @@ class PolymarketSwapUsdcBehaviour(DecisionMakerBaseBehaviour):
         """Implement the act."""
         with self.context.benchmark_tool.measure(self.behaviour_id).local():
             agent = self.context.agent_address
-            # A paper service keeps its POL for gas and mech fees.
+            # A paper service moves no funds: its Safe holds USDC for mech requests, POL for gas.
             if not self.params.is_running_on_polymarket or self.is_paper_trading:
                 reason = (
                     "Paper trading"

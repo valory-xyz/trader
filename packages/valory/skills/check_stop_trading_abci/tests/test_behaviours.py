@@ -1030,6 +1030,18 @@ class TestComputeStopTradingPaperBudget:
         assert result.stop is stop
         assert activity.called is not stop
 
+    @pytest.mark.parametrize("largest_fee, stop", [(30_000, True), (20_000, False)])
+    def test_stop_trading_paper_budget_of_1_02_usd(
+        self, tmp_path: Path, largest_fee: int, stop: bool
+    ) -> None:
+        """1.02 USD left stops only while the largest stored fee exceeds 0.02 USD."""
+        self._spend(tmp_path, 10_000_000 - 1_020_000 - largest_fee, largest_fee)
+
+        result, _, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is stop
+        assert activity.called is not stop
+
     def test_paper_budget_at_smallest_trade_trades(self, tmp_path: Path) -> None:
         """Exactly the smallest trade left still trades."""
         self._spend(tmp_path, 9_000_000, 0)

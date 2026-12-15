@@ -70,13 +70,13 @@ skills:
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeidbns4ilagkl4vzwpdbm4coe5sbnoqlr3arezxzh5ikpxqqtk3iqe
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeicdc54t554cmndqaug3oja37py2mtrctcg4cdvqxjcstrs3hd2j7m
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeihp2gxk4u5bf4v7mxtwj45aryzcasfl3yvddocivjhb7fxnshrz2y
-- valory/trader_abci:0.1.0:bafybeibhyjqfxlimern6ow5p7shzmp52e2y5mrb27wpy5arqk6h7jo57b4
+- valory/decision_maker_abci:0.1.0:bafybeicc44rhaoewypp5awkthnv6b2tvl3d4mkehjctkme7bnvuqzjfedi
+- valory/trader_abci:0.1.0:bafybeiea5urg7ipzd544g6vn46harlb2rwcdtprm4hpog5jsqsfwzrb3ee
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeigoebfa53vhxr6msrq773hjav7sepe2tup4omflapjqsxyrrmjo3q
+- valory/check_stop_trading_abci:0.1.0:bafybeidmaoljfygtzoanctuurysr3hj637wsbgguaz3d2rgd6ifabgorze
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/chatui_abci:0.1.0:bafybeia2cf3z6zan4lw4n2sdufqwq5usec3k2ywx7mhjelflrpdkvmuogq
 - valory/agent_performance_summary_abci:0.1.0:bafybeigjgmfeeigyrvhjf3peawzwqpyrhnes22e53jnto46dzmgrw3htdy
