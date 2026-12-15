@@ -20,11 +20,19 @@
 """This module contains the behaviour for sampling a bet."""
 
 import json
+import math
 import re
-from typing import Any, Generator
+from typing import Any, Generator, Optional
 
+from packages.valory.connections.polymarket_client.connection import (
+    MIN_MARKETABLE_USD,
+)
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.abstract_round_abci.base import BaseTxPayload
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PaperTrade,
+    record_paper_trade,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     SKIP_ORDER_IMPOSSIBLE,
     SKIP_ORDER_NOT_FILLED,
@@ -53,6 +61,8 @@ CLOB_VERSION = "v2"
 ORDER_CONFIRM_BACKOFFS_S = (2.0, 5.0, 10.0, 15.0, 25.0)
 # ``post_order``'s status for an order matched on the spot.
 POST_STATUS_MATCHED = "matched"
+# pUSD base units per pUSD.
+PUSD_UNITS = 10**6
 # The CLOB's answer to a resent order: "order 0x... is invalid. Duplicated."
 DUPLICATED_ORDER_ID_RE = re.compile(r"order\s+(0x[0-9a-fA-F]+)\s+is invalid", re.I)
 
@@ -106,6 +116,10 @@ class PolymarketBetPlacementBehaviour(
                 event=Event.INSUFFICIENT_BALANCE.value,
             )
             yield from self.finish_behaviour(payload)
+            return
+
+        if self.is_paper_trading:
+            yield from self._place_paper_bet(token_id, outcome, amount)
             return
 
         # Generate cache key and check for cached order. The CLOB_VERSION
@@ -276,6 +290,92 @@ class PolymarketBetPlacementBehaviour(
         )
 
         yield from self.finish_behaviour(payload)
+
+    def _place_paper_bet(self, token_id: str, outcome: str, amount: float) -> Generator:
+        """Record the bet in the paper store instead of sending it, and finish.
+
+        :param token_id: the outcome token the order would buy.
+        :param outcome: the outcome's name.
+        :param amount: the bet, in pUSD.
+        :yield: framework yields around the quote and order book requests.
+        """
+        trade = yield from self._quote_paper_trade(token_id, outcome, amount)
+        event = Event.BET_PLACEMENT_IMPOSSIBLE
+        if trade is not None:
+            try:
+                record_paper_trade(self.params.store_path, trade)
+            except (OSError, ValueError) as e:
+                self.context.logger.error(
+                    f"Could not record the paper trade, so it is not placed: {e}"
+                )
+            else:
+                self.context.logger.info(f"Paper trade recorded: {trade}")
+                self.update_bet_transaction_information(record_ledger=False)
+                event = Event.MOCK_TX
+
+        payload = PolymarketBetPlacementPayload(
+            self.context.agent_address, None, None, False, event=event.value
+        )
+        yield from self.finish_behaviour(payload)
+
+    def _quote_paper_trade(
+        self, token_id: str, outcome: str, amount: float
+    ) -> Generator[None, None, Optional[PaperTrade]]:
+        """Price the bet as the CLOB would fill it now, without placing it.
+
+        :param token_id: the outcome token the order would buy.
+        :param outcome: the outcome's name.
+        :param amount: the bet, in pUSD.
+        :yield: framework yields around the quote and order book requests.
+        :return: the trade to record, or ``None`` when it cannot be placed.
+        """
+        if amount < MIN_MARKETABLE_USD:
+            self.context.logger.error(
+                f"Paper trade of ${amount:.4f} is under the CLOB's "
+                f"${MIN_MARKETABLE_USD:.0f} marketable minimum."
+            )
+            return None
+
+        quote = yield from self._send_polymarket_request(
+            RequestType.QUOTE_BUY, {"token_id": token_id, "amount": amount}
+        )
+        price = (quote or {}).get("price")
+        fee_usd = (quote or {}).get("fee_usd")
+        if price is None or fee_usd is None:
+            self.context.logger.error(
+                f"Paper trade could not be priced for its size: {quote}"
+            )
+            return None
+
+        size = self.investment_amount
+        fee = math.ceil(fee_usd * PUSD_UNITS)
+        if size + fee > self.token_balance:
+            self.context.logger.error(
+                f"Paper trade of {size} plus a {fee} fee is over the paper budget "
+                f"left ({self.token_balance})."
+            )
+            return None
+
+        book, _ = yield from self._fetch_orderbook(token_id)
+        asks = (book or {}).get("asks") or []
+        best_ask = min((float(ask["price"]) for ask in asks), default=None)
+
+        bet = self.sampled_bet
+        return PaperTrade(
+            market_id=bet.id,
+            condition_id=bet.condition_id,
+            token_id=token_id,
+            outcome_index=self.outcome_index,
+            side=outcome,
+            size=size,
+            fee=fee,
+            price=float(price),
+            best_ask=best_ask,
+            mech_tool=self.synchronized_data.mech_tool_key,
+            p_yes=bet.prediction_response.p_yes,
+            confidence=bet.prediction_response.confidence,
+            timestamp=self.synced_timestamp,
+        )
 
     def _duplicate_order_matched(self, error_msg: str) -> Generator[None, None, bool]:
         """Whether the earlier attempt behind a "Duplicated" answer was matched.

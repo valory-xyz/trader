@@ -35,7 +35,7 @@ class PaperTrade(TypedDict):
     """One paper trade, as stored. Amounts are in pUSD base units."""
 
     market_id: str
-    condition_id: str
+    condition_id: Optional[str]
     token_id: str
     outcome_index: int
     side: str
