@@ -53,6 +53,7 @@ from packages.valory.skills.chatui_abci.models import SharedState as ChatuiShare
 from packages.valory.skills.check_stop_trading_abci.behaviours import (
     CheckStopTradingBehaviour,
     StopTradingResult,
+    strategy_min_bankroll,
 )
 from packages.valory.skills.check_stop_trading_abci.models import CheckStopTradingParams
 from packages.valory.skills.check_stop_trading_abci.payloads import (
@@ -968,6 +969,8 @@ class TestComputeStopTradingPaperBudget:
         min_bet: int = MIN_BET,
         reinvest: bool = False,
         gamma: Optional[Dict[str, Any]] = None,
+        chatui: Optional[ChatuiConfig] = None,
+        strategies_kwargs: Optional[Dict[str, Any]] = None,
     ) -> Tuple[Any, MagicMock, MagicMock]:
         """Run the gate on an unstaked service whose activity check would trade.
 
@@ -977,6 +980,8 @@ class TestComputeStopTradingPaperBudget:
         :param min_bet: the smallest bet the strategy places.
         :param reinvest: whether payouts return to the budget.
         :param gamma: the Polymarket answers by request type; by default no market is closed.
+        :param chatui: the chat UI config; by default no strategy is named.
+        :param strategies_kwargs: strategies kwargs besides ``absolute_min_bet_size``.
         :return: the gate result, the context and the activity check.
         """
         behaviour = object.__new__(CheckStopTradingBehaviour)
@@ -989,7 +994,11 @@ class TestComputeStopTradingPaperBudget:
         mock_context.params.paper_budget = budget
         mock_context.params.paper_reinvest = reinvest
         mock_context.params.store_path = tmp_path
-        mock_context.params.strategies_kwargs = {"absolute_min_bet_size": min_bet}
+        mock_context.params.strategies_kwargs = {
+            "absolute_min_bet_size": min_bet,
+            **(strategies_kwargs or {}),
+        }
+        mock_context.state.chatui_config = chatui or ChatuiConfig()
         activity = MagicMock(side_effect=_return_gen((False, False, 8, 0)))
         answers = gamma or {"check_closed_markets": {"closed_ids": []}}
 
@@ -1096,6 +1105,46 @@ class TestComputeStopTradingPaperBudget:
         assert result.stop is False
         activity.assert_called_once()
 
+    @pytest.mark.parametrize("left, stop", [(2_099_999, True), (2_100_000, False)])
+    def test_paper_budget_below_kelly_n_bets_min_bets_stops(
+        self, tmp_path: Path, left: int, stop: bool
+    ) -> None:
+        """Kelly with Polystrat's ``n_bets`` of 2 needs two smallest trades left, plus the fee bound."""
+        self._spend(tmp_path, 10_000_000 - 100_000 - left, 100_000)
+
+        result, _, activity = self._compute(
+            tmp_path,
+            True,
+            10_000_000,
+            chatui=ChatuiConfig(trading_strategy="kelly_criterion"),
+            strategies_kwargs={"n_bets": 2},
+        )
+
+        assert result.stop is stop
+        assert activity.called is not stop
+
+    @pytest.mark.parametrize("left, stop", [(2_999_999, True), (3_000_000, False)])
+    def test_paper_budget_below_the_chat_ui_fixed_bet_stops(
+        self, tmp_path: Path, left: int, stop: bool
+    ) -> None:
+        """A fixed bet needs its bet left, as the chat UI sets it."""
+        self._spend(tmp_path, 10_000_000 - left, 0)
+
+        result, _, activity = self._compute(
+            tmp_path,
+            True,
+            10_000_000,
+            chatui=ChatuiConfig(
+                trading_strategy="fixed_bet",
+                fixed_bet_size=3_000_000,
+                max_bet_size=5_000_000,
+            ),
+            strategies_kwargs={"bet_amount": 1_000_000},
+        )
+
+        assert result.stop is stop
+        assert activity.called is not stop
+
     def test_stop_trading_paper_store_unreadable(self, tmp_path: Path) -> None:
         """A malformed store stops trading, is logged and is left untouched."""
         (tmp_path / PAPER_TRADES_FILE).write_text("{")
@@ -1136,3 +1185,35 @@ class TestComputeStopTradingPaperBudget:
         assert result.stop is False
         activity.assert_called_once()
         assert not (tmp_path / PAPER_TRADES_FILE).exists()
+
+
+MIN = 1_000_000
+
+
+@pytest.mark.parametrize(
+    ("strategy", "kwargs", "expected"),
+    [
+        ("kelly_criterion", {"n_bets": 2}, 2 * MIN),
+        ("kelly_criterion_no_conf", {"n_bets": 3}, 3 * MIN),
+        ("kelly_criterion", {}, MIN),
+        ("kelly_criterion", {"n_bets": "2"}, MIN),
+        ("kelly_criterion", {"n_bets": 0}, MIN),
+        ("kelly_criterion", {"n_bets": 2, "floor_balance": 500_000}, 2 * MIN + 500_000),
+        ("fixed_bet", {"bet_amount": 3 * MIN, "max_bet": 2 * MIN}, 2 * MIN),
+        ("fixed_bet", {"bet_amount": 3 * MIN}, 3 * MIN),
+        ("fixed_bet", {}, MIN),
+        ("fixed_bet", {"bet_amount": MIN // 2}, MIN),
+        ("fixed_bet", {"bet_amount": 3 * MIN, "floor_balance": -1}, 3 * MIN),
+        ("another_strategy", {"n_bets": 2, "bet_amount": 3 * MIN}, MIN),
+        (None, {"n_bets": 2}, MIN),
+        (MagicMock(), {"n_bets": 2}, MIN),
+    ],
+)
+def test_strategy_min_bankroll(
+    strategy: Any, kwargs: Dict[str, Any], expected: int
+) -> None:
+    """Kelly needs n_bets smallest trades, a fixed bet its bet; never less than one smallest trade."""
+    assert (
+        strategy_min_bankroll(strategy, {"absolute_min_bet_size": MIN, **kwargs})
+        == expected
+    )

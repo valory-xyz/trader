@@ -24,6 +24,7 @@ import enum
 import json
 import re
 import time
+from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Tuple, Type
@@ -97,6 +98,23 @@ class ChatuiConfig:
     withdrawal_errors: List[Dict[str, Any]] = field(default_factory=list)
     # Trades per staking epoch; ``None`` means the ``default_activity_goal`` param.
     activity_goal: Optional[int] = None
+
+
+def apply_chatui_bet_sizes(
+    strategies_kwargs: Dict[str, Any], config: ChatuiConfig
+) -> Dict[str, Any]:
+    """Return the strategies kwargs with the bet sizes the user set in the chat UI.
+
+    :param strategies_kwargs: the configured strategies kwargs, left unchanged.
+    :param config: the chat UI config.
+    :return: a copy whose ``max_bet`` (Kelly) and ``bet_amount`` (fixed bet) follow the chat UI.
+    """
+    kwargs = deepcopy(strategies_kwargs)
+    if config.max_bet_size is not None:
+        kwargs["max_bet"] = config.max_bet_size
+    if config.fixed_bet_size is not None:
+        kwargs["bet_amount"] = config.fixed_bet_size
+    return kwargs
 
 
 def _keep_newest(store: Dict[str, Any], key: str, value: Any) -> None:

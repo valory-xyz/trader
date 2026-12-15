@@ -23,7 +23,6 @@ import dataclasses
 import json
 import os
 from abc import ABC
-from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, Generator, List, Optional, Set, Tuple, cast
@@ -71,6 +70,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     read_paper_budget_left,
     record_paper_prediction,
 )
+from packages.valory.skills.chatui_abci.models import apply_chatui_bet_sizes
 from packages.valory.skills.decision_maker_abci.io_.loader import ComponentPackageLoader
 from packages.valory.skills.decision_maker_abci.models import (
     AccuracyInfoFields,
@@ -888,18 +888,9 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         self, strategies_kwargs: Dict[str, Any]
     ) -> Dict:
         """Set the chatui values in the strategies kwargs."""
-        strategies_kwargs = deepcopy(strategies_kwargs)
-        chatui_config = self.shared_state.chatui_config
-
-        # For kelly criterion strategy: max_bet_size caps the hard per-trade limit
-        if chatui_config.max_bet_size is not None:
-            strategies_kwargs["max_bet"] = chatui_config.max_bet_size
-
-        # For fixed_bet strategy: fixed_bet_size sets the bet amount
-        if chatui_config.fixed_bet_size is not None:
-            strategies_kwargs["bet_amount"] = chatui_config.fixed_bet_size
-
-        return strategies_kwargs
+        return apply_chatui_bet_sizes(
+            strategies_kwargs, self.shared_state.chatui_config
+        )
 
     def _get_decimals_for_token(self, collateral_token: str) -> int:
         """Get the decimals for the given collateral token."""

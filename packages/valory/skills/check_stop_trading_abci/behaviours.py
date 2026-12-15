@@ -21,7 +21,17 @@
 
 import json
 import math
-from typing import Any, Generator, NamedTuple, Optional, Set, Tuple, Type, cast
+from typing import (
+    Any,
+    Dict,
+    Generator,
+    NamedTuple,
+    Optional,
+    Set,
+    Tuple,
+    Type,
+    cast,
+)
 
 from packages.valory.contracts.agent_mech.contract import AgentMech
 from packages.valory.contracts.mech.contract import Mech as MechContract
@@ -37,7 +47,10 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
 from packages.valory.skills.agent_performance_summary_abci.graph_tooling.requests import (
     PolymarketRequestMixin,
 )
-from packages.valory.skills.agent_performance_summary_abci.models import ActivityGoal
+from packages.valory.skills.agent_performance_summary_abci.models import (
+    ActivityGoal,
+    is_plain_int,
+)
 from packages.valory.skills.agent_performance_summary_abci.paper_resolutions import (
     resolve_paper_predictions,
 )
@@ -49,7 +62,9 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
 from packages.valory.skills.chatui_abci.models import (
     ACTIVITY_GOAL_FIELD,
     CHATUI_PARAM_STORE,
+    apply_chatui_bet_sizes,
 )
+from packages.valory.skills.chatui_abci.prompts import TradingStrategy
 from packages.valory.skills.check_stop_trading_abci.models import CheckStopTradingParams
 from packages.valory.skills.check_stop_trading_abci.payloads import (
     CheckStopTradingPayload,
@@ -74,6 +89,45 @@ LIVENESS_RATIO_SCALE_FACTOR = 10**18
 # A safety margin in case there is a delay between the moment the KPI condition is
 # satisfied, and the moment where the checkpoint is called.
 REQUIRED_MECH_REQUESTS_SAFETY_MARGIN = 1
+
+
+# Kelly's own default when ``n_bets`` is not configured.
+KELLY_DEFAULT_N_BETS = 1
+
+
+def _kwarg(kwargs: Dict[str, Any], key: str, default: int) -> int:
+    """Return a strategies kwarg that must be a non-negative int, else ``default``.
+
+    :param kwargs: the strategies kwargs.
+    :param key: the kwarg to read.
+    :param default: the value when it is missing or not a non-negative int.
+    :return: the kwarg's value.
+    """
+    value = kwargs.get(key, default)
+    return value if is_plain_int(value) and value >= 0 else default
+
+
+def strategy_min_bankroll(strategy: Any, kwargs: Dict[str, Any]) -> int:
+    """Return the smallest bankroll from which ``strategy`` can size a trade.
+
+    Kelly: the floor plus ``n_bets`` times ``absolute_min_bet_size``. Fixed bet: the
+    floor plus its bet, capped by ``max_bet``. Never below the floor plus
+    ``absolute_min_bet_size``, which any other strategy gets.
+
+    :param strategy: the active trading strategy's name.
+    :param kwargs: the strategies kwargs, with the chat UI's bet sizes applied.
+    :return: the bankroll, in the collateral's base units.
+    """
+    min_bet = kwargs["absolute_min_bet_size"]
+    need = min_bet
+    if isinstance(strategy, str) and strategy.startswith(
+        TradingStrategy.KELLY_CRITERION.value
+    ):
+        need = _kwarg(kwargs, "n_bets", KELLY_DEFAULT_N_BETS) * min_bet
+    elif strategy == TradingStrategy.FIXED_BET.value:
+        bet = _kwarg(kwargs, "bet_amount", min_bet)
+        need = min(bet, _kwarg(kwargs, "max_bet", bet))
+    return _kwarg(kwargs, "floor_balance", 0) + max(need, min_bet)
 
 
 class StopTradingResult(NamedTuple):
@@ -311,7 +365,7 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestM
             self.context.logger.warning(f"Could not prune the trades ledger: {e}")
 
     def _paper_budget_blocks_trading(self) -> Generator[None, None, bool]:
-        """Return whether paper mode cannot afford the smallest trade plus the fee bound, or cannot tell.
+        """Return whether paper mode cannot afford the strategy's smallest trade plus the fee bound, or cannot tell.
 
         Resolutions are filled in first, so a payout can reopen the gate.
 
@@ -331,12 +385,19 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestM
         )
         if paper_budget is None:
             return True
-        min_bet = self.context.params.strategies_kwargs["absolute_min_bet_size"]
-        if paper_budget.left < min_bet + paper_budget.fee_bound:
+        chatui_config = self.context.state.chatui_config
+        strategy = chatui_config.trading_strategy
+        min_bankroll = strategy_min_bankroll(
+            strategy,
+            apply_chatui_bet_sizes(
+                self.context.params.strategies_kwargs, chatui_config
+            ),
+        )
+        if paper_budget.left < min_bankroll + paper_budget.fee_bound:
             self.context.logger.info(
                 f"Paper budget left ({paper_budget.left}) is below the smallest "
-                f"trade ({min_bet}) plus the fee bound ({paper_budget.fee_bound}): "
-                "skipping trading."
+                f"bankroll {strategy} sizes a trade from ({min_bankroll}) plus the "
+                f"fee bound ({paper_budget.fee_bound}): skipping trading."
             )
             return True
         return False
