@@ -40,7 +40,7 @@ protocols:
 contracts: []
 skills:
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
-- valory/agent_performance_summary_abci:0.1.0:bafybeihj7r24vavsbsy7ea2b4imnodflujuv27dkx7xwbdhgj45wfbylu4
+- valory/agent_performance_summary_abci:0.1.0:bafybeid3crzfojxja2t75x7ntgrvmlcnzg7bjvurckh47kj3k2ikzglnn4
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 handlers:
   abci:

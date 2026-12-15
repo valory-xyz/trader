@@ -8,7 +8,7 @@ aea_version: '>=2.0.0, <3.0.0'
 fingerprint:
   README.md: bafybeif2pq7fg5upl6vmfgfzpiwsh4nbk4zaeyz6upyucqi5tasrxgq4ee
   __init__.py: bafybeicssvt4i6baftftxesv3k5ylc33mpinpyexsmvvgm7d2yyl425n5y
-  behaviours.py: bafybeibbbcmfnthb5bmbtz22i6s65c7uizydmjru2md6d4b45cglbbj35y
+  behaviours.py: bafybeig3gadopa2y2cjf3zctihywzxwhsknqbupe2lvmy3txny2xucktba
   dialogues.py: bafybeidoayetmxsxmgdncfsmx4wx66nfmkgayxmbd4tenvu2wu2mj7egny
   fsm_specification.yaml: bafybeia36i2fptxs2db5fesccflue4wmpxztbfp2ec5bot5r776cgwrlpe
   handlers.py: bafybeihazdnlbsh4nt7z4ddffmoewa6hyzcmgdyu3jpjiauihqf4p6iz44
@@ -30,8 +30,8 @@ contracts:
 protocols: []
 skills:
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
-- valory/agent_performance_summary_abci:0.1.0:bafybeihj7r24vavsbsy7ea2b4imnodflujuv27dkx7xwbdhgj45wfbylu4
-- valory/chatui_abci:0.1.0:bafybeigdk4z2mok5jcohzbiweui3ny35g4o3mqaxecyw2t2o3xe35fupia
+- valory/agent_performance_summary_abci:0.1.0:bafybeid3crzfojxja2t75x7ntgrvmlcnzg7bjvurckh47kj3k2ikzglnn4
+- valory/chatui_abci:0.1.0:bafybeiabi6sbs7qocdka5vwtfktdoocgvv4irkmhtkp5oo3fozhdwe43mi
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 behaviours:

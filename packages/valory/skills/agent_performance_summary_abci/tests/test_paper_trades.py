@@ -28,6 +28,8 @@ import pytest
 
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PAPER_TRADES_FILE,
+    PAPER_TRADE_FIELD_CHECKS,
+    PaperTrade,
     is_paper_trading,
     paper_budget_left,
     read_paper_budget_left,
@@ -48,6 +50,48 @@ def _write(tmp_path: Path, content: str) -> None:
 def test_read_paper_trades_missing_file_is_empty(tmp_path: Path) -> None:
     """A store not written yet reads as no trades."""
     assert read_paper_trades(tmp_path) == []
+
+
+WRONG_TYPES = {
+    "market_id": 1,
+    "condition_id": None,
+    "token_id": 123,
+    "outcome_index": "1",
+    "side": 0,
+    "size": 1.5,
+    "fee": True,
+    "price": "0.4",
+    "best_ask": True,
+    "mech_tool": 3,
+    "p_yes": True,
+    "confidence": None,
+    "timestamp": "1",
+}
+
+
+def test_every_paper_trade_field_is_checked() -> None:
+    """A field added to ``PaperTrade`` cannot go unvalidated."""
+    assert PAPER_TRADE_FIELD_CHECKS.keys() == PaperTrade.__annotations__.keys()
+    assert WRONG_TYPES.keys() == PaperTrade.__annotations__.keys()
+
+
+@pytest.mark.parametrize("field", sorted(WRONG_TYPES))
+def test_read_paper_trades_rejects_a_missing_field(tmp_path: Path, field: str) -> None:
+    """A trade missing any field makes the store malformed."""
+    trade = {key: value for key, value in paper_trade().items() if key != field}
+    _write(tmp_path, json.dumps([trade]))
+
+    with pytest.raises(ValueError):
+        read_paper_trades(tmp_path)
+
+
+@pytest.mark.parametrize("field", sorted(WRONG_TYPES))
+def test_read_paper_trades_rejects_a_wrong_type(tmp_path: Path, field: str) -> None:
+    """A trade with any field of the wrong type makes the store malformed."""
+    _write(tmp_path, json.dumps([{**paper_trade(), field: WRONG_TYPES[field]}]))
+
+    with pytest.raises(ValueError):
+        read_paper_trades(tmp_path)
 
 
 def test_read_paper_trades_accepts_optional_fields_unset(tmp_path: Path) -> None:
@@ -158,7 +202,7 @@ def test_read_paper_budget_left_logs_the_budget(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("unreadable", ["malformed", "directory"])
-def test_read_paper_budget_left_unreadable_store_is_no_budget(
+def test_read_paper_budget_left_unreadable_store_is_unknown(
     tmp_path: Path, unreadable: str
 ) -> None:
     """A malformed store, or one that cannot be opened, reads as unknown and is logged."""

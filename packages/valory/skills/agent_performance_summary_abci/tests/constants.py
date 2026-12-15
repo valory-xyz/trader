@@ -17,7 +17,7 @@
 #
 # ------------------------------------------------------------------------------
 
-"""Shared constants for the AgentPerformanceSummary ABCI tests."""
+"""Shared constants and fixtures for the AgentPerformanceSummary ABCI tests."""
 
 from typing import Any
 

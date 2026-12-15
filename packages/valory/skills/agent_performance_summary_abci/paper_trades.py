@@ -77,7 +77,7 @@ def _is_amount(value: Any) -> bool:
     return is_plain_int(value) and value >= 0
 
 
-_FIELD_CHECKS: Dict[str, Callable[[Any], bool]] = {
+PAPER_TRADE_FIELD_CHECKS: Dict[str, Callable[[Any], bool]] = {
     "market_id": lambda value: isinstance(value, str),
     "condition_id": lambda value: isinstance(value, str),
     "token_id": lambda value: isinstance(value, str),
@@ -101,7 +101,8 @@ def _is_paper_trade(entry: Any) -> bool:
     :return: whether it is a well-typed paper trade.
     """
     return isinstance(entry, dict) and all(
-        key in entry and check(entry[key]) for key, check in _FIELD_CHECKS.items()
+        key in entry and check(entry[key])
+        for key, check in PAPER_TRADE_FIELD_CHECKS.items()
     )
 
 
