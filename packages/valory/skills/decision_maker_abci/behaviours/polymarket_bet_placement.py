@@ -300,6 +300,10 @@ class PolymarketBetPlacementBehaviour(
         :yield: framework yields around the quote and order book requests.
         """
         event = yield from self._record_paper_bet(token_id, outcome, amount)
+        if event == Event.BET_PLACEMENT_IMPOSSIBLE:
+            self._record_market_skipped(
+                self.get_active_sampled_bet(), SKIP_ORDER_IMPOSSIBLE
+            )
         payload = PolymarketBetPlacementPayload(
             self.context.agent_address, None, None, False, event=event.value
         )

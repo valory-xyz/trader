@@ -1642,6 +1642,38 @@ class TestPolymarketBetPlacementPaper:
         assert payload.cached_signed_orders is None
 
     @pytest.mark.parametrize(
+        "case",
+        [
+            {"quote": None},
+            {"budget_left": PAPER_SIZE},
+            {"size": 999_999},
+            {"condition_id": None},
+            {"store": "missing"},
+        ],
+    )
+    def test_bet_placement_paper_skip_posts_market_skipped(  # type: ignore[no-untyped-def]
+        self, tmp_path, case
+    ) -> None:
+        """Every paper skip tells the feed, as the live path does."""
+        kwargs = dict(case)
+        store_path = tmp_path / kwargs.pop("store") if "store" in kwargs else tmp_path
+
+        behaviour, payload, _ = _run_paper(store_path, **kwargs)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        behaviour._record_market_skipped.assert_called_once()
+        assert behaviour._record_market_skipped.call_args[0][1] == SKIP_ORDER_IMPOSSIBLE
+
+    def test_bet_placement_paper_trade_posts_no_market_skipped(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A recorded paper trade, or a re-entered round, posts no skip."""
+        state = MagicMock(last_paper_trade_key=None)
+        recorded, _, _ = _run_paper(tmp_path, state=state)
+        reentered, _, _ = _run_paper(tmp_path, state=state)
+
+        recorded._record_market_skipped.assert_not_called()
+        reentered._record_market_skipped.assert_not_called()
+
+    @pytest.mark.parametrize(
         "quote",
         [None, {"price": None, "fee_usd": None}, {"price": 0.4, "fee_usd": None}],
     )
