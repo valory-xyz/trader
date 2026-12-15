@@ -425,3 +425,20 @@ def test_end_block_non_polymarket_delegates_to_super() -> None:
         result = round_instance.end_block()
 
     assert result is None
+
+
+def test_check_benchmarking_paper_skips_set_approval() -> None:
+    """A new paper service with no allowances or DepositWallet skips approval."""
+    mock_context = MagicMock()
+    mock_context.params.is_running_on_polymarket = True
+    mock_context.params.paper_trading = True
+    mock_synced_data = MagicMock(spec=SynchronizedData)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        mock_context.params.store_path = tmpdir
+        round_instance = CheckBenchmarkingModeRound(
+            synchronized_data=mock_synced_data, context=mock_context
+        )
+        result = round_instance.end_block()
+
+    assert result == (mock_synced_data, Event.BENCHMARKING_DISABLED)

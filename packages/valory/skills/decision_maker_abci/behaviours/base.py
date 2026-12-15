@@ -63,6 +63,9 @@ from packages.valory.skills.agent_performance_summary_abci.feed import (
     market_url,
     record_event,
 )
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    paper_budget_left,
+)
 from packages.valory.skills.decision_maker_abci.io_.loader import ComponentPackageLoader
 from packages.valory.skills.decision_maker_abci.models import (
     AccuracyInfoFields,
@@ -505,8 +508,30 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
 
         self.token_balance = int(token)
         self.wallet_balance = int(wallet)
+        if self.is_paper_trading:
+            self.token_balance = self._paper_budget_left()
         self._report_balance()
         return True
+
+    @property
+    def is_paper_trading(self) -> bool:
+        """Whether orders are recorded to the paper store instead of sent."""
+        return self.params.paper_trading is True
+
+    def _paper_budget_left(self) -> int:
+        """Return the paper budget left, or nothing when the store is unreadable.
+
+        :return: the paper budget left, in pUSD base units.
+        """
+        try:
+            left = paper_budget_left(self.params.store_path, self.params.paper_budget)
+        except (OSError, ValueError) as e:
+            self.context.logger.error(
+                f"Could not read the paper trades store: {e}. Sizing on no budget."
+            )
+            return 0
+        self.context.logger.info(f"Paper budget left: {left}.")
+        return left
 
     def update_bet_transaction_information(self, record_ledger: bool = True) -> None:
         """Update the bet's invested amount and timestamp after placing a bet.

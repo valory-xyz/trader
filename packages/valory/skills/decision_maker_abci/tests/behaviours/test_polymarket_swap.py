@@ -152,6 +152,30 @@ class TestPolymarketSwapUsdcBehaviour:
         assert payload.should_swap is False
         assert payload.tx_hash is None
 
+    def test_swap_paper_skips_swap(self) -> None:
+        """In paper mode the Safe's POL is never swapped, whatever its balance."""
+        behaviour = _make_behaviour()
+        payloads_sent = []
+        behaviour.get_tx_hash = MagicMock()  # type: ignore[method-assign]
+        behaviour.send_a2a_transaction = lambda payload: (  # type: ignore[method-assign]
+            payloads_sent.append(payload) or (yield)  # type: ignore[func-returns-value]
+        )
+        behaviour.set_done = MagicMock()  # type: ignore[method-assign]
+
+        with patch.object(
+            type(behaviour), "params", new_callable=PropertyMock
+        ) as mock_params:
+            mock_params.return_value = MagicMock(
+                is_running_on_polymarket=True, paper_trading=True
+            )
+            for _ in behaviour.async_act():
+                pass
+
+        behaviour.get_tx_hash.assert_not_called()
+        assert len(payloads_sent) == 1
+        assert payloads_sent[0].should_swap is False
+        assert payloads_sent[0].tx_hash is None
+
     def test_async_act_on_polymarket_tx_hash_success(self) -> None:
         """When running on Polymarket and get_tx_hash succeeds, should send swap payload."""
         behaviour = _make_behaviour()

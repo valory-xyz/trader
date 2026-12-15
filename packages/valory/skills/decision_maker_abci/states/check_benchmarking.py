@@ -58,6 +58,11 @@ class CheckBenchmarkingModeRound(VotingRound):
     def end_block(self) -> Optional[Tuple[BaseSynchronizedData, Enum]]:
         """Process the end of the block."""
         if self.context.params.is_running_on_polymarket:
+            # A paper service moves no funds, so it needs no approvals or DepositWallet.
+            if self.context.params.paper_trading is True:
+                self.context.logger.info("Paper trading: skipping approval round.")
+                return self.synchronized_data, Event.BENCHMARKING_DISABLED
+
             # Check if allowances are already set
             allowances_path = Path(self.context.params.store_path) / "polymarket.json"
 

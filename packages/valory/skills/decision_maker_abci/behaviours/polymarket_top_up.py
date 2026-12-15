@@ -90,6 +90,11 @@ class PolymarketTopUpBehaviour(PolymarketDepositWalletBehaviour):
 
         :yield: framework yields between the sweep request and tx-hash builds.
         """
+        if self.is_paper_trading:
+            self.context.logger.info("Paper trading: no DepositWallet top-up.")
+            self._set_payload(Event.DONE, None)
+            return
+
         dw_address = self._resolve_deposit_wallet()
         if not dw_address:
             self.context.logger.warning(
