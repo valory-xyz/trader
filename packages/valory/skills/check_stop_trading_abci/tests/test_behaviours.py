@@ -33,11 +33,11 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
     read_trades,
     record_trade,
 )
-from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
-    PAPER_TRADES_FILE,
-)
 from packages.valory.skills.agent_performance_summary_abci.models import (
     AGENT_PERFORMANCE_SUMMARY_FILE,
+)
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PAPER_TRADES_FILE,
 )
 from packages.valory.skills.chatui_abci.handlers import HttpHandler as ChatuiHttpHandler
 from packages.valory.skills.chatui_abci.models import (

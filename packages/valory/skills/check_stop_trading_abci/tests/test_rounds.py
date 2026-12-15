@@ -474,7 +474,6 @@ class TestCheckStopTradingRoundShouldReviewBets:
         round_.context.params.enable_position_review = False
         assert round_.should_review_bets(is_activity_target_met=True) is False
 
-
     def test_should_review_bets_false_in_paper_mode(self) -> None:
         """A paper position is never reviewed, so never sold."""
         round_ = CheckStopTradingRound(

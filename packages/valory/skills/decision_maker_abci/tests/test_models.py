@@ -24,8 +24,8 @@ from typing import Any, Generator, Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
-from hexbytes import HexBytes
 from aea.exceptions import AEAEnforceError
+from hexbytes import HexBytes
 from web3.constants import HASH_ZERO
 
 from packages.valory.connections.polymarket_client.request_types import (

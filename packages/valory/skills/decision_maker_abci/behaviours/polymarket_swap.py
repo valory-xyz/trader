@@ -73,9 +73,7 @@ class PolymarketSwapUsdcBehaviour(DecisionMakerBaseBehaviour):
                     if self.is_paper_trading
                     else "Not running on Polymarket network"
                 )
-                self.context.logger.info(
-                    f"[SwapPOLBehaviour] {reason}. Skipping swap."
-                )
+                self.context.logger.info(f"[SwapPOLBehaviour] {reason}. Skipping swap.")
                 payload = PolymarketSwapPayload(
                     sender=agent,
                     tx_submitter=None,

@@ -1029,7 +1029,10 @@ class TestBuySizing:
         conn._build_clob_client.side_effect = priced_client
 
         quote, error = conn._route_request(
-            {"request_type": "quote_buy", "params": {"token_id": "tok", "amount": 100.0}}
+            {
+                "request_type": "quote_buy",
+                "params": {"token_id": "tok", "amount": 100.0},
+            }
         )
 
         assert error == ""

@@ -243,7 +243,9 @@ def _placement_event(payload: PolymarketBetPlacementPayload) -> Event:
     return cast(Event, result[1])
 
 
-def _route_to_reset(start: Type[AbstractRound], event: Any) -> List[Type[AbstractRound]]:
+def _route_to_reset(
+    start: Type[AbstractRound], event: Any
+) -> List[Type[AbstractRound]]:
     """Follow the composed transitions of an unstaked service to the reset.
 
     :param start: the round that ended.
