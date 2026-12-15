@@ -314,6 +314,8 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
         left = read_paper_budget_left(
             self.params.store_path, self.params.paper_budget, self.context.logger
         )
+        if left is None:
+            return True
         if left < min_bet:
             self.context.logger.info(
                 f"Paper budget left ({left}) is below the smallest trade "

@@ -12,7 +12,7 @@ fingerprint:
   README.md: bafybeia367zzdwndvlhw27rvnwodytjo3ms7gbc3q7mhrrjqjgfasnk47i
   __init__.py: bafybeih4hqutxbtqml3dqbs3qivms5atletbpsqsiigzgzmoashwx6c3g4
   behaviours/__init__.py: bafybeih6ddz2ocvm6x6ytvlbcz6oi4snb5ee5xh5h65nq4w2qf7fd7zfky
-  behaviours/base.py: bafybeihupytjnuypmk3hv5ljkr3sqn4lmjjca2ayzee7dqy572p77xqrbq
+  behaviours/base.py: bafybeigyemnzu4km7q7xl64yppqweci24vxzprn534nigrcuc3jxozyj3q
   behaviours/bet_placement.py: bafybeifp26kvhjyaufv5pjspx2ngz7oz7ksiwzqvsaukieqd7uwolgzrii
   behaviours/blacklisting.py: bafybeih7tw2omtkmjrjxaqa4rwics46xvwzfmmelo7pgmqr4okpytjbmiq
   behaviours/check_benchmarking.py: bafybeiao2lyj7apezkqrpgsyzb3dwvrdgsrgtprf6iuhsmlsufvxfl5bci
@@ -21,7 +21,7 @@ fingerprint:
   behaviours/handle_failed_tx.py: bafybeic7nenqq2ll4mrvq5k7fcpdraz42dlmrf53ya7vggxqta3dindobu
   behaviours/omen_withdraw.py: bafybeig4tpxbf54hyfsdeyqeg4auerpulfwfbukfbyj6cspg7haisrppk4
   behaviours/omen_withdrawal_store.py: bafybeie3b6pyz5akthcbfoeds3blbs5asupl3fwqdnqdtn3jpxekzvjywe
-  behaviours/polymarket_bet_placement.py: bafybeiem73vpa5xa3azz4phpik6cpamkfx2ej7y7jbpkaia3hohjfl4r3u
+  behaviours/polymarket_bet_placement.py: bafybeigbr7ey3ngaa4mekpgnbxxb255ihu4ccnhqpqdbrdqe6dt3wcic7e
   behaviours/polymarket_deposit_wallet.py: bafybeidskx6zvwptrkvdilyi7fqkdg5otu6p3gdsvw6ulxy67hyenvl5ru
   behaviours/polymarket_post_set_approval.py: bafybeiglxfjk3n66mzz2u2szsgjfotgt7vn2rhrkgktbp7s5nfgpqcfnnq
   behaviours/polymarket_reedem.py: bafybeiemauywsgund7hapcflg4vndjuu6kiupuivhwdxrfoih7p2mlcpoi
@@ -89,7 +89,7 @@ fingerprint:
   tests/behaviours/data/.gitkeep: bafybeiekl43sjsyqfgl6y27ve5ydo4svcngrptgtffblokmspfezroxvvi
   tests/behaviours/dummy_strategy/__init__.py: bafybeiep5w5yckjzy724v63qd5cmzfn3uxytmnizynomxggfobbysfcttq
   tests/behaviours/dummy_strategy/dummy_strategy.py: bafybeih6fpzt2674zd43dpmncnxkm4wnzqe5zpty5a2upqsf5qcooasiwm
-  tests/behaviours/test_base.py: bafybeid72jth7qx4jarxffsl4ngovd62s7exznty5oc5bnopzpoy7wkism
+  tests/behaviours/test_base.py: bafybeihjow4jrgy5w2yqq3fk5pvjgbdepnz7rrrxs3jxhyvcdiz2upnhri
   tests/behaviours/test_bet_placement.py: bafybeiajpmr5atpu4ymcjhplag6ibger7pnepnfmxy77ardllnv5meg3cy
   tests/behaviours/test_blacklisting.py: bafybeifozr5xl6x5f2nt3iazhaadfrh5qkxrtwypok2shcjizpxdyqvkzu
   tests/behaviours/test_check_benchmarking.py: bafybeihfdlrjliykbuwfqsv3snkgzge3jfug3dezp7uan5qooufoevtbnq
@@ -97,7 +97,7 @@ fingerprint:
   tests/behaviours/test_decision_request.py: bafybeiacd7ji65apfapxongatdljsne6kl3q3sgmzgkgihtevgz5hfppky
   tests/behaviours/test_handle_failed_tx.py: bafybeibejwondwq5cbewtrobgpopydfroz7pk7uf456wumofdo4ehmbgba
   tests/behaviours/test_omen_withdrawal_store.py: bafybeideljsqwfekjexwrq3mq36fv7gh4qonsuuh22k3frypt7fvifrqz4
-  tests/behaviours/test_polymarket_bet_placement.py: bafybeiaisd5psgev2lvd4xlhm3zmt5ki7pmcnrjpmpakosuyfafhvcp33y
+  tests/behaviours/test_polymarket_bet_placement.py: bafybeid63sim4gkhrhntnfu2rl5v3d2ei7bxxfibvdhkzja2rtaxpdvszu
   tests/behaviours/test_polymarket_dw_behaviours_extra.py: bafybeihgndegqjnrnrbpm767jfm6facokhrb5dncpzqlwqcodyjdelnvoi
   tests/behaviours/test_polymarket_post_set_approval.py: bafybeiaotjhqbay62hz4rxk2glqsqvooxdhyyskibupsimzskusmx2omau
   tests/behaviours/test_polymarket_redeem_accuracy.py: bafybeiek363wvv3tmijumamfydej42m2i3qyr35jgdmrhedqeepkypq24e
@@ -113,7 +113,7 @@ fingerprint:
   tests/behaviours/test_post_bet_update.py: bafybeicwbwvoyhpjqbgxh5lxj3rt5ygit5z3bso3yafydlc36zam2mksvm
   tests/behaviours/test_redeem_router.py: bafybeifttfb4ik5hpyc6rivp6gcseih3dtcnw2437u4j2teshfr6tejlvm
   tests/behaviours/test_reedem.py: bafybeicjvucd4hgc6ybvdqmxoi7p7qp7ldij7jrxq6gwi2bguiyeao46ha
-  tests/behaviours/test_sampling.py: bafybeid34inpi7fgnsjidl42b4xgyzpsytmruo5h4q2fhiigx2wfekfmgu
+  tests/behaviours/test_sampling.py: bafybeiggexbhvq6rgjfptunvs535acfrevmmasxpuilccjfmozinwvd4oe
   tests/behaviours/test_sell_outcome_tokens.py: bafybeiej3ci4irissz45kk5ooy4notxcjl2dtbxioljqlzqtwex3elrqqq
   tests/behaviours/test_storage_manager.py: bafybeiaa5tdbelghizurtdkybcu36bfw4ekxwyogoibb7mcdlemf4mussa
   tests/behaviours/test_tool_selection.py: bafybeiah73gs56p3pgaozurdkf5x7jqzghigoauigmiwjja46lpk7d3ivq
@@ -185,8 +185,8 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
-- valory/agent_performance_summary_abci:0.1.0:bafybeicovlkajimfkmeilkjn5tdvxsajk5azfespeka7ereqxkyzcyump4
-- valory/chatui_abci:0.1.0:bafybeih3wtlzdx4zsk7c2iynwhfgj5kglouhzhe2npb7vtu2u46shq2fqi
+- valory/agent_performance_summary_abci:0.1.0:bafybeihj7r24vavsbsy7ea2b4imnodflujuv27dkx7xwbdhgj45wfbylu4
+- valory/chatui_abci:0.1.0:bafybeigdk4z2mok5jcohzbiweui3ny35g4o3mqaxecyw2t2o3xe35fupia
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 behaviours:

@@ -2941,6 +2941,11 @@ class TestBookCanTakeBet:
         bids = [{"price": "0.4"}, {"price": "0.5"}, {"price": "0.3"}]
         assert SamplingBehaviour.bid_ask_spread(asks, bids) == pytest.approx(0.1)
 
+    def test_bid_ask_spread_without_asks_raises(self) -> None:
+        """A book with no asks has no spread."""
+        with pytest.raises(ValueError, match="no asks"):
+            SamplingBehaviour.bid_ask_spread([], [{"price": "0.4"}])
+
     def test_connection_exception_proceeds(self) -> None:
         """An exception raised at the connection boundary proceeds with the market."""
         behaviour, send = _book_behaviour({})

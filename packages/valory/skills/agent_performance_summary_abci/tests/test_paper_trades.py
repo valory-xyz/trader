@@ -28,7 +28,6 @@ import pytest
 
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PAPER_TRADES_FILE,
-    PaperTrade,
     is_paper_trading,
     paper_budget_left,
     read_paper_budget_left,
@@ -36,27 +35,9 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     read_paper_trades_text,
     record_paper_trade,
 )
-
-
-def _trade(**overrides: Any) -> PaperTrade:
-    """Build a paper trade with sensible defaults."""
-    values: PaperTrade = {
-        "market_id": "m1",
-        "condition_id": "0xc1",
-        "token_id": "123",
-        "outcome_index": 0,
-        "side": "Yes",
-        "size": 100_000_000,
-        "fee": 1_500_000,
-        "price": 0.42,
-        "best_ask": 0.41,
-        "mech_tool": "tool-a",
-        "p_yes": 0.7,
-        "confidence": 0.8,
-        "timestamp": 1_791_331_200,
-    }
-    values.update(overrides)  # type: ignore[typeddict-item]
-    return values
+from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
+    paper_trade,
+)
 
 
 def _write(tmp_path: Path, content: str) -> None:
@@ -69,9 +50,19 @@ def test_read_paper_trades_missing_file_is_empty(tmp_path: Path) -> None:
     assert read_paper_trades(tmp_path) == []
 
 
+def test_read_paper_trades_accepts_optional_fields_unset(tmp_path: Path) -> None:
+    """A trade with no best ask, no tool and integer prices is well typed."""
+    trade = paper_trade(best_ask=None, mech_tool=None, price=1, p_yes=1, confidence=0)
+    _write(tmp_path, json.dumps([trade]))
+
+    assert read_paper_trades(tmp_path) == [trade]
+
+
 def test_record_paper_trade_appends_every_field(tmp_path: Path) -> None:
     """Recorded trades are appended in order, with every field kept."""
-    first, second = _trade(), _trade(market_id="m2", best_ask=None, mech_tool=None)
+    first, second = paper_trade(), paper_trade(
+        market_id="m2", best_ask=None, mech_tool=None
+    )
 
     record_paper_trade(tmp_path, first)
     record_paper_trade(tmp_path, second)
@@ -88,9 +79,14 @@ def test_record_paper_trade_appends_every_field(tmp_path: Path) -> None:
         json.dumps({"size": 1, "fee": 1}),
         json.dumps([{"size": 1}]),
         json.dumps([{"size": 1, "fee": 0}]),
-        json.dumps([{**_trade(), "fee": True}]),
-        json.dumps([{**_trade(), "size": 1.5}]),
-        json.dumps([{**_trade(), "size": -1}]),
+        json.dumps([{**paper_trade(), "fee": True}]),
+        json.dumps([{**paper_trade(), "size": 1.5}]),
+        json.dumps([{**paper_trade(), "size": -1}]),
+        json.dumps([{**paper_trade(), "condition_id": None}]),
+        json.dumps([{**paper_trade(), "outcome_index": "1"}]),
+        json.dumps([{**paper_trade(), "price": "0.4"}]),
+        json.dumps([{**paper_trade(), "best_ask": True}]),
+        json.dumps([{**paper_trade(), "mech_tool": 3}]),
         json.dumps(["trade"]),
     ],
 )
@@ -99,15 +95,15 @@ def test_record_paper_trade_malformed_file_raises(tmp_path: Path, content: str) 
     _write(tmp_path, content)
 
     with pytest.raises(ValueError):
-        record_paper_trade(tmp_path, _trade())
+        record_paper_trade(tmp_path, paper_trade())
 
     assert (tmp_path / PAPER_TRADES_FILE).read_text() == content
 
 
 def test_paper_budget_left_sums_size_and_fee(tmp_path: Path) -> None:
     """The budget left is recomputed from the store, so a restart loses nothing."""
-    record_paper_trade(tmp_path, _trade(size=100_000_000, fee=1_500_000))
-    record_paper_trade(tmp_path, _trade(size=40_000_000, fee=0))
+    record_paper_trade(tmp_path, paper_trade(size=100_000_000, fee=1_500_000))
+    record_paper_trade(tmp_path, paper_trade(size=40_000_000, fee=0))
 
     assert paper_budget_left(tmp_path, 10_000_000_000) == 9_858_500_000
 
@@ -153,7 +149,7 @@ def test_is_paper_trading_needs_exactly_true(params: Any, expected: bool) -> Non
 
 def test_read_paper_budget_left_logs_the_budget(tmp_path: Path) -> None:
     """A readable store gives the budget left."""
-    record_paper_trade(tmp_path, _trade(size=100_000_000, fee=1_500_000))
+    record_paper_trade(tmp_path, paper_trade(size=100_000_000, fee=1_500_000))
     logger = MagicMock()
 
     assert read_paper_budget_left(tmp_path, 200_000_000, logger) == 98_500_000
@@ -165,12 +161,12 @@ def test_read_paper_budget_left_logs_the_budget(tmp_path: Path) -> None:
 def test_read_paper_budget_left_unreadable_store_is_no_budget(
     tmp_path: Path, unreadable: str
 ) -> None:
-    """A malformed store, or one that cannot be opened, leaves no budget and is logged."""
+    """A malformed store, or one that cannot be opened, reads as unknown and is logged."""
     if unreadable == "malformed":
         _write(tmp_path, "{")
     else:
         (tmp_path / PAPER_TRADES_FILE).mkdir()
     logger = MagicMock()
 
-    assert read_paper_budget_left(tmp_path, 10_000_000_000, logger) == 0
+    assert read_paper_budget_left(tmp_path, 10_000_000_000, logger) is None
     logger.error.assert_called_once()

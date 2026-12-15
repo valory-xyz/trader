@@ -21,7 +21,7 @@
 
 from logging import Logger
 from pathlib import Path
-from typing import Any, List, Optional, TypedDict
+from typing import Any, Callable, Dict, List, Optional, TypedDict
 
 from packages.valory.skills.agent_performance_summary_abci.models import (
     is_plain_int,
@@ -59,16 +59,49 @@ def is_paper_trading(params: Any) -> bool:
     return getattr(params, "paper_trading", False) is True
 
 
+def _is_number(value: Any) -> bool:
+    """Return whether ``value`` is an int or float and not a bool.
+
+    :param value: the value to check.
+    :return: whether it is a plain number.
+    """
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_amount(value: Any) -> bool:
+    """Return whether ``value`` is a non-negative plain int.
+
+    :param value: the value to check.
+    :return: whether it can be charged to the budget.
+    """
+    return is_plain_int(value) and value >= 0
+
+
+_FIELD_CHECKS: Dict[str, Callable[[Any], bool]] = {
+    "market_id": lambda value: isinstance(value, str),
+    "condition_id": lambda value: isinstance(value, str),
+    "token_id": lambda value: isinstance(value, str),
+    "outcome_index": is_plain_int,
+    "side": lambda value: isinstance(value, str),
+    "size": _is_amount,
+    "fee": _is_amount,
+    "price": _is_number,
+    "best_ask": lambda value: value is None or _is_number(value),
+    "mech_tool": lambda value: value is None or isinstance(value, str),
+    "p_yes": _is_number,
+    "confidence": _is_number,
+    "timestamp": is_plain_int,
+}
+
+
 def _is_paper_trade(entry: Any) -> bool:
-    """Return whether a stored entry is a complete paper trade with chargeable amounts.
+    """Return whether a stored entry holds every ``PaperTrade`` field with its type.
 
     :param entry: one item of the stored list.
-    :return: whether it holds every field, with non-negative int ``size`` and ``fee``.
+    :return: whether it is a well-typed paper trade.
     """
-    return (
-        isinstance(entry, dict)
-        and PaperTrade.__annotations__.keys() <= entry.keys()
-        and all(is_plain_int(entry[key]) and entry[key] >= 0 for key in ("size", "fee"))
+    return isinstance(entry, dict) and all(
+        key in entry and check(entry[key]) for key, check in _FIELD_CHECKS.items()
     )
 
 
@@ -120,8 +153,10 @@ def paper_budget_left(store_path: Path, budget: int) -> int:
     return budget - spent
 
 
-def read_paper_budget_left(store_path: Path, budget: int, logger: Logger) -> int:
-    """Return the paper budget left, or 0 when the store cannot be read.
+def read_paper_budget_left(
+    store_path: Path, budget: int, logger: Logger
+) -> Optional[int]:
+    """Return the paper budget left, or ``None`` when the store cannot be read.
 
     :param store_path: directory containing the store.
     :param budget: the paper budget for the whole trial.
@@ -131,7 +166,7 @@ def read_paper_budget_left(store_path: Path, budget: int, logger: Logger) -> int
     try:
         left = paper_budget_left(store_path, budget)
     except (OSError, ValueError) as e:
-        logger.error(f"Could not read the paper trades store: {e}. No budget left.")
-        return 0
+        logger.error(f"Could not read the paper trades store: {e}")
+        return None
     logger.info(f"Paper budget left: {left}.")
     return left

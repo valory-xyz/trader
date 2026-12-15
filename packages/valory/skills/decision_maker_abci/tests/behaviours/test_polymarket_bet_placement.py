@@ -1516,6 +1516,8 @@ def _run_paper(  # type: ignore[no-untyped-def]
     policy=None,
     condition_id="0xc1",
     state=None,
+    bet_id="bet1",
+    token="tok",
 ):
     """Run one placement in paper mode against a mocked CLOB.
 
@@ -1530,6 +1532,8 @@ def _run_paper(  # type: ignore[no-untyped-def]
     :param policy: the synced tool policy, when one is set.
     :param condition_id: the sampled bet's condition id.
     :param state: the shared state, kept across runs of the same agent.
+    :param bet_id: the sampled bet's id.
+    :param token: the outcome token id.
     :return: the behaviour, the payload sent and the requests made.
     """
     behaviour = _make_behaviour()
@@ -1562,7 +1566,7 @@ def _run_paper(  # type: ignore[no-untyped-def]
         sent.append(payload) or (yield)  # type: ignore[func-returns-value]
     )
     bet = MagicMock(
-        id="bet1", condition_id=condition_id, outcome_token_ids={"Yes": "tok"}
+        id=bet_id, condition_id=condition_id, outcome_token_ids={"Yes": token}
     )
     bet.get_outcome.return_value = "Yes"
     bet.prediction_response.p_yes = 0.7
@@ -1707,6 +1711,23 @@ class TestPolymarketBetPlacementPaper:
         assert requests == []
         assert len(_stored(tmp_path)) == 1
         behaviour.update_bet_transaction_information.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "second_run",
+        [{"period": 2}, {"bet_id": "bet2"}, {"token": "tok2"}],
+    )
+    def test_bet_placement_paper_other_placement_records(  # type: ignore[no-untyped-def]
+        self, tmp_path, second_run
+    ) -> None:
+        """A later period, another market or another outcome is a new trade."""
+        state = MagicMock(last_paper_trade_key=None)
+        _run_paper(tmp_path, state=state)
+
+        _, payload, requests = _run_paper(tmp_path, state=state, **second_run)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert requests == ["quote_buy"]
+        assert len(_stored(tmp_path)) == 2
 
     def test_bet_placement_paper_same_period_after_restart_records(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A restarted agent reusing a period number still records its new trade."""

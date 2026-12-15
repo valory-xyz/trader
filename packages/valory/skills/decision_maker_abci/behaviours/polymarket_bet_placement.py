@@ -318,8 +318,7 @@ class PolymarketBetPlacementBehaviour(
         """
         bet = self.sampled_bet
         where = f"market {bet.id}, token {token_id}"
-        # Keyed like the live signed-order cache; held in memory because the
-        # period count restarts with the agent while the store does not.
+        # In memory: the period count restarts with the agent but the store does not.
         key = (self.synchronized_data.period_count, bet.id, token_id)
         if self.shared_state.last_paper_trade_key == key:
             self.context.logger.warning(

@@ -39,6 +39,9 @@ from packages.valory.skills.agent_performance_summary_abci.models import (
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PAPER_TRADES_FILE,
 )
+from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
+    paper_trade,
+)
 from packages.valory.skills.chatui_abci.handlers import HttpHandler as ChatuiHttpHandler
 from packages.valory.skills.chatui_abci.models import (
     CHATUI_PARAM_STORE,
@@ -956,7 +959,7 @@ class TestComputeStopTradingPaperBudget:
     MIN_BET = 1_000_000
 
     def _compute(
-        self, tmp_path: Path, paper_trading: Any, budget: int
+        self, tmp_path: Path, paper_trading: Any, budget: int, min_bet: int = MIN_BET
     ) -> Tuple[Any, MagicMock, MagicMock]:
         """Run the gate on an unstaked service whose activity check would trade."""
         behaviour = object.__new__(CheckStopTradingBehaviour)
@@ -968,7 +971,7 @@ class TestComputeStopTradingPaperBudget:
         mock_context.params.paper_trading = paper_trading
         mock_context.params.paper_budget = budget
         mock_context.params.store_path = tmp_path
-        mock_context.params.strategies_kwargs = {"absolute_min_bet_size": self.MIN_BET}
+        mock_context.params.strategies_kwargs = {"absolute_min_bet_size": min_bet}
         activity = MagicMock(side_effect=_return_gen((False, False, 8, 0)))
         with (
             patch.object(
@@ -996,21 +999,7 @@ class TestComputeStopTradingPaperBudget:
     @staticmethod
     def _spend(tmp_path: Path, size: int, fee: int) -> None:
         """Store one paper trade of ``size`` plus ``fee``."""
-        trade = {
-            "market_id": "m",
-            "condition_id": "0xc",
-            "token_id": "1",
-            "outcome_index": 0,
-            "side": "Yes",
-            "size": size,
-            "fee": fee,
-            "price": 0.5,
-            "best_ask": None,
-            "mech_tool": None,
-            "p_yes": 0.7,
-            "confidence": 0.8,
-            "timestamp": 1,
-        }
+        trade = paper_trade(size=size, fee=fee)
         (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps([trade]))
 
     def test_stop_trading_paper_budget_spent(self, tmp_path: Path) -> None:
@@ -1048,6 +1037,17 @@ class TestComputeStopTradingPaperBudget:
         activity.assert_not_called()
         context.logger.error.assert_called_once()
         assert (tmp_path / PAPER_TRADES_FILE).read_text() == "{"
+
+    def test_stop_trading_paper_store_unreadable_with_no_min_bet(
+        self, tmp_path: Path
+    ) -> None:
+        """An unreadable store stops trading even when the smallest trade is 0."""
+        (tmp_path / PAPER_TRADES_FILE).write_text("{")
+
+        result, _, activity = self._compute(tmp_path, True, 10_000_000, min_bet=0)
+
+        assert result.stop is True
+        activity.assert_not_called()
 
     def test_stop_trading_paper_store_cannot_be_opened(self, tmp_path: Path) -> None:
         """A store that cannot be opened (OSError) stops trading instead of crashing."""

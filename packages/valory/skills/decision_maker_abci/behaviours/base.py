@@ -420,7 +420,10 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         cls, asks: List[Dict[str, Any]], bids: List[Dict[str, Any]]
     ) -> float:
         """Best ask minus best bid; asks and bids must be non-empty."""
-        return cast(float, cls.best_ask(asks)) - max(float(b["price"]) for b in bids)
+        best_ask = cls.best_ask(asks)
+        if best_ask is None:
+            raise ValueError("The book has no asks.")
+        return best_ask - max(float(b["price"]) for b in bids)
 
     def convert_unit_to_wei(self, amount: float) -> int:
         """Convert an amount in the token's unit to its WEI equivalent based on collateral token type."""
@@ -517,9 +520,10 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         self.token_balance = int(token)
         self.wallet_balance = int(wallet)
         if self.is_paper_trading:
-            self.token_balance = read_paper_budget_left(
+            left = read_paper_budget_left(
                 self.params.store_path, self.params.paper_budget, self.context.logger
             )
+            self.token_balance = 0 if left is None else left
         self._report_balance()
         return True
 

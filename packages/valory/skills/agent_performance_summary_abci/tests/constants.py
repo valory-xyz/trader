@@ -19,5 +19,36 @@
 
 """Shared constants for the AgentPerformanceSummary ABCI tests."""
 
+from typing import Any
+
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PaperTrade,
+)
+
 SAFE_ADDRESS = "0xSafeAddress"
 SAFE_ADDRESS_LOWER = "0xsafeaddress"
+
+
+def paper_trade(**overrides: Any) -> PaperTrade:
+    """Build a stored paper trade with sensible defaults.
+
+    :param overrides: the fields to set instead of the defaults.
+    :return: the trade.
+    """
+    trade: PaperTrade = {
+        "market_id": "m1",
+        "condition_id": "0xc1",
+        "token_id": "123",
+        "outcome_index": 0,
+        "side": "Yes",
+        "size": 100_000_000,
+        "fee": 1_500_000,
+        "price": 0.42,
+        "best_ask": 0.41,
+        "mech_tool": "tool-a",
+        "p_yes": 0.7,
+        "confidence": 0.8,
+        "timestamp": 1_791_331_200,
+    }
+    trade.update(overrides)  # type: ignore[typeddict-item]
+    return trade

@@ -49,6 +49,9 @@ from packages.valory.skills.agent_performance_summary_abci.feed import FEED_FILE
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PAPER_TRADES_FILE,
 )
+from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
+    paper_trade,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     BET_AMOUNT_FIELD,
     DecisionMakerBaseBehaviour,
@@ -956,21 +959,7 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
 
     def test_check_balance_paper_uses_budget_left(self, tmp_path: Path) -> None:
         """In paper mode the bankroll is the budget left; native is still read."""
-        trade = {
-            "market_id": "m",
-            "condition_id": "0xc",
-            "token_id": "1",
-            "outcome_index": 0,
-            "side": "Yes",
-            "size": 100_000_000,
-            "fee": 1_500_000,
-            "price": 0.5,
-            "best_ask": None,
-            "mech_tool": None,
-            "p_yes": 0.7,
-            "confidence": 0.8,
-            "timestamp": 1,
-        }
+        trade = paper_trade(size=100_000_000, fee=1_500_000)
         (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps([trade]))
         self.behaviour.params.paper_trading = True
         self.behaviour.params.paper_budget = 10_000_000_000
