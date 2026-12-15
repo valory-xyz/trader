@@ -35,6 +35,9 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
     update_activity_goal,
 )
 from packages.valory.skills.agent_performance_summary_abci.models import ActivityGoal
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    paper_budget_left,
+)
 from packages.valory.skills.chatui_abci.models import (
     ACTIVITY_GOAL_FIELD,
     CHATUI_PARAM_STORE,
@@ -299,6 +302,29 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
         except (OSError, ValueError) as e:
             self.context.logger.warning(f"Could not prune the trades ledger: {e}")
 
+    def _paper_budget_spent(self) -> bool:
+        """Return whether paper mode has too little budget left for the smallest trade.
+
+        :return: whether the cycle must stop before its mech request.
+        """
+        if self.params.paper_trading is not True:
+            return False
+        min_bet = self.context.params.strategies_kwargs["absolute_min_bet_size"]
+        try:
+            left = paper_budget_left(self.params.store_path, self.params.paper_budget)
+        except (OSError, ValueError) as e:
+            self.context.logger.error(
+                f"Could not read the paper trades store: {e}. Skipping trading."
+            )
+            return True
+        if left < min_bet:
+            self.context.logger.info(
+                f"Paper budget left ({left}) is below the smallest trade "
+                f"({min_bet}): skipping trading."
+            )
+            return True
+        return False
+
     def _compute_stop_trading(self) -> Generator[None, None, StopTradingResult]:
         """Compute the stop-trading decision and the activity signals for the cycle.
 
@@ -312,7 +338,7 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
                 "No mech is configured (mech_contract_address="
                 f"{self.params.mech_contract_address}): skipping trading."
             )
-        if self.params.disable_trading or no_mech:
+        if self.params.disable_trading or no_mech or self._paper_budget_spent():
             return StopTradingResult(
                 stop=True,
                 staking_kpi_met=False,

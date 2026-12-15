@@ -23,7 +23,7 @@ import json
 import logging
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Generator, Optional
+from typing import Any, Generator, Optional, Tuple
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -32,6 +32,9 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
     ACTIVITY_GOAL_TRADES_FILE,
     read_trades,
     record_trade,
+)
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PAPER_TRADES_FILE,
 )
 from packages.valory.skills.agent_performance_summary_abci.models import (
     AGENT_PERFORMANCE_SUMMARY_FILE,
@@ -945,3 +948,99 @@ class TestAsyncAct:
         assert payload.activity_target == 8
         assert payload.activity_completed == 9
         assert payload.epoch_start == PERIOD_START
+
+
+class TestComputeStopTradingPaperBudget:
+    """Tests for the paper budget gate in _compute_stop_trading."""
+
+    MIN_BET = 1_000_000
+
+    def _compute(
+        self, tmp_path: Path, paper_trading: Any, budget: int
+    ) -> Tuple[Any, MagicMock, MagicMock]:
+        """Run the gate on an unstaked service whose activity check would trade."""
+        behaviour = object.__new__(CheckStopTradingBehaviour)
+        behaviour._staking_kpi_request_count = 0
+        behaviour._service_staking_state = StakingState.UNSTAKED
+        mock_context = MagicMock()
+        mock_context.params.disable_trading = False
+        mock_context.params.stop_trading_if_staking_kpi_met = False
+        mock_context.params.paper_trading = paper_trading
+        mock_context.params.paper_budget = budget
+        mock_context.params.store_path = tmp_path
+        mock_context.params.strategies_kwargs = {"absolute_min_bet_size": self.MIN_BET}
+        activity = MagicMock(side_effect=_return_gen((False, False, 8, 0)))
+        with (
+            patch.object(
+                type(behaviour),
+                "context",
+                new_callable=PropertyMock,
+                return_value=mock_context,
+            ),
+            patch.object(
+                type(behaviour),
+                "_v1_mech_lookup_unanswerable",
+                new_callable=PropertyMock,
+                return_value=False,
+            ),
+            patch.object(behaviour, "_compute_activity_status", activity),
+            patch.object(behaviour, "_prune_unstaked_trades"),
+        ):
+            gen = behaviour._compute_stop_trading()
+            try:
+                while True:
+                    next(gen)
+            except StopIteration as e:
+                return e.value, mock_context, activity
+
+    @staticmethod
+    def _spend(tmp_path: Path, size: int, fee: int) -> None:
+        """Store one paper trade of ``size`` plus ``fee``."""
+        (tmp_path / PAPER_TRADES_FILE).write_text(
+            json.dumps([{"size": size, "fee": fee}])
+        )
+
+    def test_stop_trading_paper_budget_spent(self, tmp_path: Path) -> None:
+        """Below the smallest trade, the cycle stops before any mech request."""
+        self._spend(tmp_path, 9_000_000, 500_001)
+
+        result, _, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is True
+        activity.assert_not_called()
+
+    def test_stop_trading_paper_budget_zero(self, tmp_path: Path) -> None:
+        """The default budget of 0 stops every cycle."""
+        result, _, activity = self._compute(tmp_path, True, 0)
+
+        assert result.stop is True
+        activity.assert_not_called()
+
+    def test_paper_budget_at_smallest_trade_trades(self, tmp_path: Path) -> None:
+        """Exactly the smallest trade left still trades."""
+        self._spend(tmp_path, 9_000_000, 0)
+
+        result, _, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is False
+        activity.assert_called_once()
+
+    def test_stop_trading_paper_store_unreadable(self, tmp_path: Path) -> None:
+        """A malformed store stops trading, is logged and is left untouched."""
+        (tmp_path / PAPER_TRADES_FILE).write_text("{")
+
+        result, context, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is True
+        activity.assert_not_called()
+        context.logger.error.assert_called_once()
+        assert (tmp_path / PAPER_TRADES_FILE).read_text() == "{"
+
+    @pytest.mark.parametrize("flag", [False, MagicMock()])
+    def test_paper_flag_off_ignores_budget(self, tmp_path: Path, flag: Any) -> None:
+        """With the flag off, or a MagicMock flag, the budget is never consulted."""
+        result, _, activity = self._compute(tmp_path, flag, 0)
+
+        assert result.stop is False
+        activity.assert_called_once()
+        assert not (tmp_path / PAPER_TRADES_FILE).exists()

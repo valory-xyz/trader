@@ -475,6 +475,38 @@ class TestCheckStopTradingRoundShouldReviewBets:
         assert round_.should_review_bets(is_activity_target_met=True) is False
 
 
+    def test_should_review_bets_false_in_paper_mode(self) -> None:
+        """A paper position is never reviewed, so never sold."""
+        round_ = CheckStopTradingRound(
+            synchronized_data=MagicMock(), context=MagicMock()
+        )
+        round_.context.params.paper_trading = True
+        round_.context.params.enable_position_review = True
+        assert round_.should_review_bets(is_activity_target_met=True) is False
+
+    def test_should_review_bets_with_paper_mode_off(self) -> None:
+        """With the flag off, a due review still runs."""
+        round_ = CheckStopTradingRound(
+            synchronized_data=MagicMock(), context=MagicMock()
+        )
+        round_.context.params.paper_trading = False
+        round_.context.params.enable_position_review = True
+        round_.context.params.review_period_seconds = 0
+        cls = type(round_)
+        with (
+            patch.object(
+                cls, "synced_timestamp", new_callable=PropertyMock, return_value=10
+            ),
+            patch.object(
+                cls,
+                "synchronized_data",
+                new_callable=PropertyMock,
+                return_value=MagicMock(last_review_timestamp=0),
+            ),
+        ):
+            assert round_.should_review_bets(is_activity_target_met=True) is True
+
+
 class TestCheckStopTradingRoundSyncedTimestamp:
     """Tests for CheckStopTradingRound.synced_timestamp."""
 

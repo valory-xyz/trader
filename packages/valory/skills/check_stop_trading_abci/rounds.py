@@ -150,6 +150,10 @@ class CheckStopTradingRound(VotingRound):
 
     def should_review_bets(self, is_activity_target_met: bool) -> bool:
         """Check if the bets should be reviewed."""
+        if self.context.params.paper_trading is True:
+            self.context.logger.info("Position review is off in paper mode")
+            return False
+
         if not is_activity_target_met:
             self.context.logger.info("Activity target is not yet met")
             return False
