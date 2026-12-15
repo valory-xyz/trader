@@ -980,7 +980,7 @@ class TestComputeStopTradingPaperBudget:
         :param min_bet: the smallest bet the strategy places.
         :param reinvest: whether payouts return to the budget.
         :param gamma: the Polymarket answers by request type; by default no market is closed.
-        :param chatui: the chat UI config; by default no strategy is named.
+        :param chatui: the chat UI config; by default Kelly, as configured.
         :param strategies_kwargs: strategies kwargs besides ``absolute_min_bet_size``.
         :return: the gate result, the context and the activity check.
         """
@@ -998,7 +998,9 @@ class TestComputeStopTradingPaperBudget:
             "absolute_min_bet_size": min_bet,
             **(strategies_kwargs or {}),
         }
-        mock_context.state.chatui_config = chatui or ChatuiConfig()
+        mock_context.state.chatui_config = chatui or ChatuiConfig(
+            trading_strategy="kelly_criterion"
+        )
         activity = MagicMock(side_effect=_return_gen((False, False, 8, 0)))
         answers = gamma or {"check_closed_markets": {"closed_ids": []}}
 
@@ -1109,7 +1111,7 @@ class TestComputeStopTradingPaperBudget:
     def test_paper_budget_below_kelly_n_bets_min_bets_stops(
         self, tmp_path: Path, left: int, stop: bool
     ) -> None:
-        """Kelly with Polystrat's ``n_bets`` of 2 needs two smallest trades left, plus the fee bound."""
+        """Kelly with ``n_bets`` of 2 needs two smallest trades left, plus the fee bound."""
         self._spend(tmp_path, 10_000_000 - 100_000 - left, 100_000)
 
         result, _, activity = self._compute(

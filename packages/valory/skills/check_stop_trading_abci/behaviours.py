@@ -44,6 +44,9 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
     is_valid_activity_goal,
     update_activity_goal,
 )
+from packages.valory.skills.agent_performance_summary_abci.graph_tooling.predictions_helper import (
+    TradingStrategy,
+)
 from packages.valory.skills.agent_performance_summary_abci.graph_tooling.requests import (
     PolymarketRequestMixin,
 )
@@ -64,7 +67,6 @@ from packages.valory.skills.chatui_abci.models import (
     CHATUI_PARAM_STORE,
     apply_chatui_bet_sizes,
 )
-from packages.valory.skills.chatui_abci.prompts import TradingStrategy
 from packages.valory.skills.check_stop_trading_abci.models import CheckStopTradingParams
 from packages.valory.skills.check_stop_trading_abci.payloads import (
     CheckStopTradingPayload,
@@ -91,11 +93,23 @@ LIVENESS_RATIO_SCALE_FACTOR = 10**18
 REQUIRED_MECH_REQUESTS_SAFETY_MARGIN = 1
 
 
-# Kelly's own default when ``n_bets`` is not configured.
+# Mirrors ``DEFAULT_N_BETS`` in customs/kelly_criterion/kelly_criterion.py.
 KELLY_DEFAULT_N_BETS = 1
+KELLY_STRATEGIES = frozenset(
+    {
+        TradingStrategy.KELLY_CRITERION.value,
+        TradingStrategy.KELLY_CRITERION_NO_CONF.value,
+    }
+)
+FIXED_BET_STRATEGIES = frozenset(
+    {
+        TradingStrategy.FIXED_BET.value,
+        TradingStrategy.BET_AMOUNT_PER_THRESHOLD.value,
+    }
+)
 
 
-def _kwarg(kwargs: Dict[str, Any], key: str, default: int) -> int:
+def _non_negative_int_kwarg(kwargs: Dict[str, Any], key: str, default: int) -> int:
     """Return a strategies kwarg that must be a non-negative int, else ``default``.
 
     :param kwargs: the strategies kwargs.
@@ -108,11 +122,10 @@ def _kwarg(kwargs: Dict[str, Any], key: str, default: int) -> int:
 
 
 def strategy_min_bankroll(strategy: Any, kwargs: Dict[str, Any]) -> int:
-    """Return the smallest bankroll from which ``strategy`` can size a trade.
+    """Return the bankroll paper mode requires before asking ``strategy`` to size a trade.
 
-    Kelly: the floor plus ``n_bets`` times ``absolute_min_bet_size``. Fixed bet: the
-    floor plus its bet, capped by ``max_bet``. Never below the floor plus
-    ``absolute_min_bet_size``, which any other strategy gets.
+    For Kelly this is a cut-off chosen in review, not a limit Kelly enforces: it
+    can size a trade from less.
 
     :param strategy: the active trading strategy's name.
     :param kwargs: the strategies kwargs, with the chat UI's bet sizes applied.
@@ -120,14 +133,12 @@ def strategy_min_bankroll(strategy: Any, kwargs: Dict[str, Any]) -> int:
     """
     min_bet = kwargs["absolute_min_bet_size"]
     need = min_bet
-    if isinstance(strategy, str) and strategy.startswith(
-        TradingStrategy.KELLY_CRITERION.value
-    ):
-        need = _kwarg(kwargs, "n_bets", KELLY_DEFAULT_N_BETS) * min_bet
-    elif strategy == TradingStrategy.FIXED_BET.value:
-        bet = _kwarg(kwargs, "bet_amount", min_bet)
-        need = min(bet, _kwarg(kwargs, "max_bet", bet))
-    return _kwarg(kwargs, "floor_balance", 0) + max(need, min_bet)
+    if strategy in KELLY_STRATEGIES:
+        need = _non_negative_int_kwarg(kwargs, "n_bets", KELLY_DEFAULT_N_BETS) * min_bet
+    elif strategy in FIXED_BET_STRATEGIES:
+        bet = _non_negative_int_kwarg(kwargs, "bet_amount", min_bet)
+        need = min(bet, _non_negative_int_kwarg(kwargs, "max_bet", bet))
+    return _non_negative_int_kwarg(kwargs, "floor_balance", 0) + max(need, min_bet)
 
 
 class StopTradingResult(NamedTuple):
@@ -365,7 +376,7 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestM
             self.context.logger.warning(f"Could not prune the trades ledger: {e}")
 
     def _paper_budget_blocks_trading(self) -> Generator[None, None, bool]:
-        """Return whether paper mode cannot afford the strategy's smallest trade plus the fee bound, or cannot tell.
+        """Return whether the paper budget left is below the strategy's minimum bankroll plus the fee bound, or cannot tell.
 
         Resolutions are filled in first, so a payout can reopen the gate.
 
@@ -395,9 +406,9 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestM
         )
         if paper_budget.left < min_bankroll + paper_budget.fee_bound:
             self.context.logger.info(
-                f"Paper budget left ({paper_budget.left}) is below the smallest "
-                f"bankroll {strategy} sizes a trade from ({min_bankroll}) plus the "
-                f"fee bound ({paper_budget.fee_bound}): skipping trading."
+                f"Paper budget left ({paper_budget.left}) is below the minimum "
+                f"bankroll for {strategy} ({min_bankroll}) plus the fee bound "
+                f"({paper_budget.fee_bound}): skipping trading."
             )
             return True
         return False

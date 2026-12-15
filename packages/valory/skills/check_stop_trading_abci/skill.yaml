@@ -8,7 +8,7 @@ aea_version: '>=2.0.0, <3.0.0'
 fingerprint:
   README.md: bafybeif2pq7fg5upl6vmfgfzpiwsh4nbk4zaeyz6upyucqi5tasrxgq4ee
   __init__.py: bafybeicssvt4i6baftftxesv3k5ylc33mpinpyexsmvvgm7d2yyl425n5y
-  behaviours.py: bafybeiggzaj7f64yx7eqqszw3nm5kw4rqsx5uuqytooxovvx4452gw4kzm
+  behaviours.py: bafybeifmy2echv6jiyvwkh3jeiytocopohguembakmglfrhcd5aj36rfsi
   dialogues.py: bafybeidoayetmxsxmgdncfsmx4wx66nfmkgayxmbd4tenvu2wu2mj7egny
   fsm_specification.yaml: bafybeia36i2fptxs2db5fesccflue4wmpxztbfp2ec5bot5r776cgwrlpe
   handlers.py: bafybeihazdnlbsh4nt7z4ddffmoewa6hyzcmgdyu3jpjiauihqf4p6iz44
@@ -16,7 +16,7 @@ fingerprint:
   payloads.py: bafybeie3nycaffy6tjuo2g47n7kdxan5e7xpj2a3omj2sn7omtfqbcntai
   rounds.py: bafybeiat7pe5kwdhd2wazflsqig57v63w7webixkvmfaa7g6v6tiui7rqe
   tests/__init__.py: bafybeihv2cjk4va5bc5ncqtppqg2xmmxcro34bma36trtvk32gtmhdycxu
-  tests/test_behaviours.py: bafybeicseeiwh555pxaimqlebutkaoyltra3cmby3qabu2tdpnzm3psnwa
+  tests/test_behaviours.py: bafybeiatd4tifo2fchiqnkfl3bu3pp2hwhjplljjwg7gdopydr6o6ggnam
   tests/test_dialogues.py: bafybeia5ac27w7ijx2nyx5dqyrnv4troo4572gjq7nrcxdncexoxucnqti
   tests/test_handlers.py: bafybeifbyuut7gzyblee7l34sw3m4nru7fbrrrdkahjb5son27zfvpus7y
   tests/test_models.py: bafybeiginxhb7zehp35yiwnnopfdggsao4s3bznwsho3dcfpcmlpmtk6su

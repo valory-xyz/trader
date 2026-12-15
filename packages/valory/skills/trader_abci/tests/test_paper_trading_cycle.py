@@ -29,6 +29,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     read_paper_budget_left,
     read_paper_store,
 )
+from packages.valory.skills.chatui_abci.models import ChatuiConfig
 from packages.valory.skills.check_stop_trading_abci.behaviours import (
     CheckStopTradingBehaviour,
 )
@@ -63,6 +64,8 @@ FEE_USD = 1.5
 FEE = 1_500_000
 MIN_BET = 1_000_000
 CYCLES = 12
+# Polystrat's Kelly default: the gate needs N_BETS smallest trades left.
+N_BETS = 2
 
 
 def _returning(value: Any) -> Generator:
@@ -91,7 +94,7 @@ def _paper_params(store_path: Path, budget: int) -> MagicMock:
     params.is_running_on_polymarket = True
     params.disable_trading = False
     params.stop_trading_if_staking_kpi_met = False
-    params.strategies_kwargs = {"absolute_min_bet_size": MIN_BET}
+    params.strategies_kwargs = {"absolute_min_bet_size": MIN_BET, "n_bets": N_BETS}
     return params
 
 
@@ -110,7 +113,12 @@ def _stop_vote(params: MagicMock) -> bool:
             cls,
             "context",
             new_callable=PropertyMock,
-            return_value=MagicMock(params=params),
+            return_value=MagicMock(
+                params=params,
+                state=MagicMock(
+                    chatui_config=ChatuiConfig(trading_strategy="kelly_criterion")
+                ),
+            ),
         ),
         patch.object(
             cls,
@@ -282,11 +290,13 @@ def _route_to_reset(
 
 
 def test_paper_cycles_end_in_reset_and_pause(tmp_path: Path) -> None:
-    """Every paper cycle records a trade and resets; the spent budget then stops the mech requests.
+    """Every paper cycle records a trade and resets; once Kelly's n_bets smallest trades plus the fee bound no longer fit, the mech requests stop.
 
     :param tmp_path: pytest tmp dir fixture, used as the agent's store path.
     """
-    params = _paper_params(tmp_path, budget=CYCLES * (SIZE + FEE) + MIN_BET - 1)
+    params = _paper_params(
+        tmp_path, budget=CYCLES * (SIZE + FEE) + N_BETS * MIN_BET + FEE - 1
+    )
     requests: List[str] = []
 
     for cycle in range(CYCLES):
@@ -302,7 +312,7 @@ def test_paper_cycles_end_in_reset_and_pause(tmp_path: Path) -> None:
     assert len(read_paper_store(tmp_path)["predictions"]) == CYCLES
     assert read_paper_budget_left(
         tmp_path, params.paper_budget, False, MagicMock()
-    ) == (MIN_BET - 1)
+    ) == (N_BETS * MIN_BET + FEE - 1)
 
     assert _stop_vote(params) is True
     assert TRANSITIONS[CheckStopTradingRound][StopEvent.SKIP_TRADING] is (
