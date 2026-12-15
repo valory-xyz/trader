@@ -956,9 +956,23 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
 
     def test_check_balance_paper_uses_budget_left(self, tmp_path: Path) -> None:
         """In paper mode the bankroll is the budget left; native is still read."""
-        (tmp_path / PAPER_TRADES_FILE).write_text(
-            json.dumps([{"size": 100_000_000, "fee": 1_500_000}])
-        )
+        trade = {
+            "market_id": "m",
+            "condition_id": "0xc",
+            "token_id": "1",
+            "outcome_index": 0,
+            "side": "Yes",
+            "size": 100_000_000,
+            "fee": 1_500_000,
+            "price": 0.5,
+            "best_ask": None,
+            "mech_tool": None,
+            "p_yes": 0.7,
+            "confidence": 0.8,
+            "timestamp": 1,
+            "period_count": 1,
+        }
+        (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps([trade]))
         self.behaviour.params.paper_trading = True
         self.behaviour.params.paper_budget = 10_000_000_000
         self.behaviour.params.store_path = tmp_path

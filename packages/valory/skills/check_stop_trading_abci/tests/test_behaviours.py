@@ -996,9 +996,23 @@ class TestComputeStopTradingPaperBudget:
     @staticmethod
     def _spend(tmp_path: Path, size: int, fee: int) -> None:
         """Store one paper trade of ``size`` plus ``fee``."""
-        (tmp_path / PAPER_TRADES_FILE).write_text(
-            json.dumps([{"size": size, "fee": fee}])
-        )
+        trade = {
+            "market_id": "m",
+            "condition_id": "0xc",
+            "token_id": "1",
+            "outcome_index": 0,
+            "side": "Yes",
+            "size": size,
+            "fee": fee,
+            "price": 0.5,
+            "best_ask": None,
+            "mech_tool": None,
+            "p_yes": 0.7,
+            "confidence": 0.8,
+            "timestamp": 1,
+            "period_count": 1,
+        }
+        (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps([trade]))
 
     def test_stop_trading_paper_budget_spent(self, tmp_path: Path) -> None:
         """Below the smallest trade, the cycle stops before any mech request."""
@@ -1035,6 +1049,16 @@ class TestComputeStopTradingPaperBudget:
         activity.assert_not_called()
         context.logger.error.assert_called_once()
         assert (tmp_path / PAPER_TRADES_FILE).read_text() == "{"
+
+    def test_stop_trading_paper_store_cannot_be_opened(self, tmp_path: Path) -> None:
+        """A store that cannot be opened (OSError) stops trading instead of crashing."""
+        (tmp_path / PAPER_TRADES_FILE).mkdir()
+
+        result, context, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is True
+        activity.assert_not_called()
+        context.logger.error.assert_called_once()
 
     @pytest.mark.parametrize("flag", [False, MagicMock()])
     def test_paper_flag_off_ignores_budget(self, tmp_path: Path, flag: Any) -> None:

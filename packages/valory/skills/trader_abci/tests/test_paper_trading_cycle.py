@@ -136,11 +136,12 @@ def _stop_vote(params: MagicMock) -> bool:
     return stop
 
 
-def _place_paper_bet(params: MagicMock, requests: List[str]) -> Any:
+def _place_paper_bet(params: MagicMock, requests: List[str], period: int) -> Any:
     """Run the real bet placement behaviour against a mocked CLOB.
 
     :param params: the params mock.
     :param requests: collects the connection requests made.
+    :param period: the period the cycle runs in.
     :return: the payload the behaviour sends.
     """
     behaviour = object.__new__(PolymarketBetPlacementBehaviour)
@@ -187,7 +188,7 @@ def _place_paper_bet(params: MagicMock, requests: List[str]) -> Any:
             cls,
             "synchronized_data",
             new_callable=PropertyMock,
-            return_value=MagicMock(mech_tool_key="tool"),
+            return_value=MagicMock(mech_tool_key="tool", period_count=period),
         ),
         patch.object(behaviour, "wait_for_condition_with_sleep", lambda c: iter(())),
         patch.object(behaviour, "_send_polymarket_request", _srr),
@@ -271,7 +272,7 @@ def test_paper_cycles_end_in_reset_and_pause(tmp_path: Path) -> None:
 
     for cycle in range(CYCLES):
         assert _stop_vote(params) is False, f"cycle {cycle} stopped early"
-        payload = _place_paper_bet(params, requests)
+        payload = _place_paper_bet(params, requests, period=cycle)
         event = _placement_event(payload)
         assert event is Event.MOCK_TX
         visited = _route_to_reset(PolymarketBetPlacementRound, event)
@@ -282,7 +283,6 @@ def test_paper_cycles_end_in_reset_and_pause(tmp_path: Path) -> None:
     assert len(read_paper_trades(tmp_path)) == CYCLES
     assert paper_budget_left(tmp_path, params.paper_budget) == MIN_BET - 1
 
-    # Too little is left for the smallest trade: the next cycle stops before its mech request.
     assert _stop_vote(params) is True
     assert TRANSITIONS[CheckStopTradingRound][StopEvent.SKIP_TRADING] is (
         CallCheckpointRound

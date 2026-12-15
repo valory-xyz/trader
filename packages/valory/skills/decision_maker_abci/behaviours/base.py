@@ -64,7 +64,8 @@ from packages.valory.skills.agent_performance_summary_abci.feed import (
     record_event,
 )
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
-    paper_budget_left,
+    is_paper_trading,
+    read_paper_budget_left,
 )
 from packages.valory.skills.decision_maker_abci.io_.loader import ComponentPackageLoader
 from packages.valory.skills.decision_maker_abci.models import (
@@ -107,7 +108,6 @@ WXDAI = "0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d"
 USDC_E_POLYGON = "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174"
 USDC_POLYGON = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
 PUSD_POLYGON = "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB"  # Polymarket v2 collateral
-# Must stay the exact inverse of the 6 decimals ``usdc_to_native`` hardcodes.
 PUSD_UNITS = 10**6
 BET_AMOUNT_FIELD = "bet_amount"
 SUPPORTED_STRATEGY_LOG_LEVELS = ("info", "warning", "error")
@@ -408,13 +408,19 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
     @staticmethod
     def usdc_to_native(usdc_wei: int) -> float:
         """Convert USDC wei to native token (6 decimals)."""
-        return usdc_wei / 10**6
+        return usdc_wei / PUSD_UNITS
 
     @staticmethod
-    def bid_ask_spread(asks: List[Dict[str, Any]], bids: List[Dict[str, Any]]) -> float:
+    def best_ask(asks: List[Dict[str, Any]]) -> Optional[float]:
+        """Lowest ask price; None when there are no asks."""
+        return min((float(a["price"]) for a in asks), default=None)
+
+    @classmethod
+    def bid_ask_spread(
+        cls, asks: List[Dict[str, Any]], bids: List[Dict[str, Any]]
+    ) -> float:
         """Best ask minus best bid; asks and bids must be non-empty."""
-        best_ask = min(float(a["price"]) for a in asks)
-        return best_ask - max(float(b["price"]) for b in bids)
+        return cast(float, cls.best_ask(asks)) - max(float(b["price"]) for b in bids)
 
     def convert_unit_to_wei(self, amount: float) -> int:
         """Convert an amount in the token's unit to its WEI equivalent based on collateral token type."""
@@ -511,29 +517,16 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         self.token_balance = int(token)
         self.wallet_balance = int(wallet)
         if self.is_paper_trading:
-            self.token_balance = self._paper_budget_left()
+            self.token_balance = read_paper_budget_left(
+                self.params.store_path, self.params.paper_budget, self.context.logger
+            )
         self._report_balance()
         return True
 
     @property
     def is_paper_trading(self) -> bool:
         """Whether orders are recorded to the paper store instead of sent."""
-        return self.params.paper_trading is True
-
-    def _paper_budget_left(self) -> int:
-        """Return the paper budget left, or 0 when the store is unreadable.
-
-        :return: the paper budget left, in pUSD base units.
-        """
-        try:
-            left = paper_budget_left(self.params.store_path, self.params.paper_budget)
-        except (OSError, ValueError) as e:
-            self.context.logger.error(
-                f"Could not read the paper trades store: {e}. Sizing on no budget."
-            )
-            return 0
-        self.context.logger.info(f"Paper budget left: {left}.")
-        return left
+        return is_paper_trading(self.params)
 
     def update_bet_transaction_information(self, record_ledger: bool = True) -> None:
         """Update the bet's invested amount and timestamp after placing a bet.

@@ -36,7 +36,8 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
 )
 from packages.valory.skills.agent_performance_summary_abci.models import ActivityGoal
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
-    paper_budget_left,
+    is_paper_trading,
+    read_paper_budget_left,
 )
 from packages.valory.skills.chatui_abci.models import (
     ACTIVITY_GOAL_FIELD,
@@ -307,16 +308,12 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
 
         :return: whether the cycle must stop before its mech request.
         """
-        if self.params.paper_trading is not True:
+        if not is_paper_trading(self.params):
             return False
         min_bet = self.context.params.strategies_kwargs["absolute_min_bet_size"]
-        try:
-            left = paper_budget_left(self.params.store_path, self.params.paper_budget)
-        except (OSError, ValueError) as e:
-            self.context.logger.error(
-                f"Could not read the paper trades store: {e}. Skipping trading."
-            )
-            return True
+        left = read_paper_budget_left(
+            self.params.store_path, self.params.paper_budget, self.context.logger
+        )
         if left < min_bet:
             self.context.logger.info(
                 f"Paper budget left ({left}) is below the smallest trade "

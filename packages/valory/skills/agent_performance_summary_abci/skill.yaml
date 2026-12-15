@@ -10,7 +10,7 @@ fingerprint:
   achievements_checker/__init__.py: bafybeih7da3glbp2ljghlw4ign2dxotwwkzrrnj4m5yq27zb6osyfutva4
   achievements_checker/base.py: bafybeiegrcxb3d3ivpzm4lsud7kcypphl54yukjuecqlffrkzwdjawrth4
   achievements_checker/bet_payout_checker.py: bafybeigsp2x2j3zkt7mpazotc4mg3ll7ijtr7bmgxcz6wn7rlzqdnmasrm
-  activity_goal.py: bafybeifm72r25shnzuiyyvskkprwon7ibnwfnrhoa56tlasbhpvds42t5q
+  activity_goal.py: bafybeigibpdwxa4sezugrnyifvi4txqnctsxohdyjyltu7znecccf4avxm
   behaviours.py: bafybeicdgbucypb3ldko3cgiu5trq4wqa2pf2gqxatpiify7xca2ii6tbe
   dialogues.py: bafybeignoeakzaf7nmdnsjhnjoga3ks6z424qcwmzkol3kikawhnxf6zju
   feed.py: bafybeicljeuw5uevp3sow2fzfrowm5sq4ur6hviiwu6bofqpw4zn73d6mu
@@ -22,9 +22,9 @@ fingerprint:
   graph_tooling/predictions_helper.py: bafybeigkdpltyf42roxjkipelaj7uycnd3h5kwslytm4x7waqquzmrbxz4
   graph_tooling/queries.py: bafybeid5567jcqokixgktdgpk56bvjosabe72jqqlmv4ypfpercfohi3dq
   graph_tooling/requests.py: bafybeig37qcpgt5opldsunxwvpjcpgcelpgllsm4pt752w6ymjpvs7ol4i
-  handlers.py: bafybeiev2xy3ckocm6aop4mfyzvxvyz37aoswdalebvelphlxm3coas6oy
-  models.py: bafybeidcsab3fldjjvyrqiz23anr3qsc65w4i4g6uy3qstv3n6ttc7fjey
-  paper_trades.py: bafybeihj2fq7nulqdy2t7w2vhvno2kivkuyyzivwwqdsnvvkt3ymbop4mm
+  handlers.py: bafybeigtd6bh4g3fpx6ggzjgwin3l6ne5fpcxxt7rvcgyhuh36dqercwcm
+  models.py: bafybeihp37z5isxfrpzpuhkkjzexjbz7ct4ddluzykh25r7ecpejdmpcku
+  paper_trades.py: bafybeih42ynz73tg4zjsayl2yvahoblpa4ymjw5gmdoahvvkfvw74plc3i
   payloads.py: bafybeigp52f7hcfpzmoinznqt5run3ha4vpsaaoccgvmo5skmze7flupnm
   rounds.py: bafybeien3ggbtbjigfkuzv3yadnusifrg7htnk6ialmwkd3o464oughh6i
   tests/__init__.py: bafybeibrmret5n6j7oz42ahs3hhfgmr46diwtffrccjzs7z4bcj6bcbtqy
@@ -44,9 +44,9 @@ fingerprint:
   tests/test_behaviours.py: bafybeicpr5u7smmraqs2qzzk4vgkncrtxxeqkd3wth2j3l2etadludsalu
   tests/test_dialogues.py: bafybeigezi53b2jukm5ju6z6zvecfjkjtzxcge3ehnzxryuhpambzknc3y
   tests/test_feed.py: bafybeiaumkgwfwfoadhkmukagzqe4vsadr6usq76xbomkhybefizj2rje4
-  tests/test_handlers.py: bafybeibftkrexgzidwp5imcmkpogweilsxtkoau3324ucmkk6vgnv2c5li
+  tests/test_handlers.py: bafybeia3qdsub4yujrsaw5ipqwl5idy5oydhetgvcyxsm7cu4av7rdt4yi
   tests/test_models.py: bafybeicdpzcb3qwwwigbxndojhbpaqrjyitglbv6qt4qc3n4vlfqq4lwmu
-  tests/test_paper_trades.py: bafybeigjetfzknugo3t5o2hdzox5sybuyj6ewux3s32vgkq4gojltpzfry
+  tests/test_paper_trades.py: bafybeibpjthpl6e753qeubdyhyx7praqqk3t2jqlyo72vkiomkmwdy7f5y
   tests/test_payloads.py: bafybeiet4tbmqjf7h23huifwpephtjtx4jwrcapt2kibmkl2oyeclgiggy
   tests/test_rounds.py: bafybeicrddacjku5s6h5wn3b6up552qchk7avkfputkqeuj7zcwwcb7jou
   tests/test_save_performance_summary.py: bafybeiecy6km36y2fh5oxlkimhjue7ryhlkbfx5i53xks7ta5wzah2vdiu
@@ -60,7 +60,7 @@ protocols:
 skills:
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
 connections:
-- valory/polymarket_client:0.1.0:bafybeidrcmeesuti7c4hht6zxastm3r2izwlkrnm7vnj5ybk7sl2v77dhm
+- valory/polymarket_client:0.1.0:bafybeiagz7lalkr3422wb2nnfwuktahpwuvcoywzl4cmisxwebhyycemoe
 handlers:
   abci:
     args: {}

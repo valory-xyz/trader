@@ -265,6 +265,7 @@ class HttpHandler(BaseHttpHandler):
         agent_leaderboard_url_regex = (
             rf"{hostname_regex}\/api\/v1\/agent\/leaderboard(?:\?.*)?$"
         )
+        paper_trades_url_regex = rf"{hostname_regex}\/api\/v1\/agent\/paper-trades"
 
         static_files_regex = (
             rf"{hostname_regex}\/(.*)"  # New regex for serving static files
@@ -297,6 +298,7 @@ class HttpHandler(BaseHttpHandler):
                     self._handle_get_position_details,
                 ),
                 (agent_leaderboard_url_regex, self._handle_get_leaderboard),
+                (paper_trades_url_regex, self._handle_get_paper_trades),
                 (
                     static_files_regex,  # Always keep this route last as it is a catch-all for static files
                     self._handle_get_static_file,

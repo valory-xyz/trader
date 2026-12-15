@@ -1512,6 +1512,9 @@ def _run_paper(  # type: ignore[no-untyped-def]
     size=PAPER_SIZE,
     paper_trading=True,
     tool="tool-a",
+    period=1,
+    policy=None,
+    condition_id="0xc1",
 ):
     """Run one placement in paper mode against a mocked CLOB.
 
@@ -1522,6 +1525,9 @@ def _run_paper(  # type: ignore[no-untyped-def]
     :param size: the bet, in pUSD base units.
     :param paper_trading: the flag.
     :param tool: the mech tool key in the synced data.
+    :param period: the period the placement runs in.
+    :param policy: the synced tool policy, when one is set.
+    :param condition_id: the sampled bet's condition id.
     :return: the behaviour, the payload sent and the requests made.
     """
     behaviour = _make_behaviour()
@@ -1532,6 +1538,7 @@ def _run_paper(  # type: ignore[no-untyped-def]
     behaviour._store_utilized_tools = MagicMock()  # type: ignore[method-assign]
     behaviour._record_market_skipped = MagicMock()  # type: ignore[method-assign]
     behaviour.update_bet_transaction_information = MagicMock()  # type: ignore[method-assign]
+    behaviour._store_policy = MagicMock()  # type: ignore[method-assign]
     requests = []
 
     def _srr(request_type, params):  # type: ignore[no-untyped-def]
@@ -1551,7 +1558,9 @@ def _run_paper(  # type: ignore[no-untyped-def]
     behaviour.finish_behaviour = lambda payload: (  # type: ignore[method-assign]
         sent.append(payload) or (yield)  # type: ignore[func-returns-value]
     )
-    bet = MagicMock(id="bet1", condition_id="0xc1", outcome_token_ids={"Yes": "tok"})
+    bet = MagicMock(
+        id="bet1", condition_id=condition_id, outcome_token_ids={"Yes": "tok"}
+    )
     bet.get_outcome.return_value = "Yes"
     bet.prediction_response.p_yes = 0.7
     bet.prediction_response.confidence = 0.8
@@ -1570,10 +1579,11 @@ def _run_paper(  # type: ignore[no-untyped-def]
             "synchronized_data",
             new_callable=PropertyMock,
             return_value=MagicMock(
-                period_count=1,
+                period_count=period,
                 cached_signed_orders={},
                 mech_tool_key=tool,
-                is_policy_set=False,
+                is_policy_set=policy is not None,
+                policy=policy,
             ),
         ),
         patch.object(cls, "get_active_sampled_bet", return_value=bet),
@@ -1614,6 +1624,7 @@ class TestPolymarketBetPlacementPaper:
                 "p_yes": 0.7,
                 "confidence": 0.8,
                 "timestamp": 1_700,
+                "period_count": 1,
             }
         ]
         behaviour.update_bet_transaction_information.assert_called_once_with(
@@ -1683,13 +1694,35 @@ class TestPolymarketBetPlacementPaper:
         assert requests == []
         assert _stored(tmp_path) is None
 
-    def test_live_fill_without_a_tool_key_records_no_tool(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """A live fill with no mech tool key leaves utilized_tools as it was."""
-        behaviour, payload, _ = _run_paper(tmp_path, paper_trading=False, tool=None)
+    def test_bet_placement_paper_reentered_round_records_once(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A round re-entered after its trade was recorded neither records nor charges it again."""
+        _run_paper(tmp_path)
 
-        assert payload.event == Event.BET_PLACEMENT_DONE.value
-        assert behaviour._utilized_tools == {}
-        assert payload.utilized_tools is None
+        behaviour, payload, requests = _run_paper(tmp_path)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert requests == []
+        assert len(_stored(tmp_path)) == 1
+        behaviour.update_bet_transaction_information.assert_not_called()
+
+    def test_bet_placement_paper_without_condition_id_skips(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A bet with no condition id is skipped before any quote."""
+        _, payload, requests = _run_paper(tmp_path, condition_id=None)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert requests == []
+        assert _stored(tmp_path) is None
+
+    def test_bet_placement_paper_leaves_policy_untouched(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """With a policy set, a paper trade neither counts the tool nor stores the policy."""
+        policy = MagicMock()
+
+        behaviour, payload, _ = _run_paper(tmp_path, policy=policy)
+
+        assert payload.event == Event.MOCK_TX.value
+        policy.tool_used.assert_not_called()
+        behaviour._store_policy.assert_not_called()
+        assert payload.policy is None
 
     def test_bet_placement_paper_at_clob_minimum_records(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A trade of exactly the CLOB's marketable minimum is recorded."""
@@ -1715,5 +1748,17 @@ class TestPolymarketBetPlacementPaper:
         _run_paper(tmp_path, paper_trading=False)
         assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
 
-        _run_paper(tmp_path)
+        _run_paper(tmp_path, period=2)
         assert len(_stored(tmp_path)) == 2
+
+
+class TestPolymarketBetPlacementLiveToolKey:
+    """Tests for the live order step's tool bookkeeping."""
+
+    def test_live_fill_without_a_tool_key_records_no_tool(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A live fill with no mech tool key leaves utilized_tools as it was."""
+        behaviour, payload, _ = _run_paper(tmp_path, paper_trading=False, tool=None)
+
+        assert payload.event == Event.BET_PLACEMENT_DONE.value
+        assert behaviour._utilized_tools == {}
+        assert payload.utilized_tools is None

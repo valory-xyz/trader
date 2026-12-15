@@ -38,6 +38,9 @@ from packages.valory.skills.abstract_round_abci.base import (
     VotingRound,
     get_name,
 )
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    is_paper_trading,
+)
 from packages.valory.skills.chatui_abci.models import (
     CHATUI_PARAM_STORE,
     WITHDRAWAL_STATE_IDLE,
@@ -150,7 +153,7 @@ class CheckStopTradingRound(VotingRound):
 
     def should_review_bets(self, is_activity_target_met: bool) -> bool:
         """Check if the bets should be reviewed."""
-        if self.context.params.paper_trading is True:
+        if is_paper_trading(self.context.params):
             self.context.logger.info("Position review is off in paper mode")
             return False
 

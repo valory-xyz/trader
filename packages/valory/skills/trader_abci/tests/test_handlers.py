@@ -190,6 +190,14 @@ class TestHttpHandler:
         )
         assert handler == self.handler._handle_get_leaderboard
 
+    def test_paper_trades_route_resolves_before_static_catch_all(self) -> None:
+        """The paper trades store is served, not swallowed by the static-file catch-all."""
+        handler, _ = self.handler._get_handler(
+            "http://127.0.0.1:8716/api/v1/agent/paper-trades",
+            HttpMethod.GET.value,
+        )
+        assert handler == self.handler._handle_get_paper_trades
+
     def test_leaderboard_route_is_anchored(self) -> None:
         """A path merely starting with ``leaderboard`` does not reach the endpoint."""
         handler, _ = self.handler._get_handler(

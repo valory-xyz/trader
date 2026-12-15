@@ -1012,7 +1012,6 @@ class TestBuySizing:
         conn.client = None
         conn._client_funder = None
         built = MagicMock()
-        conn._build_clob_client = MagicMock(return_value=built)
         conn._read_dw_collateral_balance = MagicMock(
             wraps=conn._read_dw_collateral_balance
         )
@@ -1022,7 +1021,7 @@ class TestBuySizing:
             _stub_sizing_client(conn, price=0.42, fee_rate=0.02)
             return built
 
-        conn._build_clob_client.side_effect = priced_client
+        conn._build_clob_client = MagicMock(side_effect=priced_client)
 
         quote, error = conn._route_request(
             {

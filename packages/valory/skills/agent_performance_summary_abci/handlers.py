@@ -26,6 +26,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from enum import Enum
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Union, cast
 from urllib.parse import parse_qs, urlparse
 
@@ -72,6 +73,9 @@ from packages.valory.skills.agent_performance_summary_abci.models import (
     ProfitDataPoint,
     SharedState,
     get_leaderboard_agent_type,
+)
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PAPER_TRADES_FILE,
 )
 
 # Constants
@@ -207,6 +211,7 @@ class HttpHandler(BaseHttpHandler):
         agent_leaderboard_url_regex = (
             rf"{self.hostname_regex}\/api\/v1\/agent\/leaderboard(?:\?.*)?$"
         )
+        paper_trades_url_regex = rf"{self.hostname_regex}\/api\/v1\/agent\/paper-trades"
 
         self.routes = {
             **self.routes,  # persisting routes from base class
@@ -238,6 +243,10 @@ class HttpHandler(BaseHttpHandler):
                 (
                     agent_leaderboard_url_regex,
                     self._handle_get_leaderboard,
+                ),
+                (
+                    paper_trades_url_regex,
+                    self._handle_get_paper_trades,
                 ),
             ],
         }
@@ -504,6 +513,29 @@ class HttpHandler(BaseHttpHandler):
             self._send_internal_server_error_response(
                 http_msg, http_dialogue, {"error": "Failed to fetch performance data"}
             )
+
+    def _handle_get_paper_trades(
+        self, http_msg: HttpMessage, http_dialogue: HttpDialogue
+    ) -> None:
+        """Handle GET /api/v1/agent/paper-trades: the paper trades store, as stored.
+
+        :param http_msg: the incoming HTTP message
+        :param http_dialogue: the HTTP dialogue
+        """
+        file_path = Path(self.context.params.store_path) / PAPER_TRADES_FILE
+        try:
+            content = file_path.read_text()
+        except FileNotFoundError:
+            content = "[]"
+        except OSError as e:
+            self.context.logger.error(f"Could not read {file_path}: {e}")
+            self._send_internal_server_error_response(
+                http_msg, http_dialogue, {"error": "Failed to read the paper trades"}
+            )
+            return
+        self._send_ok_response(
+            http_msg, http_dialogue, content, HttpContentType.JSON.header
+        )
 
     def _handle_get_predictions(
         self, http_msg: HttpMessage, http_dialogue: HttpDialogue
