@@ -1018,6 +1018,18 @@ class TestComputeStopTradingPaperBudget:
         assert result.stop is True
         activity.assert_not_called()
 
+    @pytest.mark.parametrize("left, stop", [(1_499_999, True), (1_500_000, False)])
+    def test_stop_trading_paper_budget_below_min_bet_plus_fee_bound(
+        self, tmp_path: Path, left: int, stop: bool
+    ) -> None:
+        """The cycle stops while the smallest trade plus the largest fee paid cannot fit."""
+        self._spend(tmp_path, 10_000_000 - 500_000 - left, 500_000)
+
+        result, _, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is stop
+        assert activity.called is not stop
+
     def test_paper_budget_at_smallest_trade_trades(self, tmp_path: Path) -> None:
         """Exactly the smallest trade left still trades."""
         self._spend(tmp_path, 9_000_000, 0)
@@ -1037,6 +1049,17 @@ class TestComputeStopTradingPaperBudget:
         activity.assert_not_called()
         context.logger.error.assert_called_once()
         assert (tmp_path / PAPER_TRADES_FILE).read_text() == "{"
+
+    def test_stop_trading_paper_fee_bound_unreadable(self, tmp_path: Path) -> None:
+        """A store that becomes unreadable between the two reads still stops trading."""
+        with patch(
+            "packages.valory.skills.check_stop_trading_abci.behaviours.read_paper_fee_bound",
+            return_value=None,
+        ):
+            result, _, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is True
+        activity.assert_not_called()
 
     def test_stop_trading_paper_store_unreadable_with_no_min_bet(
         self, tmp_path: Path

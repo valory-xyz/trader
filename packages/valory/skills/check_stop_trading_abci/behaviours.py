@@ -38,6 +38,7 @@ from packages.valory.skills.agent_performance_summary_abci.models import Activit
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     is_paper_trading,
     read_paper_budget_left,
+    read_paper_fee_bound,
 )
 from packages.valory.skills.chatui_abci.models import (
     ACTIVITY_GOAL_FIELD,
@@ -304,22 +305,25 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
             self.context.logger.warning(f"Could not prune the trades ledger: {e}")
 
     def _paper_budget_blocks_trading(self) -> bool:
-        """Return whether paper mode cannot afford the smallest trade, or cannot tell.
+        """Return whether paper mode cannot afford the smallest trade and its fee, or cannot tell.
 
         :return: whether the cycle must stop before its mech request.
         """
         if not is_paper_trading(self.params):
             return False
-        min_bet = self.context.params.strategies_kwargs["absolute_min_bet_size"]
-        left = read_paper_budget_left(
-            self.params.store_path, self.params.paper_budget, self.context.logger
-        )
+        store_path = self.params.store_path
+        logger = self.context.logger
+        left = read_paper_budget_left(store_path, self.params.paper_budget, logger)
         if left is None:
             return True
-        if left < min_bet:
-            self.context.logger.info(
+        fee_bound = read_paper_fee_bound(store_path, logger)
+        if fee_bound is None:
+            return True
+        min_bet = self.context.params.strategies_kwargs["absolute_min_bet_size"]
+        if left < min_bet + fee_bound:
+            logger.info(
                 f"Paper budget left ({left}) is below the smallest trade "
-                f"({min_bet}): skipping trading."
+                f"({min_bet}) plus the fee bound ({fee_bound}): skipping trading."
             )
             return True
         return False

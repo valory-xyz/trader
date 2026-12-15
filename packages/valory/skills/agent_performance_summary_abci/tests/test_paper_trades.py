@@ -33,6 +33,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     is_paper_trading,
     paper_budget_left,
     read_paper_budget_left,
+    read_paper_fee_bound,
     read_paper_trades,
     read_paper_trades_text,
     record_paper_trade,
@@ -212,4 +213,27 @@ def test_read_paper_budget_left_unreadable_store_is_unknown(
     logger = MagicMock()
 
     assert read_paper_budget_left(tmp_path, 10_000_000_000, logger) is None
+    logger.error.assert_called_once()
+
+
+def test_read_paper_fee_bound_is_the_largest_fee_paid(tmp_path: Path) -> None:
+    """The bound is the largest fee among the stored trades."""
+    record_paper_trade(tmp_path, paper_trade(fee=1_500_000))
+    record_paper_trade(tmp_path, paper_trade(fee=2_000_000))
+    record_paper_trade(tmp_path, paper_trade(fee=0))
+
+    assert read_paper_fee_bound(tmp_path, MagicMock()) == 2_000_000
+
+
+def test_read_paper_fee_bound_before_the_first_trade_is_zero(tmp_path: Path) -> None:
+    """With nothing stored there is no fee to allow for."""
+    assert read_paper_fee_bound(tmp_path, MagicMock()) == 0
+
+
+def test_read_paper_fee_bound_unreadable_store_is_unknown(tmp_path: Path) -> None:
+    """A malformed store reads as unknown and is logged."""
+    _write(tmp_path, "{")
+    logger = MagicMock()
+
+    assert read_paper_fee_bound(tmp_path, logger) is None
     logger.error.assert_called_once()

@@ -171,3 +171,21 @@ def read_paper_budget_left(
         return None
     logger.info(f"Paper budget left: {left}.")
     return left
+
+
+def read_paper_fee_bound(store_path: Path, logger: Logger) -> Optional[int]:
+    """Return the largest fee charged on a stored paper trade, or ``None`` when unreadable.
+
+    It bounds the fee of the smallest trade, which pays less than the trades
+    already recorded; before the first trade it is 0.
+
+    :param store_path: directory containing the store.
+    :param logger: where to report an unreadable store.
+    :return: the fee bound, in pUSD base units.
+    """
+    try:
+        trades = read_paper_trades(store_path)
+    except (OSError, ValueError) as e:
+        logger.error(f"Could not read the paper trades store: {e}")
+        return None
+    return max((trade["fee"] for trade in trades), default=0)
