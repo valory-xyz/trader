@@ -149,6 +149,41 @@ def to_content(query: str, variables: Dict) -> bytes:
     return encoded_query
 
 
+def send_polymarket_request(
+    behaviour: BaseBehaviour, payload_data: Dict[str, Any]
+) -> Generator[None, None, Any]:
+    """Send a request to the Polymarket connection from ``behaviour`` and wait for the answer.
+
+    :param behaviour: the behaviour sending the request.
+    :param payload_data: The payload data to send to the connection
+    :return: The response from the connection
+    :yield: None
+    """
+    srr_dialogues = cast(SrrDialogues, behaviour.context.srr_dialogues)
+    srr_message, srr_dialogue = srr_dialogues.create(
+        counterparty=str(POLYMARKET_CLIENT_CONNECTION_PUBLIC_ID),
+        performative=SrrMessage.Performative.REQUEST,
+        payload=json.dumps(payload_data),
+    )
+
+    srr_message = cast(SrrMessage, srr_message)
+    srr_dialogue = cast(SrrDialogue, srr_dialogue)
+
+    # Send message and wait for response
+    behaviour.context.outbox.put_message(message=srr_message)
+    request_nonce = (
+        behaviour._get_request_nonce_from_dialogue(  # pylint: disable=protected-access
+            srr_dialogue  # type: ignore
+        )
+    )
+    cast(Requests, behaviour.context.requests).request_id_to_callback[
+        request_nonce
+    ] = behaviour.get_callback_request()
+    response = yield from behaviour.wait_for_message()
+
+    return json.loads(response.payload)  # type: ignore
+
+
 class FetchStatus(Enum):
     """The status of a fetch operation."""
 
@@ -184,28 +219,7 @@ class APTQueryingBehaviour(BaseBehaviour, ABC):
         :yield: None
         """
         self.context.logger.info(f"Sending Polymarket request: {payload_data}")
-
-        srr_dialogues = cast(SrrDialogues, self.context.srr_dialogues)
-        srr_message, srr_dialogue = srr_dialogues.create(
-            counterparty=str(POLYMARKET_CLIENT_CONNECTION_PUBLIC_ID),
-            performative=SrrMessage.Performative.REQUEST,
-            payload=json.dumps(payload_data),
-        )
-
-        srr_message = cast(SrrMessage, srr_message)
-        srr_dialogue = cast(SrrDialogue, srr_dialogue)
-
-        # Send message and wait for response
-        self.context.outbox.put_message(message=srr_message)
-        request_nonce = self._get_request_nonce_from_dialogue(srr_dialogue)  # type: ignore
-        cast(Requests, self.context.requests).request_id_to_callback[
-            request_nonce
-        ] = self.get_callback_request()
-        response = yield from self.wait_for_message()
-
-        response_json = json.loads(response.payload)  # type: ignore
-
-        return response_json
+        return (yield from send_polymarket_request(self, payload_data))
 
     def _handle_response(
         self,

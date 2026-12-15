@@ -58,6 +58,7 @@ class CheckStopTradingParams(StakingParams):
         self.disable_trading: bool = self._ensure("disable_trading", kwargs, bool)
         self.paper_trading: bool = self._ensure("paper_trading", kwargs, bool)
         self.paper_budget: int = self._ensure("paper_budget", kwargs, int)
+        self.paper_reinvest: bool = self._ensure("paper_reinvest", kwargs, bool)
         self.stop_trading_if_staking_kpi_met: bool = self._ensure(
             "stop_trading_if_staking_kpi_met", kwargs, bool
         )

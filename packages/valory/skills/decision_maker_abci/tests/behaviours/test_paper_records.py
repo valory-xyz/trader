@@ -1,0 +1,287 @@
+# -*- coding: utf-8 -*-
+# ------------------------------------------------------------------------------
+#
+#   Copyright 2021-2026 Valory AG
+#
+#   Licensed under the Apache License, Version 2.0 (the "License");
+#   you may not use this file except in compliance with the License.
+#   You may obtain a copy of the License at
+#
+#       http://www.apache.org/licenses/LICENSE-2.0
+#
+#   Unless required by applicable law or agreed to in writing, software
+#   distributed under the License is distributed on an "AS IS" BASIS,
+#   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#   See the License for the specific language governing permissions and
+#   limitations under the License.
+#
+# ------------------------------------------------------------------------------
+
+"""Tests for the paper store records written by the decision maker."""
+
+import json
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from unittest.mock import MagicMock, PropertyMock, patch
+
+import pytest
+
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PAPER_TRADES_FILE,
+)
+from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
+    paper_trade,
+)
+from packages.valory.skills.decision_maker_abci.behaviours.base import (
+    SKIP_NO_TRADE,
+    ZERO_ADDRESS,
+    _json_safe,
+)
+from packages.valory.skills.decision_maker_abci.behaviours.blacklisting import (
+    BlacklistingBehaviour,
+)
+from packages.valory.skills.market_manager_abci.bets import Bet, QueueStatus
+from packages.valory.skills.mech_interact_abci.payment_types import PaymentType
+from packages.valory.skills.mech_interact_abci.states.base import (
+    MechInteractionResponse,
+)
+
+PRICE_TOKEN = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
+MECH = "0xmech"
+RESULT = '{"p_yes": 0.7, "p_no": 0.3, "confidence": 0.8, "info_utility": 0.5}'
+
+
+def _bet() -> Bet:
+    """A real bet, serialized as the market store keeps it."""
+    return Bet(
+        id="m1",
+        market="polymarket",
+        title="Will it rain?",
+        collateralToken="0xtoken",
+        creator="0xcreator",
+        fee=0,
+        openingTimestamp=1,
+        outcomeSlotCount=2,
+        outcomeTokenAmounts=[10, 20],
+        outcomeTokenMarginalPrices=[0.4, 0.6],
+        outcomes=["Yes", "No"],
+        scaledLiquidityMeasure=5.0,
+        slug="will-it-rain",
+    )
+
+
+def _response(**overrides: Any) -> MechInteractionResponse:
+    """A mech response carrying a usable forecast."""
+    fields: Dict[str, Any] = dict(
+        requestId=7, result=RESULT, mech_address=MECH, nonce="n"
+    )
+    fields.update(overrides)
+    return MechInteractionResponse(**fields)
+
+
+def _synced(
+    responses: List[MechInteractionResponse],
+    payment_type: Optional[str] = PaymentType.TOKEN_USDC.value,
+    tool: Any = "prediction-online",
+    price: Optional[int] = 10_000,
+    period: int = 3,
+) -> MagicMock:
+    """Synchronized data for one prediction."""
+    synced = MagicMock(
+        mech_responses=responses,
+        is_mech_price_set=price is not None,
+        mech_price=price,
+        period_count=period,
+        mechs_info=(
+            [MagicMock(address=MECH.upper(), payment_type=payment_type)]
+            if payment_type is not None
+            else []
+        ),
+    )
+    if isinstance(tool, Exception):
+        type(synced).mech_tool = PropertyMock(side_effect=tool)
+    else:
+        synced.mech_tool = tool
+    return synced
+
+
+def _skip(
+    tmp_path: Path,
+    synced: MagicMock,
+    paper_trading: Any = True,
+    strategy_call: Optional[Tuple[int, Dict[str, Any], Dict[str, Any]]] = None,
+) -> Tuple[BlacklistingBehaviour, MagicMock]:
+    """Report a skipped market, as a no-trade exit does."""
+    behaviour = object.__new__(BlacklistingBehaviour)
+    context = MagicMock()
+    context.params.paper_trading = paper_trading
+    context.params.store_path = tmp_path
+    context.params.price_token = PRICE_TOKEN
+    context.params.is_running_on_polymarket = True
+    context.state.paper_strategy_call = strategy_call
+    cls = type(behaviour)
+    with (
+        patch.object(cls, "context", new_callable=PropertyMock, return_value=context),
+        patch.object(
+            cls, "synchronized_data", new_callable=PropertyMock, return_value=synced
+        ),
+        patch.object(
+            cls, "synced_timestamp", new_callable=PropertyMock, return_value=99
+        ),
+        patch.object(cls, "benchmarking_mode", new_callable=PropertyMock),
+        patch(
+            "packages.valory.skills.decision_maker_abci.behaviours.base.record_event"
+        ),
+    ):
+        behaviour.benchmarking_mode.enabled = False
+        behaviour._record_market_skipped(_bet(), SKIP_NO_TRADE)
+    return behaviour, context
+
+
+def _predictions(tmp_path: Path) -> List[Dict[str, Any]]:
+    """The predictions stored."""
+    return json.loads((tmp_path / PAPER_TRADES_FILE).read_text())["predictions"]
+
+
+def test_skip_records_the_prediction_with_its_reason(tmp_path: Path) -> None:
+    """A no-trade exit stores the request, market, forecast, strategy call and reason."""
+    strategy = (3, {"bankroll": 5}, {"bet_amount": 0, "info": ["no edge"]})
+
+    _, context = _skip(tmp_path, _synced([_response()]), strategy_call=strategy)
+
+    (record,) = _predictions(tmp_path)
+    assert record["timestamp"] == 99
+    assert record["request"] == {
+        "id": 7,
+        "tool": "prediction-online",
+        "price": 10_000,
+        "mech_address": MECH,
+        "result": RESULT,
+        "payment_token": PRICE_TOKEN,
+    }
+    assert record["market"]["id"] == "m1"
+    assert record["market"]["slug"] == "will-it-rain"
+    assert record["market"]["queue_status"] == QueueStatus.FRESH.value
+    assert record["prediction"] == {
+        "p_yes": 0.7,
+        "p_no": 0.3,
+        "confidence": 0.8,
+        "info_utility": 0.5,
+    }
+    assert record["strategy_input"] == {"bankroll": 5}
+    assert record["strategy_output"] == {"bet_amount": 0, "info": ["no edge"]}
+    assert (record["trade"], record["reason"], record["resolution"]) == (
+        None,
+        SKIP_NO_TRADE,
+        None,
+    )
+    assert context.state.paper_strategy_call is None
+
+
+def test_strategy_call_of_another_period_is_not_used(tmp_path: Path) -> None:
+    """A strategy call left over from an earlier period is not attached."""
+    _skip(
+        tmp_path,
+        _synced([_response()], period=4),
+        strategy_call=(3, {"bankroll": 5}, {"bet_amount": 0}),
+    )
+
+    (record,) = _predictions(tmp_path)
+    assert record["strategy_input"] is None
+    assert record["strategy_output"] is None
+
+
+@pytest.mark.parametrize(
+    ("payment_type", "token"),
+    [
+        (PaymentType.TOKEN_USDC.value, PRICE_TOKEN),
+        (PaymentType.TOKEN_OLAS.value, PRICE_TOKEN),
+        (PaymentType.NATIVE.value, ZERO_ADDRESS),
+        (None, None),
+    ],
+)
+def test_payment_token_follows_the_mech_payment_type(
+    tmp_path: Path, payment_type: Optional[str], token: Optional[str]
+) -> None:
+    """A token payment type names the price token, native the zero address, an unknown mech none."""
+    _skip(tmp_path, _synced([_response()], payment_type=payment_type))
+
+    assert _predictions(tmp_path)[0]["request"]["payment_token"] == token
+
+
+def test_no_mech_response_records_an_empty_request(tmp_path: Path) -> None:
+    """Without a mech response the request and forecast are left empty."""
+    _skip(tmp_path, _synced([], price=None, tool=ValueError("unset")))
+
+    (record,) = _predictions(tmp_path)
+    assert record["request"] == {
+        "id": None,
+        "tool": None,
+        "price": None,
+        "mech_address": None,
+        "result": None,
+        "payment_token": None,
+    }
+    assert record["prediction"] is None
+
+
+@pytest.mark.parametrize("result", [None, "not json", '{"p_yes": 2}'])
+def test_unusable_forecast_is_stored_as_none(
+    tmp_path: Path, result: Optional[str]
+) -> None:
+    """A mech answer that is not a forecast keeps its raw result but no prediction."""
+    _skip(tmp_path, _synced([_response(result=result)]))
+
+    (record,) = _predictions(tmp_path)
+    assert record["prediction"] is None
+    assert record["request"]["result"] == result
+
+
+@pytest.mark.parametrize("flag", [False, MagicMock()])
+def test_skip_with_paper_mode_off_writes_nothing(tmp_path: Path, flag: Any) -> None:
+    """Outside paper mode the skip only reaches the feed."""
+    _skip(tmp_path, _synced([_response()]), paper_trading=flag)
+
+    assert not (tmp_path / PAPER_TRADES_FILE).exists()
+
+
+def test_failed_write_is_logged_and_reported(tmp_path: Path) -> None:
+    """A record that cannot be written is logged, and the writer says so."""
+    behaviour, context = _skip(tmp_path / "missing", _synced([_response()]))
+
+    context.logger.error.assert_called_once()
+    assert "m1" in context.logger.error.call_args[0][0]
+
+
+def test_record_with_a_trade_is_written_once(tmp_path: Path) -> None:
+    """The trade sits inside its prediction and the reason is empty."""
+    behaviour = object.__new__(BlacklistingBehaviour)
+    context = MagicMock()
+    context.params.paper_trading = True
+    context.params.store_path = tmp_path
+    context.params.price_token = PRICE_TOKEN
+    context.state.paper_strategy_call = None
+    cls = type(behaviour)
+    with (
+        patch.object(cls, "context", new_callable=PropertyMock, return_value=context),
+        patch.object(
+            cls,
+            "synchronized_data",
+            new_callable=PropertyMock,
+            return_value=_synced([_response()]),
+        ),
+        patch.object(
+            cls, "synced_timestamp", new_callable=PropertyMock, return_value=99
+        ),
+    ):
+        written = behaviour._record_paper_prediction(_bet(), paper_trade(), None)
+
+    assert written is True
+    (record,) = _predictions(tmp_path)
+    assert (record["trade"], record["reason"]) == (paper_trade(), None)
+
+
+def test_values_json_cannot_hold_are_stored_as_text() -> None:
+    """A strategy argument JSON cannot hold is kept as its text instead of failing the write."""
+    assert _json_safe({"amount": Decimal("1.5"), "bet": _bet()})["amount"] == "1.5"

@@ -8,18 +8,18 @@ aea_version: '>=2.0.0, <3.0.0'
 fingerprint:
   README.md: bafybeif2pq7fg5upl6vmfgfzpiwsh4nbk4zaeyz6upyucqi5tasrxgq4ee
   __init__.py: bafybeicssvt4i6baftftxesv3k5ylc33mpinpyexsmvvgm7d2yyl425n5y
-  behaviours.py: bafybeiaqhuavmgojvk36ndv2k2mgxuhdvi7ui2nl7u7qbvgbonryxx7zga
+  behaviours.py: bafybeidktczdyoshwwaicix4jgiv2svbkhrdesogu5xo6umhyhrjiqy62m
   dialogues.py: bafybeidoayetmxsxmgdncfsmx4wx66nfmkgayxmbd4tenvu2wu2mj7egny
   fsm_specification.yaml: bafybeia36i2fptxs2db5fesccflue4wmpxztbfp2ec5bot5r776cgwrlpe
   handlers.py: bafybeihazdnlbsh4nt7z4ddffmoewa6hyzcmgdyu3jpjiauihqf4p6iz44
-  models.py: bafybeid5wquj4aeswe4qlgpxtxexszqggwgxvi6vnbns3374q3kpy62yoq
+  models.py: bafybeifhadwc2zaprzpsg3srd4lucbpmrj6wijmsk6fpmycoqo2iiizm2u
   payloads.py: bafybeie3nycaffy6tjuo2g47n7kdxan5e7xpj2a3omj2sn7omtfqbcntai
   rounds.py: bafybeiat7pe5kwdhd2wazflsqig57v63w7webixkvmfaa7g6v6tiui7rqe
   tests/__init__.py: bafybeihv2cjk4va5bc5ncqtppqg2xmmxcro34bma36trtvk32gtmhdycxu
-  tests/test_behaviours.py: bafybeie5lpedsn6lb2zq3ejuts5dietjmoi2akppmgc2d4vfadfypmaqhm
+  tests/test_behaviours.py: bafybeiflielfxfut47u6wmxifitabs3jfbqfdvcvvhsujcvftycc4mmjii
   tests/test_dialogues.py: bafybeia5ac27w7ijx2nyx5dqyrnv4troo4572gjq7nrcxdncexoxucnqti
   tests/test_handlers.py: bafybeifbyuut7gzyblee7l34sw3m4nru7fbrrrdkahjb5son27zfvpus7y
-  tests/test_models.py: bafybeieagxyuxj4zeqqit44rrnqppcy62yx23bruyukxne7syddhahjxim
+  tests/test_models.py: bafybeiginxhb7zehp35yiwnnopfdggsao4s3bznwsho3dcfpcmlpmtk6su
   tests/test_payloads.py: bafybeiezp6j4dhhiycx2hlvcz4nz2jiorljd7g44o5tsdqolf44zozohqe
   tests/test_rounds.py: bafybeihummuncht4nmn7qk37uoqd5mptx3snrhwbplncdid66glvnwtmfm
 fingerprint_ignore_patterns: []
@@ -30,8 +30,8 @@ contracts:
 protocols: []
 skills:
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
-- valory/agent_performance_summary_abci:0.1.0:bafybeigjgmfeeigyrvhjf3peawzwqpyrhnes22e53jnto46dzmgrw3htdy
-- valory/chatui_abci:0.1.0:bafybeia2cf3z6zan4lw4n2sdufqwq5usec3k2ywx7mhjelflrpdkvmuogq
+- valory/agent_performance_summary_abci:0.1.0:bafybeif6zv4ll6anv5o4f5ebpwuekjpff64ozb6fimtsaadrcxvwhfhaq4
+- valory/chatui_abci:0.1.0:bafybeifiec7oj5mdjryoefk4uhry3643wwuuebfan75vukfzjuyb6sr2pi
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 behaviours:
@@ -139,6 +139,7 @@ models:
       disable_trading: false
       paper_trading: false
       paper_budget: 0
+      paper_reinvest: false
       stop_trading_if_staking_kpi_met: true
       enable_position_review: false
       review_period_seconds: 86400

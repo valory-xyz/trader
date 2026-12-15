@@ -339,25 +339,36 @@ def test_service_http_server_timeout(service: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "env, paper_trading, paper_budget",
+    "env, paper_trading, paper_budget, paper_reinvest",
     [
-        ({}, False, 0),
-        ({"PAPER_TRADING": "true", "PAPER_BUDGET": "5000000"}, True, 5_000_000),
+        ({}, False, 0, False),
+        (
+            {
+                "PAPER_TRADING": "true",
+                "PAPER_BUDGET": "5000000",
+                "PAPER_REINVEST": "true",
+            },
+            True,
+            5_000_000,
+            True,
+        ),
     ],
 )
 def test_polymarket_paper_settings_resolve(
-    env: Dict[str, str], paper_trading: bool, paper_budget: int
+    env: Dict[str, str], paper_trading: bool, paper_budget: int, paper_reinvest: bool
 ) -> None:
-    """Polystrat reads PAPER_TRADING and PAPER_BUDGET from the env, off and 0 by default.
+    """Polystrat reads PAPER_TRADING, PAPER_BUDGET and PAPER_REINVEST from the env, off by default.
 
     :param env: the environment variables to apply.
     :param paper_trading: the expected flag.
     :param paper_budget: the expected budget.
+    :param paper_reinvest: the expected reinvest flag.
     """
     for docs in (_resolve_service("polymarket_trader", env), _resolve(env)):
         args = _override(docs, "trader_abci")["models"]["params"]["args"]
         assert args["paper_trading"] is paper_trading
         assert args["paper_budget"] == paper_budget
+        assert args["paper_reinvest"] is paper_reinvest
 
 
 def _strategies_kwargs(service: str) -> Dict[str, Any]:

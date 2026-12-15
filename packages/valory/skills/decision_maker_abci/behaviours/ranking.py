@@ -25,6 +25,9 @@ from dataclasses import asdict
 from typing import Any, Dict, Generator, List, Optional, Tuple
 from uuid import uuid4
 
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    record_paper_ranking,
+)
 from packages.valory.skills.chatui_abci.tool_keys import tool_names
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     DecisionMakerBaseBehaviour,
@@ -45,7 +48,10 @@ from packages.valory.skills.market_manager_abci.bets import (
     QueueStatus,
 )
 from packages.valory.skills.market_manager_abci.payloads import UpdateBetsPayload
-from packages.valory.skills.mech_interact_abci.states.base import MechMetadata
+from packages.valory.skills.mech_interact_abci.states.base import (
+    MechInteractionResponse,
+    MechMetadata,
+)
 from packages.valory.skills.mech_interact_abci.utils import loads_bounded
 
 RANKING_MAX_MARKETS = 100
@@ -224,11 +230,36 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
                 bet.research_score = float(score)
                 stored += 1
         self.store_bets()
+        if self.is_paper_trading:
+            self._record_paper_ranking(response, [bet.id for bet in listed], scores)
         unscored = sum(bet.research_score is None for bet in listed)
         self.context.logger.info(
             f"[RANKING] stored={stored} unscored={unscored} "
             f"answer_entries={len(scores)}"
         )
+
+    def _record_paper_ranking(
+        self,
+        response: Optional[MechInteractionResponse],
+        market_ids: List[str],
+        scores: Dict[str, Any],
+    ) -> None:
+        """Write this ranking request to the paper store.
+
+        :param response: the mech's answer, or ``None`` when it was lost.
+        :param market_ids: the markets sent to the ranking tool.
+        :param scores: the scores in the answer; empty when it was unusable.
+        """
+        record = {
+            "timestamp": self.synced_timestamp,
+            "request": self._paper_request(response),
+            "markets": market_ids,
+            "scores": scores or None,
+        }
+        try:
+            record_paper_ranking(self.params.store_path, record)
+        except (OSError, ValueError) as e:
+            self.context.logger.error(f"Could not write the paper ranking: {e}")
 
     def async_act(self) -> Generator:
         """Do the action."""

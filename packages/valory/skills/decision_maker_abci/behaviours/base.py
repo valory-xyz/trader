@@ -20,6 +20,7 @@
 """This module contains the base behaviour for the 'decision_maker_abci' skill."""
 
 import dataclasses
+import json
 import os
 from abc import ABC
 from copy import deepcopy
@@ -64,8 +65,10 @@ from packages.valory.skills.agent_performance_summary_abci.feed import (
     record_event,
 )
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PaperTrade,
     is_paper_trading,
     read_paper_budget_left,
+    record_paper_prediction,
 )
 from packages.valory.skills.decision_maker_abci.io_.loader import ComponentPackageLoader
 from packages.valory.skills.decision_maker_abci.models import (
@@ -87,11 +90,19 @@ from packages.valory.skills.market_manager_abci.behaviours.base import (
 )
 from packages.valory.skills.market_manager_abci.bets import (
     Bet,
+    BetsEncoder,
     CONFIDENCE_FIELD,
     P_NO_FIELD,
     P_YES_FIELD,
     PredictionResponse,
 )
+from packages.valory.skills.mech_interact_abci.payment_types import (
+    TOKEN_PAYMENT_TYPES,
+)
+from packages.valory.skills.mech_interact_abci.states.base import (
+    MechInteractionResponse,
+)
+from packages.valory.skills.mech_interact_abci.utils import loads_bounded
 from packages.valory.skills.transaction_settlement_abci.payload_tools import (
     hash_payload_to_hex,
 )
@@ -527,7 +538,10 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         self.wallet_balance = int(wallet)
         if self.is_paper_trading:
             left = read_paper_budget_left(
-                self.params.store_path, self.params.paper_budget, self.context.logger
+                self.params.store_path,
+                self.params.paper_budget,
+                self.params.paper_reinvest is True,
+                self.context.logger,
             )
             self.token_balance = 0 if left is None else left
         self._report_balance()
@@ -599,6 +613,96 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
             EventType.MARKET_SKIPPED,
             [self._market_field(bet), feed_field("Reason", reason)],
         )
+        if self.is_paper_trading:
+            self._record_paper_prediction(bet, None, reason)
+
+    def _record_paper_prediction(
+        self, bet: Bet, trade: Optional[PaperTrade], reason: Optional[str]
+    ) -> bool:
+        """Write this cycle's prediction to the paper store, with its trade or skip reason.
+
+        :param bet: the market the prediction was for.
+        :param trade: the trade placed, or ``None`` when none was.
+        :param reason: why no trade was placed, or ``None`` when one was.
+        :return: whether the record was written.
+        """
+        strategy_call = self.shared_state.paper_strategy_call
+        self.shared_state.paper_strategy_call = None
+        if (
+            strategy_call is not None
+            and strategy_call[0] != self.synchronized_data.period_count
+        ):
+            strategy_call = None
+        response = self._paper_mech_response()
+        record = {
+            "timestamp": self.synced_timestamp,
+            "request": self._paper_request(response),
+            "market": _json_safe(bet),
+            "prediction": _paper_prediction(response),
+            "strategy_input": strategy_call[1] if strategy_call else None,
+            "strategy_output": strategy_call[2] if strategy_call else None,
+            "trade": trade,
+            "reason": reason,
+            "resolution": None,
+        }
+        try:
+            record_paper_prediction(self.params.store_path, record)
+        except (OSError, ValueError) as e:
+            self.context.logger.error(
+                f"Could not write the paper prediction on market {bet.id}: {e}"
+            )
+            return False
+        return True
+
+    def _paper_mech_response(self) -> Optional[MechInteractionResponse]:
+        """Return the mech response this cycle's paper record is about, if any."""
+        responses = self.synchronized_data.mech_responses
+        return responses[0] if responses else None
+
+    def _paper_request(
+        self, response: Optional[MechInteractionResponse]
+    ) -> Dict[str, Any]:
+        """Return the paper record of the mech request behind ``response``.
+
+        :param response: the mech's response, or ``None`` when there was none.
+        :return: the request's id, tool, price, mech, raw result and payment token.
+        """
+        synced = self.synchronized_data
+        mech_address = response.mech_address if response is not None else None
+        try:
+            tool: Optional[str] = synced.mech_tool
+        except ValueError:
+            tool = None
+        return {
+            "id": response.requestId if response is not None else None,
+            "tool": tool,
+            "price": synced.mech_price if synced.is_mech_price_set else None,
+            "mech_address": mech_address,
+            "result": response.result if response is not None else None,
+            "payment_token": self._paper_payment_token(mech_address),
+        }
+
+    def _paper_payment_token(self, mech_address: Optional[str]) -> Optional[str]:
+        """Return the address of the token ``mech_address`` is paid in.
+
+        :param mech_address: the mech that answered.
+        :return: the price token, the zero address for native payment, else ``None``.
+        """
+        if mech_address is None:
+            return None
+        payment_type = next(
+            (
+                mech.payment_type
+                for mech in self.synchronized_data.mechs_info
+                if mech.address.lower() == mech_address.lower()
+            ),
+            None,
+        )
+        if payment_type is None:
+            return None
+        if payment_type in {kind.value for kind in TOKEN_PAYMENT_TYPES}:
+            return self.params.price_token
+        return ZERO_ADDRESS
 
     @staticmethod
     def _swept_position(record: Dict[str, Any]) -> Optional[Tuple[Any, ...]]:
@@ -862,6 +966,12 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
             )
             results = self.execute_strategy(**kwargs)
             self._last_strategy_result = results
+            if self.is_paper_trading:
+                self.shared_state.paper_strategy_call = (
+                    self.synchronized_data.period_count,
+                    _json_safe(kwargs),
+                    _json_safe(results),
+                )
             for level in SUPPORTED_STRATEGY_LOG_LEVELS:
                 logger = getattr(self.context.logger, level, None)
                 if logger is not None:
@@ -1296,3 +1406,43 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
 
         except Exception as e:
             self.context.logger.warning(f"Could not update bet strategy: {e}")
+
+
+def _json_safe(value: Any) -> Any:
+    """Return ``value`` as plain JSON data, serializing bets and dataclasses as stored.
+
+    :param value: the value to convert.
+    :return: the JSON-compatible value.
+    """
+    return json.loads(json.dumps(value, cls=_PaperEncoder))
+
+
+class _PaperEncoder(BetsEncoder):
+    """Encode bets as the market store does, and anything else unknown as text."""
+
+    def default(self, o: Any) -> Any:
+        """Encode ``o``.
+
+        :param o: the object to encode.
+        :return: a JSON-compatible value.
+        """
+        try:
+            return super().default(o)
+        except TypeError:
+            return str(o)
+
+
+def _paper_prediction(
+    response: Optional[MechInteractionResponse],
+) -> Optional[Dict[str, Any]]:
+    """Return the forecast in ``response`` as the paper store keeps it.
+
+    :param response: the mech's response, or ``None``.
+    :return: ``p_yes``, ``p_no``, ``confidence`` and ``info_utility``, or ``None`` when unusable.
+    """
+    if response is None or response.result is None:
+        return None
+    try:
+        return dataclasses.asdict(PredictionResponse(**loads_bounded(response.result)))
+    except Exception:  # pylint: disable=broad-except  # the result is mech-supplied
+        return None

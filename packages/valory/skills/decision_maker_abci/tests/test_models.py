@@ -797,6 +797,7 @@ def _build_decision_maker_params_kwargs() -> dict:
         "disable_trading": False,
         "paper_trading": False,
         "paper_budget": 0,
+        "paper_reinvest": False,
     }
 
 
@@ -890,14 +891,16 @@ class TestDecisionMakerParams:
         kwargs = _build_decision_maker_params_kwargs()
         kwargs["paper_trading"] = True
         kwargs["paper_budget"] = 10_000_000_000
+        kwargs["paper_reinvest"] = True
         params = self._init_on_venue(kwargs, on_polymarket=True)
         assert params.paper_trading is True
         assert params.paper_budget == 10_000_000_000
+        assert params.paper_reinvest is True
 
     def test_paper_trading_kept_when_already_set(self) -> None:
         """Paper settings read earlier in a composed params MRO are kept."""
         kwargs = _build_decision_maker_params_kwargs()
-        del kwargs["paper_trading"], kwargs["paper_budget"]
+        del kwargs["paper_trading"], kwargs["paper_budget"], kwargs["paper_reinvest"]
         params = object.__new__(DecisionMakerParams)
         params.paper_trading = True  # type: ignore[misc]
         params.paper_budget = 5  # type: ignore[misc]

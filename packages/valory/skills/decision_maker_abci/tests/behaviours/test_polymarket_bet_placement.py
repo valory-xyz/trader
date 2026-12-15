@@ -39,6 +39,7 @@ from packages.valory.skills.decision_maker_abci.payloads import (
     PolymarketBetPlacementPayload,
 )
 from packages.valory.skills.decision_maker_abci.states.base import Event
+from packages.valory.skills.market_manager_abci.bets import Bet
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1537,7 +1538,9 @@ def _run_paper(  # type: ignore[no-untyped-def]
     :return: the behaviour, the payload sent and the requests made.
     """
     behaviour = _make_behaviour()
-    behaviour.context.state = state or MagicMock(last_paper_trade_key=None)
+    behaviour.context.state = state or MagicMock(
+        last_paper_trade_key=None, paper_strategy_call=None
+    )
     behaviour.token_balance = budget_left
     behaviour.context.params.paper_trading = paper_trading
     behaviour.context.params.store_path = store_path
@@ -1565,12 +1568,22 @@ def _run_paper(  # type: ignore[no-untyped-def]
     behaviour.finish_behaviour = lambda payload: (  # type: ignore[method-assign]
         sent.append(payload) or (yield)  # type: ignore[func-returns-value]
     )
-    bet = MagicMock(
-        id=bet_id, condition_id=condition_id, outcome_token_ids={"Yes": token}
+    bet = Bet(
+        id=bet_id,
+        market="polymarket",
+        title="Will it rain?",
+        collateralToken="0xtoken",
+        creator="0xcreator",
+        fee=0,
+        openingTimestamp=1,
+        outcomeSlotCount=2,
+        outcomeTokenAmounts=[10, 20],
+        outcomeTokenMarginalPrices=[0.4, 0.6],
+        outcomes=["Yes", "No"],
+        scaledLiquidityMeasure=5.0,
+        condition_id=condition_id,
+        outcome_token_ids={"Yes": token},
     )
-    bet.get_outcome.return_value = "Yes"
-    bet.prediction_response.p_yes = 0.7
-    bet.prediction_response.confidence = 0.8
     cls = type(behaviour)
     with (
         patch.object(cls, "sampled_bet", new_callable=PropertyMock, return_value=bet),
@@ -1589,6 +1602,10 @@ def _run_paper(  # type: ignore[no-untyped-def]
                 period_count=period,
                 cached_signed_orders={},
                 mech_tool_key=tool,
+                mech_tool="prediction-online",
+                mech_responses=[],
+                mechs_info=[],
+                is_mech_price_set=False,
                 is_policy_set=policy is not None,
                 policy=policy,
             ),
@@ -1603,7 +1620,10 @@ def _run_paper(  # type: ignore[no-untyped-def]
 def _stored(store_path):  # type: ignore[no-untyped-def]
     """The paper trades stored, or ``None`` when the store was never written."""
     file_path = store_path / PAPER_TRADES_FILE
-    return json.loads(file_path.read_text()) if file_path.exists() else None
+    if not file_path.exists():
+        return None
+    predictions = json.loads(file_path.read_text())["predictions"]
+    return [record["trade"] for record in predictions if record["trade"] is not None]
 
 
 class TestPolymarketBetPlacementPaper:
@@ -1618,8 +1638,6 @@ class TestPolymarketBetPlacementPaper:
         assert behaviour.quote_params == {"token_id": "tok", "amount": 100.0}
         assert _stored(tmp_path) == [
             {
-                "market_id": "bet1",
-                "condition_id": "0xc1",
                 "token_id": "tok",
                 "outcome_index": 0,
                 "side": "Yes",
@@ -1627,12 +1645,15 @@ class TestPolymarketBetPlacementPaper:
                 "fee": 1_234_568,
                 "price": 0.42,
                 "best_ask": 0.41,
-                "mech_tool": "tool-a",
-                "p_yes": 0.7,
-                "confidence": 0.8,
-                "timestamp": 1_700,
             }
         ]
+        (record,) = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())[
+            "predictions"
+        ]
+        assert record["market"]["id"] == "bet1"
+        assert record["market"]["condition_id"] == "0xc1"
+        assert record["request"]["tool"] == "prediction-online"
+        assert (record["timestamp"], record["reason"]) == (1_700, None)
         behaviour.update_bet_transaction_information.assert_called_once_with(
             record_ledger=False
         )

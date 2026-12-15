@@ -19,7 +19,7 @@
 
 """Shared constants and fixtures for the AgentPerformanceSummary ABCI tests."""
 
-from typing import Any
+from typing import Any, Dict, Optional, Sequence
 
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PaperTrade,
@@ -30,14 +30,12 @@ SAFE_ADDRESS_LOWER = "0xsafeaddress"
 
 
 def paper_trade(**overrides: Any) -> PaperTrade:
-    """Build a stored paper trade with sensible defaults.
+    """Build a paper trade with sensible defaults.
 
     :param overrides: the fields to set instead of the defaults.
     :return: the trade.
     """
     trade: PaperTrade = {
-        "market_id": "m1",
-        "condition_id": "0xc1",
         "token_id": "123",
         "outcome_index": 0,
         "side": "Yes",
@@ -45,10 +43,54 @@ def paper_trade(**overrides: Any) -> PaperTrade:
         "fee": 1_500_000,
         "price": 0.42,
         "best_ask": 0.41,
-        "mech_tool": "tool-a",
-        "p_yes": 0.7,
-        "confidence": 0.8,
-        "timestamp": 1_791_331_200,
     }
     trade.update(overrides)  # type: ignore[typeddict-item]
     return trade
+
+
+def paper_prediction(
+    trade: Optional[PaperTrade] = None, **overrides: Any
+) -> Dict[str, Any]:
+    """Build a stored prediction record with sensible defaults.
+
+    :param trade: the trade the prediction led to, if any.
+    :param overrides: the fields to set instead of the defaults.
+    :return: the record.
+    """
+    record: Dict[str, Any] = {
+        "timestamp": 1_791_331_200,
+        "request": {
+            "id": 7,
+            "tool": "prediction-online",
+            "price": 10_000,
+            "mech_address": "0xmech",
+            "result": '{"p_yes": 0.7}',
+            "payment_token": "0xusdc",
+        },
+        "market": {"id": "m1", "slug": "will-it-rain"},
+        "prediction": {
+            "p_yes": 0.7,
+            "p_no": 0.3,
+            "confidence": 0.8,
+            "info_utility": 0.5,
+        },
+        "strategy_input": None,
+        "strategy_output": None,
+        "trade": trade,
+        "reason": None if trade is not None else "no trade",
+        "resolution": None,
+    }
+    record.update(overrides)
+    return record
+
+
+def paper_store(
+    *predictions: Dict[str, Any], rankings: Sequence[Dict[str, Any]] = ()
+) -> Dict[str, Any]:
+    """Build a paper store holding ``predictions`` and ``rankings``.
+
+    :param predictions: the prediction records.
+    :param rankings: the ranking records.
+    :return: the store.
+    """
+    return {"predictions": list(predictions), "rankings": list(rankings)}

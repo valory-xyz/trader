@@ -89,6 +89,7 @@ class TestCheckStopTradingParamsInit:
                 disable_trading=False,
                 paper_trading=False,
                 paper_budget=0,
+                paper_reinvest=False,
                 stop_trading_if_staking_kpi_met=True,
                 use_mech_marketplace=False,
                 enable_position_review=True,
@@ -100,6 +101,7 @@ class TestCheckStopTradingParamsInit:
         assert params.disable_trading is False
         assert params.paper_trading is False
         assert params.paper_budget == 0
+        assert params.paper_reinvest is False
         assert params.stop_trading_if_staking_kpi_met is True
         assert params.use_mech_marketplace is False
         assert params.enable_position_review is True
@@ -118,6 +120,7 @@ class TestCheckStopTradingParamsInit:
                 disable_trading=False,
                 paper_trading=False,
                 paper_budget=0,
+                paper_reinvest=False,
                 stop_trading_if_staking_kpi_met=True,
                 use_mech_marketplace=True,
                 enable_position_review=True,
@@ -143,6 +146,7 @@ class TestCheckStopTradingParamsInit:
                 disable_trading=False,
                 paper_trading=False,
                 paper_budget=0,
+                paper_reinvest=False,
                 stop_trading_if_staking_kpi_met=True,
                 use_mech_marketplace=False,
                 enable_position_review=False,
@@ -164,6 +168,7 @@ class TestCheckStopTradingParamsInit:
                 disable_trading=False,
                 paper_trading=False,
                 paper_budget=0,
+                paper_reinvest=False,
                 stop_trading_if_staking_kpi_met=True,
                 use_mech_marketplace=False,
                 enable_position_review=False,

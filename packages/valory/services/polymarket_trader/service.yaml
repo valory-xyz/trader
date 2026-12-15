@@ -8,7 +8,7 @@ license: Apache-2.0
 fingerprint:
   README.md: bafybeichoh5tnk4qctaazcjcrxvpwc5yasodleqoeapnfapwrrdh3tm5gu
 fingerprint_ignore_patterns: []
-agent: valory/trader:0.1.0:bafybeidwpktmzm3ctqtqmcztknxdf7deve7h3hck3tykr6mqaeuol2vmfq
+agent: valory/trader:0.1.0:bafybeihe2hxth4scdwzn4jxalr6cti2ouabn4qq2qw5mp7lhok6iebzmaq
 number_of_agents: 1
 deployment:
   agent:
@@ -127,6 +127,7 @@ models:
       disable_trading: ${DISABLE_TRADING:bool:false}
       paper_trading: ${PAPER_TRADING:bool:false}
       paper_budget: ${PAPER_BUDGET:int:0}
+      paper_reinvest: ${PAPER_REINVEST:bool:false}
       stop_trading_if_staking_kpi_met: ${STOP_TRADING_IF_STAKING_KPI_MET:bool:true}
       activity_target: ${ACTIVITY_TARGET:int:8}
       default_activity_goal: ${DEFAULT_ACTIVITY_GOAL:int:1}

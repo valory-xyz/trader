@@ -23,7 +23,7 @@ import json
 import logging
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Generator, Optional, Tuple
+from typing import Any, Dict, Generator, Optional, Tuple
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -40,6 +40,8 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PAPER_TRADES_FILE,
 )
 from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
+    paper_prediction,
+    paper_store,
     paper_trade,
 )
 from packages.valory.skills.chatui_abci.handlers import HttpHandler as ChatuiHttpHandler
@@ -959,9 +961,26 @@ class TestComputeStopTradingPaperBudget:
     MIN_BET = 1_000_000
 
     def _compute(
-        self, tmp_path: Path, paper_trading: Any, budget: int, min_bet: int = MIN_BET
+        self,
+        tmp_path: Path,
+        paper_trading: Any,
+        budget: int,
+        min_bet: int = MIN_BET,
+        reinvest: bool = False,
+        gamma: Optional[Dict[str, Any]] = None,
     ) -> Tuple[Any, MagicMock, MagicMock]:
-        """Run the gate on an unstaked service whose activity check would trade."""
+        """Run the gate on an unstaked service whose activity check would trade.
+
+        ``gamma`` answers the Polymarket requests by type; by default no market is closed.
+
+        :param tmp_path: the agent's store path.
+        :param paper_trading: the paper mode flag as configured.
+        :param budget: the paper budget.
+        :param min_bet: the smallest bet the strategy places.
+        :param reinvest: whether payouts return to the budget.
+        :param gamma: the Polymarket answers by request type.
+        :return: the gate result, the context and the activity check.
+        """
         behaviour = object.__new__(CheckStopTradingBehaviour)
         behaviour._staking_kpi_request_count = 0
         behaviour._service_staking_state = StakingState.UNSTAKED
@@ -970,10 +989,21 @@ class TestComputeStopTradingPaperBudget:
         mock_context.params.stop_trading_if_staking_kpi_met = False
         mock_context.params.paper_trading = paper_trading
         mock_context.params.paper_budget = budget
+        mock_context.params.paper_reinvest = reinvest
         mock_context.params.store_path = tmp_path
         mock_context.params.strategies_kwargs = {"absolute_min_bet_size": min_bet}
         activity = MagicMock(side_effect=_return_gen((False, False, 8, 0)))
+        answers = gamma or {"check_closed_markets": {"closed_ids": []}}
+
+        def _send(_behaviour: Any, payload: Dict[str, Any]) -> Generator:
+            yield
+            return answers[payload["request_type"]]
+
         with (
+            patch(
+                "packages.valory.skills.check_stop_trading_abci.behaviours.send_polymarket_request",
+                _send,
+            ),
             patch.object(
                 type(behaviour),
                 "context",
@@ -999,8 +1029,8 @@ class TestComputeStopTradingPaperBudget:
     @staticmethod
     def _spend(tmp_path: Path, size: int, fee: int) -> None:
         """Store one paper trade of ``size`` plus ``fee``."""
-        trade = paper_trade(size=size, fee=fee)
-        (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps([trade]))
+        store = paper_store(paper_prediction(paper_trade(size=size, fee=fee)))
+        (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps(store))
 
     def test_stop_trading_paper_budget_spent(self, tmp_path: Path) -> None:
         """Below the smallest trade, the cycle stops before any mech request."""
@@ -1010,6 +1040,26 @@ class TestComputeStopTradingPaperBudget:
 
         assert result.stop is True
         activity.assert_not_called()
+
+    @pytest.mark.parametrize("reinvest, stop", [(True, False), (False, True)])
+    def test_stop_trading_paper_payout_reopens_the_gate_when_reinvesting(
+        self, tmp_path: Path, reinvest: bool, stop: bool
+    ) -> None:
+        """A trade that resolved as a win lifts the budget left above the line with reinvest on."""
+        self._spend(tmp_path, 9_600_000, 0)
+        gamma = {
+            "check_closed_markets": {"closed_ids": ["m1"]},
+            "fetch_market": {"closed": True, "outcomePrices": '["1", "0"]'},
+        }
+
+        result, _, activity = self._compute(
+            tmp_path, True, 10_000_000, reinvest=reinvest, gamma=gamma
+        )
+
+        assert result.stop is stop
+        assert activity.called is not stop
+        stored = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())
+        assert stored["predictions"][0]["resolution"]["payout"] == 22_857_142
 
     def test_stop_trading_paper_budget_zero(self, tmp_path: Path) -> None:
         """The default budget of 0 stops every cycle."""

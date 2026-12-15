@@ -31,7 +31,6 @@ from packages.valory.connections.polymarket_client.request_types import RequestT
 from packages.valory.skills.abstract_round_abci.base import BaseTxPayload
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PaperTrade,
-    record_paper_trade,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     PUSD_UNITS,
@@ -361,11 +360,9 @@ class PolymarketBetPlacementBehaviour(
         )
         if trade is None:
             return Event.BET_PLACEMENT_IMPOSSIBLE
-        try:
-            record_paper_trade(self.params.store_path, trade)
-        except (OSError, ValueError) as e:
-            self.context.logger.error(
-                f"Could not record the paper trade {trade}, so it is not placed: {e}"
+        if not self._record_paper_prediction(bet, trade, None):
+            self.context.logger.warning(
+                f"The paper trade {trade} on {where} is not placed."
             )
             return Event.BET_PLACEMENT_IMPOSSIBLE
         self.shared_state.last_paper_trade_key = self._paper_trade_key(token_id)
@@ -418,8 +415,6 @@ class PolymarketBetPlacementBehaviour(
 
         book, _ = yield from self._fetch_orderbook(token_id)
         return PaperTrade(
-            market_id=bet.id,
-            condition_id=bet.condition_id,
             token_id=token_id,
             outcome_index=self.outcome_index,
             side=outcome,
@@ -427,10 +422,6 @@ class PolymarketBetPlacementBehaviour(
             fee=fee,
             price=float(price),
             best_ask=self.best_ask((book or {}).get("asks") or []),
-            mech_tool=self.synchronized_data.mech_tool_key,
-            p_yes=bet.prediction_response.p_yes,
-            confidence=bet.prediction_response.confidence,
-            timestamp=self.synced_timestamp,
         )
 
     def _duplicate_order_matched(self, error_msg: str) -> Generator[None, None, bool]:

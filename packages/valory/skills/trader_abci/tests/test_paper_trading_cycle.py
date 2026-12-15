@@ -27,7 +27,7 @@ from unittest.mock import MagicMock, PropertyMock, patch
 from packages.valory.skills.abstract_round_abci.base import AbstractRound
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     read_paper_budget_left,
-    read_paper_trades,
+    read_paper_store,
 )
 from packages.valory.skills.check_stop_trading_abci.behaviours import (
     CheckStopTradingBehaviour,
@@ -49,6 +49,7 @@ from packages.valory.skills.decision_maker_abci.states.polymarket_bet_placement 
 from packages.valory.skills.decision_maker_abci.states.polymarket_sweep import (
     PolymarketSweepRound,
 )
+from packages.valory.skills.market_manager_abci.bets import Bet
 from packages.valory.skills.reset_pause_abci.rounds import ResetAndPauseRound
 from packages.valory.skills.staking_abci.rounds import CallCheckpointRound
 from packages.valory.skills.staking_abci.rounds import Event as StakingEvent
@@ -85,6 +86,7 @@ def _paper_params(store_path: Path, budget: int) -> MagicMock:
     params = MagicMock()
     params.paper_trading = True
     params.paper_budget = budget
+    params.paper_reinvest = False
     params.store_path = store_path
     params.is_running_on_polymarket = True
     params.disable_trading = False
@@ -118,6 +120,10 @@ def _stop_vote(params: MagicMock) -> bool:
         ),
         patch.object(behaviour, "_compute_activity_status", activity),
         patch.object(behaviour, "_prune_unstaked_trades"),
+        patch(
+            "packages.valory.skills.check_stop_trading_abci.behaviours.send_polymarket_request",
+            lambda _behaviour, _payload: _returning({"closed_ids": []}),
+        ),
     ):
         stop = run_generator(behaviour._compute_stop_trading()).stop
     assert activity.called is not stop
@@ -136,12 +142,27 @@ def _place_paper_bet(params: MagicMock, requests: List[str], period: int) -> Any
     behaviour.buy_amount = 0
     behaviour._utilized_tools = {}
     behaviour.token_balance = cast(
-        int, read_paper_budget_left(params.store_path, params.paper_budget, MagicMock())
+        int,
+        read_paper_budget_left(
+            params.store_path, params.paper_budget, False, MagicMock()
+        ),
     )
-    bet = MagicMock(id="m", condition_id="0xc", outcome_token_ids={"Yes": "tok"})
-    bet.get_outcome.return_value = "Yes"
-    bet.prediction_response.p_yes = 0.7
-    bet.prediction_response.confidence = 0.8
+    bet = Bet(
+        id="m",
+        market="polymarket",
+        title="Will it rain?",
+        collateralToken="0xtoken",
+        creator="0xcreator",
+        fee=0,
+        openingTimestamp=1,
+        outcomeSlotCount=2,
+        outcomeTokenAmounts=[10, 20],
+        outcomeTokenMarginalPrices=[0.4, 0.6],
+        outcomes=["Yes", "No"],
+        scaledLiquidityMeasure=5.0,
+        condition_id="0xc",
+        outcome_token_ids={"Yes": "tok"},
+    )
     sent: List[Any] = []
 
     def _srr(request_type: Any, _params: Any) -> Generator[None, None, Any]:
@@ -178,7 +199,14 @@ def _place_paper_bet(params: MagicMock, requests: List[str], period: int) -> Any
             cls,
             "synchronized_data",
             new_callable=PropertyMock,
-            return_value=MagicMock(mech_tool_key="tool", period_count=period),
+            return_value=MagicMock(
+                mech_tool_key="tool",
+                mech_tool="prediction-online",
+                mech_responses=[],
+                mechs_info=[],
+                is_mech_price_set=False,
+                period_count=period,
+            ),
         ),
         patch.object(behaviour, "wait_for_condition_with_sleep", lambda c: iter(())),
         patch.object(behaviour, "_send_polymarket_request", _srr),
@@ -270,10 +298,10 @@ def test_paper_cycles_end_in_reset_and_pause(tmp_path: Path) -> None:
         assert visited[-1] is ResetAndPauseRound
 
     assert requests == ["quote_buy"] * CYCLES
-    assert len(read_paper_trades(tmp_path)) == CYCLES
-    assert read_paper_budget_left(tmp_path, params.paper_budget, MagicMock()) == (
-        MIN_BET - 1
-    )
+    assert len(read_paper_store(tmp_path)["predictions"]) == CYCLES
+    assert read_paper_budget_left(
+        tmp_path, params.paper_budget, False, MagicMock()
+    ) == (MIN_BET - 1)
 
     assert _stop_vote(params) is True
     assert TRANSITIONS[CheckStopTradingRound][StopEvent.SKIP_TRADING] is (

@@ -839,10 +839,13 @@ class TestHandleGetPaperTrades:
         return ok, err, handler
 
     def test_missing_store_is_an_empty_list(self, tmp_path: Path) -> None:
-        """Before the first paper trade the route answers ``[]``."""
+        """Before the first record the route answers an empty store."""
         ok, err, _ = self._get(tmp_path)
 
-        assert ok.call_args[0][2:] == ("[]", HttpContentType.JSON.header)
+        assert ok.call_args[0][2:] == (
+            '{"predictions": [], "rankings": []}',
+            HttpContentType.JSON.header,
+        )
         err.assert_not_called()
 
     def test_store_is_served_as_stored(self, tmp_path: Path) -> None:

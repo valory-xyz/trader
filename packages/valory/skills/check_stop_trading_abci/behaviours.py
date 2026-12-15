@@ -34,10 +34,14 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
     is_valid_activity_goal,
     update_activity_goal,
 )
+from packages.valory.skills.agent_performance_summary_abci.graph_tooling.requests import (
+    send_polymarket_request,
+)
 from packages.valory.skills.agent_performance_summary_abci.models import ActivityGoal
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     is_paper_trading,
     read_paper_budget,
+    resolve_paper_predictions,
 )
 from packages.valory.skills.chatui_abci.models import (
     ACTIVITY_GOAL_FIELD,
@@ -303,15 +307,26 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
         except (OSError, ValueError) as e:
             self.context.logger.warning(f"Could not prune the trades ledger: {e}")
 
-    def _paper_budget_blocks_trading(self) -> bool:
+    def _paper_budget_blocks_trading(self) -> Generator[None, None, bool]:
         """Return whether paper mode cannot afford the smallest trade plus the fee bound, or cannot tell.
 
+        Resolutions are filled in first, so a payout can reopen the gate.
+
         :return: whether the cycle must stop before its mech request.
+        :yield: framework yields around the Gamma lookups.
         """
         if not is_paper_trading(self.params):
             return False
+        yield from resolve_paper_predictions(
+            self.params.store_path,
+            lambda payload: send_polymarket_request(self, payload),
+            self.context.logger,
+        )
         paper_budget = read_paper_budget(
-            self.params.store_path, self.params.paper_budget, self.context.logger
+            self.params.store_path,
+            self.params.paper_budget,
+            self.params.paper_reinvest is True,
+            self.context.logger,
         )
         if paper_budget is None:
             return True
@@ -341,7 +356,7 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
         if (
             self.params.disable_trading
             or no_mech
-            or self._paper_budget_blocks_trading()
+            or (yield from self._paper_budget_blocks_trading())
         ):
             return StopTradingResult(
                 stop=True,

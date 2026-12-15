@@ -258,6 +258,10 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         self.positions_sold_recorded: bool = False
         # (period_count, bet id, token id) of the last paper trade recorded by this run.
         self.last_paper_trade_key: Optional[Tuple[int, str, str]] = None
+        # (period_count, strategy input, strategy output) of the last sizing, for the paper store.
+        self.paper_strategy_call: Optional[
+            Tuple[int, Dict[str, Any], Dict[str, Any]]
+        ] = None
         self.strategy_to_filehash: Dict[str, str] = {}
         self.strategies_executables: Dict[str, Tuple[str, str]] = {}
         self.in_flight_req: bool = False
@@ -731,6 +735,7 @@ class DecisionMakerParams(
         if not hasattr(self, "paper_trading"):
             self.paper_trading: bool = self._ensure("paper_trading", kwargs, bool)
             self.paper_budget: int = self._ensure("paper_budget", kwargs, int)
+            self.paper_reinvest: bool = self._ensure("paper_reinvest", kwargs, bool)
         super().__init__(*args, **kwargs)
         # Omen's bet placement has no paper branch, so it would trade for real.
         enforce(
