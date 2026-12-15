@@ -1006,6 +1006,41 @@ class TestBuySizing:
         assert quote["blocked"] is True
         assert "taker fee" in quote["blocked_reason"]
 
+    def test_quote_buy_without_deposit_wallet(self) -> None:
+        """A service with no DepositWallet still gets the price and fee for its size.
+
+        Paper mode prices its trades this way, so neither a DepositWallet nor
+        a balance read may be needed.
+        """
+        conn = _make_connection()
+        conn.client = None
+        conn._client_funder = None
+        built = MagicMock()
+        conn._build_clob_client = MagicMock(return_value=built)
+        conn._read_dw_collateral_balance = MagicMock(
+            wraps=conn._read_dw_collateral_balance
+        )
+
+        def priced_client(**_: Any) -> Any:
+            conn.client = built
+            _stub_sizing_client(conn, price=0.42, fee_rate=0.02)
+            return built
+
+        conn._build_clob_client.side_effect = priced_client
+
+        quote, error = conn._route_request(
+            {"request_type": "quote_buy", "params": {"token_id": "tok", "amount": 100.0}}
+        )
+
+        assert error == ""
+        assert quote["price"] == 0.42
+        assert quote["fee_usd"] == pytest.approx(2.0)
+        assert quote["blocked"] is False
+        assert conn.dw_address is None
+        conn._read_dw_collateral_balance.assert_called_once_with(None)
+        conn.w3.eth.call.assert_not_called()
+        built.post_order.assert_not_called()
+
     def test_quote_buy_degrades_when_unpriceable(self) -> None:
         """An unreadable book yields a fee-less quote, never a block."""
         conn = _make_connection()
