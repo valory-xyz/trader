@@ -36,6 +36,7 @@ from packages.valory.skills.decision_maker_abci.models import (
     BenchmarkingMockData,
     DecisionMakerParams,
     LiquidityInfo,
+    MAX_TRADER_VERSION_LEN,
     MultisendBatch,
     PromptTemplate,
     REQUIRED_BET_TEMPLATE_KEYS,
@@ -923,7 +924,10 @@ class TestDecisionMakerParams:
         with pytest.raises(AEAEnforceError, match="paper_trading"):
             self._init_on_venue(kwargs, on_polymarket=False)
 
-    @pytest.mark.parametrize("version", ["v0.43.1", "v0.44.0-rc1", "v" + "1" * 63])
+    @pytest.mark.parametrize(
+        "version",
+        ["v0.43.1", "v0.44.0-rc1", "v" + "1" * (MAX_TRADER_VERSION_LEN - 1)],
+    )
     def test_trader_version_read_as_is(self, version: str) -> None:
         """A usable release tag, final or rc, up to the length cap, is kept."""
         kwargs = _build_decision_maker_params_kwargs()
@@ -932,29 +936,39 @@ class TestDecisionMakerParams:
         assert params.trader_version == version
 
     @pytest.mark.parametrize(
-        "version",
-        ["", "   ", "v" + "1" * 64, 43, ["v0.43.1"]],
+        ("version", "type_name"),
+        [
+            ("", "str"),
+            ("   ", "str"),
+            ("v" + "1" * MAX_TRADER_VERSION_LEN, "str"),
+            (43, "int"),
+            (["v0.43.1"], "list"),
+        ],
         ids=["empty", "blank", "too-long", "int", "list"],
     )
-    def test_unusable_trader_version_becomes_unreleased(self, version: Any) -> None:
+    def test_unusable_trader_version_becomes_unreleased(
+        self, version: Any, type_name: str
+    ) -> None:
         """Anything that is not a usable tag is sent as the unreleased marker."""
         kwargs = _build_decision_maker_params_kwargs()
         kwargs["trader_version"] = version
         params = self._init_on_venue(kwargs, on_polymarket=True)
         assert params.trader_version == "unreleased"
         kwargs["skill_context"].logger.warning.assert_called_once()
-        assert "unreleased" in kwargs["skill_context"].logger.warning.call_args[0][0]
+        message = kwargs["skill_context"].logger.warning.call_args[0][0]
+        assert "unreleased" in message
+        assert f"({type_name}, " in message
 
     def test_too_long_trader_version_warning_names_its_length(self) -> None:
         """A rejected long tag is logged cut to the cap, with its real length."""
-        version = "v" + "1" * 64
+        version = "v" + "1" * MAX_TRADER_VERSION_LEN
         kwargs = _build_decision_maker_params_kwargs()
         kwargs["trader_version"] = version
         self._init_on_venue(kwargs, on_polymarket=True)
         message = kwargs["skill_context"].logger.warning.call_args[0][0]
-        assert repr(version[:64]) in message
+        assert repr(version[:MAX_TRADER_VERSION_LEN]) in message
         assert repr(version) not in message
-        assert "65 chars" in message
+        assert f"{len(version)} chars" in message
 
     @pytest.mark.parametrize("version", ["v0.43.1", None])
     def test_usable_or_missing_trader_version_logs_no_warning(
