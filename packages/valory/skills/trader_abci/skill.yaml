@@ -15,14 +15,14 @@ fingerprint:
   handlers.py: bafybeicyoz7kcth3q7xduqyhhkpbjro6poi3ndzfjzlkaoykbsgvwou34e
   models.py: bafybeigk75uqmbpmzkhd5dwkqvzyglbyhh2sxkiavcn2p4aaif3ofbt5om
   tests/__init__.py: bafybeiadatapyjh3e7ucg2ehz77oms3ihrbutwb2cs2tkjehy54utwvuyi
-  tests/test_agent_config_resolution.py: bafybeidzc5nab4naes7wbl3psbh3elvpx6cudh4euvjusrb2h55xyaesfi
+  tests/test_agent_config_resolution.py: bafybeicsbmgpi2rt4wkd6sn6awrwa2slonvgxm4menjiaa7dqpz2zgsmwy
   tests/test_behaviours.py: bafybeicovtjruufnh2yd5lhfvc6pgcletuyj2s3jaz5sz55wsdo2w22xle
   tests/test_composition.py: bafybeideosqnfkaxdgvxzewm42u4wk3g54xhs4cuamb6tj2tg3x3u5sdh4
   tests/test_dialogues.py: bafybeibatogwoj6ieapcbiwonij6vskhogc65vfv53tyauqzeyiwmnd2im
   tests/test_handlers.py: bafybeia77q4mxf2t4pkf5whbuxlsffj6uibxkhk76h7gjtlhzxw5w3zkee
   tests/test_models.py: bafybeibvkw4a6o6iqfneqk64kqyhzr7ult5yttsv72qx7xdlsgytlhn36u
   tests/test_no_staking_cycle.py: bafybeidgad7rwxpgc4qusmnz5phfyjnnbki653am6vyqc6zvisnl2mydqa
-  tests/test_paper_trading_cycle.py: bafybeid72sdaq4hohjd3cmymxskfis4fbt7j2aoaisbuzwn2xifkdifgo4
+  tests/test_paper_trading_cycle.py: bafybeibb7t44hbn24viocrbmmlzwtmxlmepj3fmh2bf5puztehm2lixyau
   ui-build/omenstrat/README.md: bafybeiccodprvjsh5ejknb7iixrmfvz7igogs57mbkwmeiyq34m2xw22py
   ui-build/omenstrat/assets/index-DNMr_pWR.js: bafybeidrkrdrelma2gruya4o2e66hr5vkm3xmr5iumrxahxjg7rc4zljfy
   ui-build/omenstrat/favicon.ico: bafybeifxjqwpttoghgfbukdabbbex2etjr2x6j274fckatcttdqiduczzm
@@ -49,14 +49,14 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeiejgvde523clvfesxmnxmqj2wusgax3kaaabpgndh2hxpcqxf7kfq
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeic4wvqetie73vkme3cwlpmpaapwscdokvjgkcxetb2p4wnyzi5cpy
+- valory/decision_maker_abci:0.1.0:bafybeieijl4msd6mg3m3emz4hup4yajoxqah6b2aeuywzf2wxpelaxzsvm
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeihfkdyyqilau72eerobsrhllz3spty4mnbch3wxy5i5sil4cwsfrq
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeihgceyntynikwxpbgzyqwpgc2o5euzhmriwcx2ceczq6wxbyvszlu
+- valory/check_stop_trading_abci:0.1.0:bafybeih63qpgwzgbfvaco66x7xb5n423sni4bntxulkbftv6lwbshlmjdu
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
-- valory/chatui_abci:0.1.0:bafybeifzkcxtj4cgrpttduws32cero3ys2eh5hlqhxbl6pi4tbmd6wfzoy
-- valory/agent_performance_summary_abci:0.1.0:bafybeibjnlq2cg4vxhmxt6olqy6oilsk6t6bkbjhoijbkk4hweb6hi2hpa
+- valory/chatui_abci:0.1.0:bafybeihcvka7y25af5q2gnqf7tu3bfpho3vrqxdndthldo2exrvrykmyze
+- valory/agent_performance_summary_abci:0.1.0:bafybeie2ol3tfnz6dddiq6mrxishhavn4h67yqjbubelrfzhrtzts5fu2i
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 behaviours:
   main:
