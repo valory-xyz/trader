@@ -798,6 +798,7 @@ def _build_decision_maker_params_kwargs() -> dict:
         "paper_trading": False,
         "paper_budget": 0,
         "paper_reinvest": False,
+        "trader_version": "v0.43.1",
     }
 
 
@@ -921,6 +922,33 @@ class TestDecisionMakerParams:
         kwargs["paper_trading"] = True
         with pytest.raises(AEAEnforceError, match="paper_trading"):
             self._init_on_venue(kwargs, on_polymarket=False)
+
+    @pytest.mark.parametrize("version", ["v0.43.1", "v0.44.0-rc1", "v" + "1" * 63])
+    def test_trader_version_read_as_is(self, version: str) -> None:
+        """A usable release tag, final or rc, up to the length cap, is kept."""
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["trader_version"] = version
+        params = self._init_on_venue(kwargs, on_polymarket=True)
+        assert params.trader_version == version
+
+    @pytest.mark.parametrize(
+        "version",
+        ["", "   ", "v" + "1" * 64, None, 43, ["v0.43.1"]],
+        ids=["empty", "blank", "too-long", "none", "int", "list"],
+    )
+    def test_unusable_trader_version_becomes_unreleased(self, version: Any) -> None:
+        """Anything that is not a usable tag is sent as the unreleased marker."""
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["trader_version"] = version
+        params = self._init_on_venue(kwargs, on_polymarket=True)
+        assert params.trader_version == "unreleased"
+
+    def test_missing_trader_version_becomes_unreleased(self) -> None:
+        """A config without the setting runs as an unreleased build."""
+        kwargs = _build_decision_maker_params_kwargs()
+        del kwargs["trader_version"]
+        params = self._init_on_venue(kwargs, on_polymarket=True)
+        assert params.trader_version == "unreleased"
 
     def test_params_allow_omen_with_paper_trading_off(self) -> None:
         """Omen starts as before while the flag is off."""

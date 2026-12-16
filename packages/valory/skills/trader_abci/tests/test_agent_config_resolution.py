@@ -373,6 +373,29 @@ def test_polymarket_paper_settings_resolve(
         assert args["paper_reinvest"] is paper_reinvest
 
 
+@pytest.mark.parametrize("service", ["polymarket_trader", "trader_pearl"])
+@pytest.mark.parametrize(
+    "env, trader_version",
+    [
+        ({}, "unreleased"),
+        ({"AGENT_RELEASE_VERSION": "v0.43.1"}, "v0.43.1"),
+        ({"AGENT_RELEASE_VERSION": "v0.44.0-rc1"}, "v0.44.0-rc1"),
+    ],
+)
+def test_trader_version_resolves_from_the_release_env(
+    service: str, env: Dict[str, str], trader_version: str
+) -> None:
+    """Both services and the agent config read AGENT_RELEASE_VERSION, unreleased by default.
+
+    :param service: the service package name.
+    :param env: the environment variables to apply.
+    :param trader_version: the expected resolved version.
+    """
+    for docs in (_resolve_service(service, env), _resolve(env)):
+        args = _override(docs, "trader_abci")["models"]["params"]["args"]
+        assert args["trader_version"] == trader_version
+
+
 def _strategies_kwargs(service: str) -> Dict[str, Any]:
     """Return a service's default ``strategies_kwargs``.
 
