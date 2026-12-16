@@ -83,7 +83,7 @@ def resolve_paper_predictions(
             if record.get("resolution") is None
         }
     except MALFORMED_RECORD_ERRORS as e:
-        logger.error(f"Paper resolutions: could not read the store: {e!r}")
+        logger.error(f"Paper resolutions: could not read {store_path}: {e!r}")
         return False
     if not unresolved:
         return True
@@ -131,7 +131,7 @@ def resolve_paper_predictions(
     try:
         resolved, unpriced = apply_resolutions(store, final_prices, timestamp)
     except MALFORMED_RECORD_ERRORS as e:
-        logger.error(f"Paper resolutions: could not read the store: {e!r}")
+        logger.error(f"Paper resolutions: could not read {store_path}: {e!r}")
         return False
     for market_id in unpriced:
         logger.warning(

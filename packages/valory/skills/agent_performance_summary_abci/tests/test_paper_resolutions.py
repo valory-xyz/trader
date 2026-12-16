@@ -252,7 +252,7 @@ def test_resolve_paper_predictions_failed_check_changes_nothing(
     before = (tmp_path / PAPER_TRADES_FILE).read_text()
     logger = MagicMock()
 
-    _run(
+    store_readable = _run(
         resolve_paper_predictions(
             tmp_path,
             _sender({"check_closed_markets": answer}, []),
@@ -261,6 +261,7 @@ def test_resolve_paper_predictions_failed_check_changes_nothing(
         )
     )
 
+    assert store_readable is True
     assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
     logger.warning.assert_called_once()
 

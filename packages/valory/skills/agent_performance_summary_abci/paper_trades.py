@@ -253,7 +253,9 @@ def read_paper_budget(
             )
         fee_bound = max((trade["fee"] for trade in trades), default=0)
     except MALFORMED_RECORD_ERRORS as e:
-        logger.error(f"Could not read the paper trades store: {e!r}")
+        logger.error(
+            f"Could not read the paper trades store {store_path / PAPER_TRADES_FILE}: {e!r}"
+        )
         return None
     logger.info(f"Paper budget left: {left}.")
     return PaperBudget(left, fee_bound)
@@ -271,9 +273,11 @@ def apply_resolutions(
     """
     resolved, unpriced = 0, []
     for record in store["predictions"]:
+        if record.get("resolution") is not None:
+            continue
         market_id = record["market"]["id"]
         prices = final_prices.get(market_id)
-        if record.get("resolution") is not None or prices is None:
+        if prices is None:
             continue
         resolution = PaperResolution(timestamp=timestamp, outcome_prices=prices)
         trade = record["trade"]
