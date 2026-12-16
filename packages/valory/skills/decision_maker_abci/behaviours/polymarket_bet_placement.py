@@ -368,12 +368,13 @@ class PolymarketBetPlacementBehaviour(
         """
         bet = self.sampled_bet
         where = f"market {bet.id}, token {token_id}"
-        trade = yield from self._quote_paper_trade(
+        quoted = yield from self._quote_paper_trade(
             bet, where, token_id, outcome, amount
         )
-        if isinstance(trade, str):
-            self._record_market_skipped(self.get_active_sampled_bet(), trade)
+        if isinstance(quoted, str):
+            self._record_market_skipped(self.get_active_sampled_bet(), quoted)
             return Event.BET_PLACEMENT_IMPOSSIBLE
+        trade = quoted
         if not self._record_paper_prediction(bet, trade):
             self.context.logger.warning(
                 f"The paper trade {trade} on {where} is not placed."

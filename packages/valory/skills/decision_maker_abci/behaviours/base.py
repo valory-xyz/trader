@@ -727,8 +727,7 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
 
         :param response: the mech's response, or ``None`` when there was none.
         :param mech: the marketplace entry of the mech the request was paid to.
-        :return: what the request was charged, in base units of its payment token, or
-            ``None`` when unknown.
+        :return: the charged amount, or ``None`` when unknown.
         """
         if response is None:
             return None

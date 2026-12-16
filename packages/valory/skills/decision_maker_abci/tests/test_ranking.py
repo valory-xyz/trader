@@ -1198,7 +1198,10 @@ def test_paper_ranking_is_recorded_once_per_period(tmp_path: Path) -> None:
 
     stored = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())["rankings"]
     assert len(stored) == 1
-    behaviour.context.logger.warning.assert_called()
+    assert (
+        "already recorded by this period"
+        in behaviour.context.logger.warning.call_args[0][0]
+    )
     assert behaviour.context.state.last_paper_ranking_key == (0, f"0x{5:064x}")
 
     behaviour.context.state.last_paper_ranking_key = (1, f"0x{5:064x}")
