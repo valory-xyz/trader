@@ -152,7 +152,7 @@ def to_content(query: str, variables: Dict) -> bytes:
 class PolymarketRequestMixin(BaseBehaviour, ABC):
     """Send requests to the Polymarket connection from a behaviour."""
 
-    def send_polymarket_request(
+    def send_polymarket_connection_request(
         self, payload_data: Dict[str, Any]
     ) -> Generator[None, None, Any]:
         """Send a request to the Polymarket connection and wait for the answer.
@@ -161,6 +161,7 @@ class PolymarketRequestMixin(BaseBehaviour, ABC):
         :return: The response from the connection
         :yield: None
         """
+        self.context.logger.info(f"Sending Polymarket request: {payload_data}")
         srr_dialogues = cast(SrrDialogues, self.context.srr_dialogues)
         srr_message, srr_dialogue = srr_dialogues.create(
             counterparty=str(POLYMARKET_CLIENT_CONNECTION_PUBLIC_ID),
@@ -204,19 +205,6 @@ class APTQueryingBehaviour(PolymarketRequestMixin, ABC):
     def params(self) -> AgentPerformanceSummaryParams:
         """Get the params."""
         return cast(AgentPerformanceSummaryParams, self.context.params)
-
-    def send_polymarket_connection_request(
-        self,
-        payload_data: Dict[str, Any],
-    ) -> Generator[None, None, Any]:
-        """Send a request to the Polymarket connection and wait for the response.
-
-        :param payload_data: The payload data to send to the connection
-        :return: The response from the connection
-        :yield: None
-        """
-        self.context.logger.info(f"Sending Polymarket request: {payload_data}")
-        return (yield from self.send_polymarket_request(payload_data))
 
     def _handle_response(
         self,

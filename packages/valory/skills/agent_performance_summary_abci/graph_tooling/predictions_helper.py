@@ -435,6 +435,20 @@ class TradingStrategy(enum.Enum):
     BET_AMOUNT_PER_THRESHOLD = "bet_amount_per_threshold"  # backward compat alias
 
 
+KELLY_STRATEGIES = frozenset(
+    {
+        TradingStrategy.KELLY_CRITERION.value,
+        TradingStrategy.KELLY_CRITERION_NO_CONF.value,
+    }
+)
+FIXED_BET_STRATEGIES = frozenset(
+    {
+        TradingStrategy.FIXED_BET.value,
+        TradingStrategy.BET_AMOUNT_PER_THRESHOLD.value,
+    }
+)
+
+
 class TradingStrategyUI(enum.Enum):
     """Trading strategy for the Agent's UI."""
 
@@ -1656,14 +1670,8 @@ class PredictionsFetcher(BasePredictionsFetcher):
         if selected_value is None:
             return None
 
-        if selected_value in (
-            TradingStrategy.KELLY_CRITERION.value,
-            TradingStrategy.KELLY_CRITERION_NO_CONF.value,
-        ):
+        if selected_value in KELLY_STRATEGIES:
             return TradingStrategyUI.RISKY.value
-        if selected_value in (
-            TradingStrategy.FIXED_BET.value,
-            TradingStrategy.BET_AMOUNT_PER_THRESHOLD.value,
-        ):
+        if selected_value in FIXED_BET_STRATEGIES:
             return TradingStrategyUI.BALANCED.value
         return None

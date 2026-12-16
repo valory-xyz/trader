@@ -1018,7 +1018,7 @@ class TestComputeStopTradingPaperBudget:
             return answers[payload["request_type"]]
 
         with (
-            patch.object(type(behaviour), "send_polymarket_request", _send),
+            patch.object(type(behaviour), "send_polymarket_connection_request", _send),
             patch.object(
                 type(behaviour),
                 "context",

@@ -562,23 +562,6 @@ class AgentPerformanceSummary:
                 self.activity_goal = None
 
 
-def read_json_list(file_path: Path) -> List[Any]:
-    """Return the JSON list stored in ``file_path``; empty when the file does not exist.
-
-    :param file_path: the file to read.
-    :return: the stored list.
-    :raises ValueError: if the file is not a JSON list, so callers never overwrite it.
-    """
-    try:
-        with open(file_path, "r") as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        return []
-    if not isinstance(data, list):
-        raise ValueError(f"{file_path} is not a JSON list.")
-    return data
-
-
 def write_json_atomically(file_path: Path, data: Any) -> None:
     """Write JSON so that a crash mid-write never leaves a truncated file.
 

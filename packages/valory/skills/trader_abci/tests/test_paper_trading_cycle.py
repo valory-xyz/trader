@@ -65,7 +65,7 @@ FEE_USD = 1.5
 FEE = 1_500_000
 MIN_BET = 1_000_000
 CYCLES = 12
-# Polystrat's Kelly default: the gate needs N_BETS smallest trades left.
+# The gate stops once fewer than N_BETS smallest trades fit in the budget left.
 N_BETS = 2
 
 
@@ -131,7 +131,7 @@ def _stop_vote(params: MagicMock) -> bool:
         patch.object(behaviour, "_prune_unstaked_trades"),
         patch.object(
             cls,
-            "send_polymarket_request",
+            "send_polymarket_connection_request",
             lambda _behaviour, _payload: _returning({"closed_ids": []}),
         ),
     ):

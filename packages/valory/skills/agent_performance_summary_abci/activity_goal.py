@@ -19,6 +19,7 @@
 
 """Per-epoch activity goal: the trades ledger and the block Pearl reads."""
 
+import json
 from dataclasses import asdict, replace
 from logging import Logger
 from pathlib import Path
@@ -29,7 +30,6 @@ from packages.valory.skills.agent_performance_summary_abci.models import (
     is_non_negative_int,
     is_plain_int,
     read_activity_goal,
-    read_json_list,
     write_json_atomically,
     write_performance_summary_key,
 )
@@ -70,13 +70,23 @@ def _is_trade_entry(entry: Any) -> bool:
 
 
 def read_trades(store_path: Path) -> List[Dict[str, Any]]:
-    """Return the ledger of placed trades; a missing ledger reads as empty.
+    """Return the ledger of placed trades.
+
+    A missing ledger reads as empty. An unusable one raises rather than reading
+    as empty, so that no caller overwrites the trades already recorded in it.
 
     :param store_path: directory containing the ledger.
     :return: the ledger entries with a usable timestamp.
-    :raises ValueError: if the ledger exists but is not a JSON list.  # noqa: DAR402
+    :raises ValueError: if the ledger exists but is not a JSON list.
     """
-    trades = read_json_list(store_path / ACTIVITY_GOAL_TRADES_FILE)
+    file_path = store_path / ACTIVITY_GOAL_TRADES_FILE
+    try:
+        with open(file_path, "r") as f:
+            trades = json.load(f)
+    except FileNotFoundError:
+        return []
+    if not isinstance(trades, list):
+        raise ValueError(f"Trades ledger {file_path} is not a list.")
     return [entry for entry in trades if _is_trade_entry(entry)]
 
 

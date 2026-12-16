@@ -45,7 +45,8 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
     update_activity_goal,
 )
 from packages.valory.skills.agent_performance_summary_abci.graph_tooling.predictions_helper import (
-    TradingStrategy,
+    FIXED_BET_STRATEGIES,
+    KELLY_STRATEGIES,
 )
 from packages.valory.skills.agent_performance_summary_abci.graph_tooling.requests import (
     PolymarketRequestMixin,
@@ -95,18 +96,6 @@ REQUIRED_MECH_REQUESTS_SAFETY_MARGIN = 1
 
 # Kelly's ``n_bets`` when the strategies kwargs do not set it.
 KELLY_DEFAULT_N_BETS = 1
-KELLY_STRATEGIES = frozenset(
-    {
-        TradingStrategy.KELLY_CRITERION.value,
-        TradingStrategy.KELLY_CRITERION_NO_CONF.value,
-    }
-)
-FIXED_BET_STRATEGIES = frozenset(
-    {
-        TradingStrategy.FIXED_BET.value,
-        TradingStrategy.BET_AMOUNT_PER_THRESHOLD.value,
-    }
-)
 
 
 def _non_negative_int_kwarg(kwargs: Dict[str, Any], key: str, default: int) -> int:
@@ -384,7 +373,7 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestM
         # Resolve first, so a payout returned by reinvesting can reopen the gate.
         yield from resolve_paper_predictions(
             self.params.store_path,
-            self.send_polymarket_request,
+            self.send_polymarket_connection_request,
             self.synced_timestamp,
             self.context.logger,
         )
