@@ -580,7 +580,10 @@ class TestDecisionRequestTraderVersion:
         assert metadata["extra_attributes"] is None
 
     def test_paper_mode_sends_the_version_too(self) -> None:
-        """A paper-trading agent's request carries the version as in live mode."""
+        """A paper-trading agent's request carries the version as in live mode.
+
+        Request building has no paper branch; this guards against one dropping the key.
+        """
         behaviour = _setup_request(dict(MARKET_CONTEXT), paper_trading=True)
 
         assert _sent_context(behaviour)["trader_version"] == TRADER_VERSION

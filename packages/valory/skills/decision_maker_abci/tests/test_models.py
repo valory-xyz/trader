@@ -933,8 +933,8 @@ class TestDecisionMakerParams:
 
     @pytest.mark.parametrize(
         "version",
-        ["", "   ", "v" + "1" * 64, None, 43, ["v0.43.1"]],
-        ids=["empty", "blank", "too-long", "none", "int", "list"],
+        ["", "   ", "v" + "1" * 64, 43, ["v0.43.1"]],
+        ids=["empty", "blank", "too-long", "int", "list"],
     )
     def test_unusable_trader_version_becomes_unreleased(self, version: Any) -> None:
         """Anything that is not a usable tag is sent as the unreleased marker."""
@@ -942,6 +942,16 @@ class TestDecisionMakerParams:
         kwargs["trader_version"] = version
         params = self._init_on_venue(kwargs, on_polymarket=True)
         assert params.trader_version == "unreleased"
+        kwargs["skill_context"].logger.warning.assert_called_once()
+        assert "unreleased" in kwargs["skill_context"].logger.warning.call_args[0][0]
+
+    def test_usable_or_missing_trader_version_logs_no_warning(self) -> None:
+        """Only a rejected value is worth a warning."""
+        for version in ("v0.43.1", None):
+            kwargs = _build_decision_maker_params_kwargs()
+            kwargs["trader_version"] = version
+            self._init_on_venue(kwargs, on_polymarket=True)
+            kwargs["skill_context"].logger.warning.assert_not_called()
 
     def test_missing_trader_version_becomes_unreleased(self) -> None:
         """A config without the setting runs as an unreleased build."""

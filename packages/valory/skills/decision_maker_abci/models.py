@@ -761,9 +761,13 @@ class DecisionMakerParams(
             self.paper_trading: bool = self._ensure("paper_trading", kwargs, bool)
             self.paper_budget: int = self._ensure("paper_budget", kwargs, int)
             self.paper_reinvest: bool = self._ensure("paper_reinvest", kwargs, bool)
-        self.trader_version: str = usable_trader_version(
-            kwargs.pop("trader_version", None)
-        )
+        configured_version = kwargs.pop("trader_version", None)
+        self.trader_version: str = usable_trader_version(configured_version)
+        if configured_version not in (None, self.trader_version):
+            kwargs["skill_context"].logger.warning(
+                f"trader_version {str(configured_version)[:80]!r} is not a usable "
+                f"release tag; mech requests will carry {self.trader_version!r}."
+            )
         super().__init__(*args, **kwargs)
         # Omen's bet placement has no paper branch, so it would trade for real.
         enforce(
