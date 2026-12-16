@@ -73,10 +73,10 @@ skills:
 - valory/tx_settlement_multiplexer_abci:0.1.0:bafybeiccshsfwli2s4g4qrjd7lm7adgfiu243qevaa7fk72qrq6n24gy7e
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
 - valory/decision_maker_abci:0.1.0:bafybeicc5afxb4p3ujlvqakhm22budam4epvqqwlajamymqihadw646hou
-- valory/trader_abci:0.1.0:bafybeicfchfluwr2ednt6deocoitezo7k3z7nkl2ez76ephozdd6y7kiua
+- valory/trader_abci:0.1.0:bafybeigh2hvldwuwxqiujrw3camfaa7zhmfkgue7q4jura5d6sw3xdqyz4
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeifougfcut7tzwdbbkjqm64uv474wcyw2z6il3p4i6b4qnedn2q2mi
+- valory/check_stop_trading_abci:0.1.0:bafybeibph3byprakjb2bzopukol7vrdbr6ytqbilmke3phwozjgvi32phy
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/chatui_abci:0.1.0:bafybeiej72qnl4oug6v3rllo5xzeii3537ecrhgvsuw7sd664guxhyxyyi
 - valory/agent_performance_summary_abci:0.1.0:bafybeibludj5xkvd3sdpyvnooi7t2tl3razmiee3eyjqsz2uznizr3msru
