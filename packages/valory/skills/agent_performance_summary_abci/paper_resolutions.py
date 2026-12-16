@@ -40,18 +40,20 @@ MAX_MARKET_LOOKUPS = 5
 PolymarketSender = Callable[[Dict[str, Any]], Generator[None, None, Any]]
 
 
-def final_outcome_prices(market: Any) -> Optional[List[float]]:
+def final_outcome_prices(market: Dict[str, Any]) -> Optional[List[float]]:
     """Return a Gamma market's final outcome prices, or ``None`` while it is unresolved.
 
     :param market: the market as Gamma returns it.
     :return: one final price per outcome, each 0, 0.5 or 1, adding up to 1.
+    :raises ValueError: if a closed market's ``outcomePrices`` cannot be read.
     """
-    if not isinstance(market, dict) or market.get("closed") is not True:
+    if market.get("closed") is not True:
         return None
+    raw = market.get("outcomePrices")
     try:
-        prices = [float(price) for price in json.loads(market["outcomePrices"])]
-    except (KeyError, TypeError, ValueError):
-        return None
+        prices = [float(price) for price in json.loads(raw)]  # type: ignore[arg-type]
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"unreadable outcomePrices {raw!r}") from e
     if any(price not in FINAL_PRICES for price in prices) or sum(prices) != 1:
         return None
     return prices
@@ -107,7 +109,13 @@ def resolve_paper_predictions(
                 f"Paper resolutions: lookup of market {market_id} ({slug}) failed: {market}"
             )
             continue
-        prices = final_outcome_prices(market)
+        try:
+            prices = final_outcome_prices(market)
+        except ValueError as e:
+            logger.warning(
+                f"Paper resolutions: closed market {market_id} ({slug}) has {e}."
+            )
+            continue
         if prices is None:
             logger.info(
                 f"Paper resolutions: closed market {market_id} ({slug}) has no final prices yet."

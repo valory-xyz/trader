@@ -67,15 +67,78 @@ def _stored(tmp_path: Path) -> Dict[str, Any]:
         ({"closed": True, "outcomePrices": '["0.5", "1"]'}, None),
         ({"closed": False, "outcomePrices": '["1", "0"]'}, None),
         ({"closed": True, "outcomePrices": "[]"}, None),
-        ({"closed": True, "outcomePrices": "oops"}, None),
-        ({"closed": True}, None),
+        ({"closed": False, "outcomePrices": "oops"}, None),
         ({"error": "not found"}, None),
-        (None, None),
     ],
 )
 def test_final_outcome_prices(market: Any, expected: Any) -> None:
     """Only a closed market with final prices adding up to 1 counts as resolved."""
     assert final_outcome_prices(market) == expected
+
+
+@pytest.mark.parametrize(
+    "market",
+    [
+        {"closed": True, "outcomePrices": "oops"},
+        {"closed": True},
+        {"closed": True, "outcomePrices": None},
+        {"closed": True, "outcomePrices": ["1", "0"]},
+        {"closed": True, "outcomePrices": '["yes", "no"]'},
+    ],
+)
+def test_final_outcome_prices_unreadable_raises(market: Any) -> None:
+    """A closed market whose prices cannot be read is not mistaken for one still settling."""
+    with pytest.raises(ValueError, match="unreadable outcomePrices"):
+        final_outcome_prices(market)
+
+
+def test_resolve_paper_predictions_unreadable_prices_warn(tmp_path: Path) -> None:
+    """Unreadable final prices are logged as a warning with the raw value, and resolve nothing."""
+    _write(tmp_path, paper_store(paper_prediction(paper_trade())))
+    before = (tmp_path / PAPER_TRADES_FILE).read_text()
+    logger = MagicMock()
+    send = _sender(
+        {
+            "check_closed_markets": {"closed_ids": ["m1"]},
+            "fetch_market": {"closed": True, "outcomePrices": ["1", "0"]},
+        },
+        [],
+    )
+
+    _run(resolve_paper_predictions(tmp_path, send, RESOLVED_AT, logger))
+
+    assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
+    warning = logger.warning.call_args[0][0]
+    assert "m1 (will-it-rain) has unreadable outcomePrices ['1', '0']" in warning
+    logger.info.assert_not_called()
+
+
+def test_resolve_paper_predictions_samples_past_markets_still_settling(
+    tmp_path: Path,
+) -> None:
+    """Markets closed but not final, listed first, do not keep a later market from resolving."""
+    ids = [f"m{i}" for i in range(MAX_MARKET_LOOKUPS + 1)]
+    _write(
+        tmp_path,
+        paper_store(
+            *(paper_prediction(market={"id": id_, "slug": id_}) for id_ in ids)
+        ),
+    )
+    settling = {"closed": True, "outcomePrices": '["0.9", "0.1"]'}
+
+    def fetch(payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Answer the last market as final, the others as still settling."""
+        return FINAL if payload["params"]["slug"] == ids[-1] else settling
+
+    send = _sender(
+        {"check_closed_markets": {"closed_ids": ids}, "fetch_market": fetch}, []
+    )
+
+    for _ in range(20):
+        _run(resolve_paper_predictions(tmp_path, send, RESOLVED_AT, MagicMock()))
+
+    last = _stored(tmp_path)["predictions"][-1]
+    assert last["resolution"] is not None
 
 
 def _sender(answers: Dict[str, Any], sent: List[Dict[str, Any]]) -> Any:

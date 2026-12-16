@@ -260,7 +260,7 @@ def apply_resolutions(
     :param store: the store to update in place.
     :param final_prices: final outcome prices by market id.
     :param timestamp: the synced time of the cycle filling them in.
-    :return: how many predictions were resolved, and the markets of the trades left unresolved.
+    :return: how many predictions were resolved, and the markets whose final prices miss a traded outcome.
     """
     resolved, unpriced = 0, []
     for record in store["predictions"]:
