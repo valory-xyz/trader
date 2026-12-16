@@ -214,39 +214,7 @@ class TestDecisionRequestBehaviour:
 
     def test_setup_sends_only_the_version_without_a_market_context(self) -> None:
         """An unknown platform's request carries the version and nothing else."""
-        behaviour = _make_behaviour()
-
-        mock_bet = MagicMock()
-        mock_bet.title = "Will it rain?"
-        mock_bet.yes = "Yes"
-        mock_bet.no = "No"
-        mock_bet.to_request_context.return_value = None
-
-        template = Template("$question $yes $no")
-
-        with patch.object(
-            type(behaviour), "params", new_callable=PropertyMock
-        ) as mock_params:
-            mock_params.return_value = MagicMock(
-                slot_count=BINARY_N_SLOTS,
-                prompt_template=template,
-                trader_version=TRADER_VERSION,
-            )
-            with patch.object(
-                type(behaviour), "benchmarking_mode", new_callable=PropertyMock
-            ) as mock_bm:
-                mock_bm.return_value = MagicMock(enabled=False)
-                with patch.object(
-                    type(behaviour), "sampled_bet", new_callable=PropertyMock
-                ) as mock_sb:
-                    mock_sb.return_value = mock_bet
-                    with patch.object(
-                        type(behaviour),
-                        "synchronized_data",
-                        new_callable=PropertyMock,
-                    ) as mock_sd:
-                        mock_sd.return_value = MagicMock(mech_tool="tool1")
-                        behaviour.setup()
+        behaviour = _setup_request(None)
 
         assert behaviour._metadata is not None
         assert behaviour._metadata.request_context == {"trader_version": TRADER_VERSION}
@@ -580,10 +548,7 @@ class TestDecisionRequestTraderVersion:
         assert metadata["extra_attributes"] is None
 
     def test_paper_mode_sends_the_version_too(self) -> None:
-        """A paper-trading agent's request carries the version as in live mode.
-
-        Request building has no paper branch; this guards against one dropping the key.
-        """
+        """Guards against a future paper branch dropping trader_version."""
         behaviour = _setup_request(dict(MARKET_CONTEXT), paper_trading=True)
 
         assert _sent_context(behaviour)["trader_version"] == TRADER_VERSION

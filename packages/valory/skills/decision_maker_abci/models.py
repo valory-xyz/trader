@@ -765,7 +765,7 @@ class DecisionMakerParams(
         self.trader_version: str = usable_trader_version(configured_version)
         if configured_version not in (None, self.trader_version):
             kwargs["skill_context"].logger.warning(
-                f"trader_version {str(configured_version)[:80]!r} is not a usable "
+                f"trader_version {str(configured_version)[:MAX_TRADER_VERSION_LEN]!r} is not a usable "
                 f"release tag; mech requests will carry {self.trader_version!r}."
             )
         super().__init__(*args, **kwargs)

@@ -945,13 +945,15 @@ class TestDecisionMakerParams:
         kwargs["skill_context"].logger.warning.assert_called_once()
         assert "unreleased" in kwargs["skill_context"].logger.warning.call_args[0][0]
 
-    def test_usable_or_missing_trader_version_logs_no_warning(self) -> None:
+    @pytest.mark.parametrize("version", ["v0.43.1", None])
+    def test_usable_or_missing_trader_version_logs_no_warning(
+        self, version: Optional[str]
+    ) -> None:
         """Only a rejected value is worth a warning."""
-        for version in ("v0.43.1", None):
-            kwargs = _build_decision_maker_params_kwargs()
-            kwargs["trader_version"] = version
-            self._init_on_venue(kwargs, on_polymarket=True)
-            kwargs["skill_context"].logger.warning.assert_not_called()
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["trader_version"] = version
+        self._init_on_venue(kwargs, on_polymarket=True)
+        kwargs["skill_context"].logger.warning.assert_not_called()
 
     def test_missing_trader_version_becomes_unreleased(self) -> None:
         """A config without the setting runs as an unreleased build."""

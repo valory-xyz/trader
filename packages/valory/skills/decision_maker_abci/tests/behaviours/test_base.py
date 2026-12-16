@@ -65,6 +65,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.base import (
     USDC_POLYGON,
     WXDAI,
     remove_fraction_wei,
+    with_trader_version,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.blacklisting import (
     BlacklistingBehaviour,
@@ -3173,3 +3174,23 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
             next(gen)
         except StopIteration as e:
             assert e.value == 50
+
+
+class TestWithTraderVersion:
+    """Tests for with_trader_version."""
+
+    def test_version_is_the_last_key_and_input_is_not_mutated(self) -> None:
+        """The version is appended after the market keys, on a copy."""
+        context = {"market_id": "0xabc", "type": "polymarket"}
+
+        result = with_trader_version(context, "v0.43.1")
+
+        assert list(result) == ["market_id", "type", "trader_version"]
+        assert result["trader_version"] == "v0.43.1"
+        assert context == {"market_id": "0xabc", "type": "polymarket"}
+
+    def test_no_context_gives_only_the_version(self) -> None:
+        """A missing context becomes a context holding only the version."""
+        assert with_trader_version(None, "unreleased") == {
+            "trader_version": "unreleased"
+        }
