@@ -46,6 +46,10 @@ def paper_trade(**overrides: Any) -> PaperTrade:
         "fee": 1_500_000,
         "price": 0.42,
         "best_ask": 0.41,
+        "fills": [
+            {"price": 0.41, "shares": 100.0},
+            {"price": 0.43, "shares": 59 / 0.43},
+        ],
     }
     trade.update(overrides)  # type: ignore[typeddict-item]
     return trade

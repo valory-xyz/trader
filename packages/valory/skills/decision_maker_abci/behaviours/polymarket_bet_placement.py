@@ -22,7 +22,7 @@
 import json
 import math
 import re
-from typing import Any, Generator, Optional, Tuple
+from typing import Any, Dict, Generator, List, Optional, Tuple
 
 from packages.valory.connections.polymarket_client.connection import (
     MIN_MARKETABLE_USD,
@@ -30,6 +30,7 @@ from packages.valory.connections.polymarket_client.connection import (
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.abstract_round_abci.base import BaseTxPayload
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PaperFill,
     PaperTrade,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
@@ -64,6 +65,30 @@ ORDER_CONFIRM_BACKOFFS_S = (2.0, 5.0, 10.0, 15.0, 25.0)
 POST_STATUS_MATCHED = "matched"
 # The CLOB's answer to a resent order: "order 0x... is invalid. Duplicated."
 DUPLICATED_ORDER_ID_RE = re.compile(r"order\s+(0x[0-9a-fA-F]+)\s+is invalid", re.I)
+
+
+def fill_from_asks(
+    asks: List[Dict[str, Any]], amount: float
+) -> Optional[List[PaperFill]]:
+    """Walk the asks from the best price until their cost covers ``amount``.
+
+    :param asks: the book's asks, each with a ``price`` and a ``size`` in shares.
+    :param amount: the spend to fill, in pUSD.
+    :return: the levels walked, in order, whose cost adds up to ``amount``;
+        ``None`` when the book cannot cover it.
+    """
+    fills: List[PaperFill] = []
+    remaining = amount
+    for level in sorted(asks, key=lambda ask: float(ask["price"])):
+        price, shares = float(level["price"]), float(level["size"])
+        if price <= 0 or shares <= 0:
+            continue
+        if price * shares >= remaining:
+            fills.append(PaperFill(price=price, shares=remaining / price))
+            return fills
+        fills.append(PaperFill(price=price, shares=shares))
+        remaining -= price * shares
+    return None
 
 
 class PolymarketBetPlacementBehaviour(
@@ -374,7 +399,7 @@ class PolymarketBetPlacementBehaviour(
     def _quote_paper_trade(
         self, bet: Bet, where: str, token_id: str, outcome: str, amount: float
     ) -> Generator[None, None, Optional[PaperTrade]]:
-        """Price the bet as the CLOB would fill it now, without placing it.
+        """Price the bet at its average fill over the book now, without placing it.
 
         :param bet: the sampled bet.
         :param where: the market and token, for the logs.
@@ -382,7 +407,8 @@ class PolymarketBetPlacementBehaviour(
         :param outcome: the outcome's name.
         :param amount: the bet, in pUSD.
         :yield: framework yields around the quote and order book requests.
-        :return: the trade to record, or ``None`` when it cannot be placed.
+        :return: the trade to record, or ``None`` when it cannot be placed or the
+            book cannot fill it.
         """
         if bet.condition_id is None:
             self.context.logger.error(f"Paper trade on {where} has no condition id.")
@@ -415,14 +441,23 @@ class PolymarketBetPlacementBehaviour(
             return None
 
         book, _ = yield from self._fetch_orderbook(token_id)
+        asks = (book or {}).get("asks") or []
+        fills = fill_from_asks(asks, amount)
+        if fills is None:
+            self.context.logger.error(
+                f"Paper trade of ${amount:.4f} on {where} is more than the book's "
+                f"asks can fill: {asks}"
+            )
+            return None
         return PaperTrade(
             token_id=token_id,
             outcome_index=self.outcome_index,
             side=outcome,
             size=size,
             fee=fee,
-            price=float(price),
-            best_ask=self.best_ask((book or {}).get("asks") or []),
+            price=amount / sum(fill["shares"] for fill in fills),
+            best_ask=self.best_ask(asks),
+            fills=fills,
         )
 
     def _duplicate_order_matched(self, error_msg: str) -> Generator[None, None, bool]:

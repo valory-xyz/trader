@@ -1504,8 +1504,18 @@ class TestPolymarketBetPlacementBehaviour:
 # ---------------------------------------------------------------------------
 
 PAPER_SIZE = 100_000_000
-QUOTE = {"price": 0.42, "fee_usd": 1.2345671}
-BOOK = {"asks": [{"price": "0.43", "size": "5"}, {"price": "0.41", "size": "9"}]}
+QUOTE = {"price": 0.6, "fee_usd": 1.2345671}
+# Listed worst first, as the CLOB lists asks; a 100 pUSD buy takes 60 + 100 + 25 shares.
+BOOK = {
+    "asks": [
+        {"price": "0.60", "size": "200"},
+        {"price": "0.55", "size": "100"},
+        {"price": "0.50", "size": "60"},
+    ]
+}
+SHORT_BOOK = {
+    "asks": [{"price": "0.50", "size": "60"}, {"price": "0.55", "size": "100"}]
+}
 
 
 def _run_paper(  # type: ignore[no-untyped-def]
@@ -1652,8 +1662,13 @@ class TestPolymarketBetPlacementPaper:
                 "side": "Yes",
                 "size": PAPER_SIZE,
                 "fee": 1_234_568,
-                "price": 0.42,
-                "best_ask": 0.41,
+                "price": pytest.approx(100 / 185),
+                "best_ask": 0.5,
+                "fills": [
+                    {"price": 0.5, "shares": 60.0},
+                    {"price": 0.55, "shares": 100.0},
+                    {"price": 0.6, "shares": pytest.approx(25.0)},
+                ],
             }
         ]
         (record,) = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())[
@@ -1678,6 +1693,7 @@ class TestPolymarketBetPlacementPaper:
             {"budget_left": PAPER_SIZE},
             {"size": 999_999},
             {"condition_id": None},
+            {"book": SHORT_BOOK},
         ],
     )
     def test_bet_placement_paper_skip_posts_market_skipped(  # type: ignore[no-untyped-def]
@@ -1756,13 +1772,37 @@ class TestPolymarketBetPlacementPaper:
         assert _stored(tmp_path) is None
         behaviour.update_bet_transaction_information.assert_not_called()
 
-    @pytest.mark.parametrize("book", [None, {"asks": []}, {"bids": []}])
-    def test_bet_placement_paper_no_best_ask(self, tmp_path, book) -> None:  # type: ignore[no-untyped-def]
-        """A book with no asks, or one that cannot be read, stores no best ask."""
-        _, payload, _ = _run_paper(tmp_path, book=book)
+    @pytest.mark.parametrize(
+        "book",
+        [
+            None,
+            {"asks": []},
+            {"bids": []},
+            SHORT_BOOK,
+            {"asks": [{"price": "0", "size": "1000"}, {"price": "0.5", "size": "0"}]},
+        ],
+    )
+    def test_bet_placement_paper_book_cannot_fill_skips(self, tmp_path, book) -> None:  # type: ignore[no-untyped-def]
+        """A book whose asks cannot cover the size, or cannot be read, gives no trade."""
+        behaviour, payload, _ = _run_paper(tmp_path, book=book)
 
-        assert payload.event == Event.MOCK_TX.value
-        assert _stored(tmp_path)[0]["best_ask"] is None
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert _stored(tmp_path) is None
+        behaviour.update_bet_transaction_information.assert_not_called()
+
+    def test_bet_placement_paper_book_exactly_filled_at_one_level(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A size the best ask covers exactly fills at that price, one level."""
+        book = {
+            "asks": [{"price": "0.8", "size": "1"}, {"price": "0.5", "size": "200"}]
+        }
+
+        _run_paper(tmp_path, book=book)
+
+        (trade,) = _stored(tmp_path)
+        assert (trade["price"], trade["fills"]) == (
+            0.5,
+            [{"price": 0.5, "shares": 200.0}],
+        )
 
     def test_bet_placement_paper_write_failure_not_placed(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """An unwritable store leaves the trade unplaced and the market unmarked."""
@@ -1937,3 +1977,4 @@ class TestPolymarketBetPlacementLiveToolKey:
         assert payload.event == Event.BET_PLACEMENT_DONE.value
         assert behaviour._utilized_tools == {}
         assert payload.utilized_tools is None
+

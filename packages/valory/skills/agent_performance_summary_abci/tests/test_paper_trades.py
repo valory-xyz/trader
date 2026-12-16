@@ -69,6 +69,7 @@ WRONG_TYPES = {
     "fee": True,
     "price": 0,
     "best_ask": True,
+    "fills": [{"price": 0.5, "shares": "10"}],
 }
 
 
@@ -102,6 +103,27 @@ def test_read_paper_store_rejects_a_trade_field_of_the_wrong_type(
     """A stored trade with any field of the wrong type makes the store malformed."""
     trade = {**paper_trade(), field: WRONG_TYPES[field]}
     _write(tmp_path, paper_store(paper_prediction(trade)))  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError):
+        read_paper_store(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "fills",
+    [
+        [],
+        [{"price": 0.5}],
+        [{"price": 0.5, "shares": 10, "cost": 5}],
+        [{"price": 0, "shares": 10}],
+        [{"price": 0.5, "shares": -1}],
+        [{"price": 0.5, "shares": True}],
+        [{"price": 0.5, "shares": 10}, "level"],
+        {"price": 0.5, "shares": 10},
+    ],
+)
+def test_read_paper_store_rejects_malformed_fills(tmp_path: Path, fills: Any) -> None:
+    """A trade's fills must be a non-empty list of levels with a positive price and shares."""
+    _write(tmp_path, paper_store(paper_prediction(paper_trade(fills=fills))))
 
     with pytest.raises(ValueError):
         read_paper_store(tmp_path)

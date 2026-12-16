@@ -33,8 +33,18 @@ from packages.valory.skills.agent_performance_summary_abci.models import (
 PAPER_TRADES_FILE = "paper_trades.json"
 
 
+class PaperFill(TypedDict):
+    """One order book level a paper trade walked: its price and the shares taken."""
+
+    price: float
+    shares: float
+
+
 class PaperTrade(TypedDict):
-    """The trade a prediction led to, as stored. Amounts are in pUSD base units."""
+    """The trade a prediction led to, as stored. Amounts are in pUSD base units.
+
+    ``price`` is the average fill over ``fills``, the levels walked from the best ask.
+    """
 
     token_id: str
     outcome_index: int
@@ -43,6 +53,7 @@ class PaperTrade(TypedDict):
     fee: int
     price: float
     best_ask: Optional[float]
+    fills: List[PaperFill]
 
 
 class _PaperResolutionBase(TypedDict):
@@ -139,6 +150,19 @@ def _is_amount(value: Any) -> bool:
     return is_non_negative_int(value)
 
 
+def _is_fill(fill: Any) -> bool:
+    """Return whether ``fill`` is a book level with a positive price and shares.
+
+    :param fill: the candidate fill.
+    :return: whether it is a well-typed paper fill.
+    """
+    return (
+        isinstance(fill, dict)
+        and fill.keys() == PaperFill.__annotations__.keys()
+        and all(_is_number(fill[key]) and fill[key] > 0 for key in fill)
+    )
+
+
 PAPER_TRADE_FIELD_CHECKS: Dict[str, Callable[[Any], bool]] = {
     "token_id": lambda value: isinstance(value, str),
     "outcome_index": is_plain_int,
@@ -147,6 +171,9 @@ PAPER_TRADE_FIELD_CHECKS: Dict[str, Callable[[Any], bool]] = {
     "fee": _is_amount,
     "price": lambda value: _is_number(value) and value > 0,
     "best_ask": lambda value: value is None or _is_number(value),
+    "fills": lambda value: isinstance(value, list)
+    and len(value) > 0
+    and all(_is_fill(fill) for fill in value),
 }
 
 
