@@ -10,7 +10,7 @@ fingerprint:
   achievements_checker/__init__.py: bafybeih7da3glbp2ljghlw4ign2dxotwwkzrrnj4m5yq27zb6osyfutva4
   achievements_checker/base.py: bafybeiegrcxb3d3ivpzm4lsud7kcypphl54yukjuecqlffrkzwdjawrth4
   achievements_checker/bet_payout_checker.py: bafybeigsp2x2j3zkt7mpazotc4mg3ll7ijtr7bmgxcz6wn7rlzqdnmasrm
-  activity_goal.py: bafybeifzuutkevrkk2s74zv3afhaphy3lfwnsfzzoujeqe57txzkss3lpi
+  activity_goal.py: bafybeihukfe4nrmp3dxdvjhsksqkqony2w6pukpyi2srhd7k4efqnrxeby
   behaviours.py: bafybeicdgbucypb3ldko3cgiu5trq4wqa2pf2gqxatpiify7xca2ii6tbe
   dialogues.py: bafybeignoeakzaf7nmdnsjhnjoga3ks6z424qcwmzkol3kikawhnxf6zju
   feed.py: bafybeicljeuw5uevp3sow2fzfrowm5sq4ur6hviiwu6bofqpw4zn73d6mu
@@ -48,7 +48,7 @@ fingerprint:
   tests/test_handlers.py: bafybeifwy6eznnbu3wbgnsytjql4cifhwrx253fi4xj2v6epo7sfk6ihru
   tests/test_models.py: bafybeicdpzcb3qwwwigbxndojhbpaqrjyitglbv6qt4qc3n4vlfqq4lwmu
   tests/test_paper_resolutions.py: bafybeiedt26st5a4nncfkn644hwdpwvrnfjudcmjenflrgbwefluv6dsnm
-  tests/test_paper_trades.py: bafybeigshh4coscwkzeayhpohqxmrweco4fa7ndfplihcaawnl3apyuxry
+  tests/test_paper_trades.py: bafybeigtujeoia2dhangqqkqzofeiixbaa26z2whmmpw4uyjtziqcjdknu
   tests/test_payloads.py: bafybeiet4tbmqjf7h23huifwpephtjtx4jwrcapt2kibmkl2oyeclgiggy
   tests/test_rounds.py: bafybeicrddacjku5s6h5wn3b6up552qchk7avkfputkqeuj7zcwwcb7jou
   tests/test_save_performance_summary.py: bafybeiecy6km36y2fh5oxlkimhjue7ryhlkbfx5i53xks7ta5wzah2vdiu
