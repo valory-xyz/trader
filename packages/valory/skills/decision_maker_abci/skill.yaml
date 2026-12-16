@@ -403,7 +403,7 @@ models:
         requester_staking_instance_address: '0x0000000000000000000000000000000000000000'
         response_timeout: 300
       use_offchain: false
-      trader_version: unreleased
+      trader_version: null
       offchain_deposit_target_calls: 10
       agent_balance_threshold: 10000000000000000
       expected_mech_response_time: 300

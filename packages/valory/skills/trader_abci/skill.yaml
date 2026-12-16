@@ -306,7 +306,7 @@ models:
         offchain_poll_timeout_seconds: 300.0
         offchain_failover_max_retries: 2
       use_offchain: false
-      trader_version: unreleased
+      trader_version: null
       offchain_deposit_target_calls: 10
       expected_mech_response_time: 300
       mech_invalid_response: Invalid Response
