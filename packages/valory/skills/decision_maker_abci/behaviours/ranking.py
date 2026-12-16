@@ -251,10 +251,11 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
         :param scores: the valid scores of the markets sent, as the live path uses them.
         """
         request = self._paper_request(response)
-        key = (self.synchronized_data.period_count, request["id"])
+        period, request_id = self.synchronized_data.period_count, request["id"]
+        key = (period, request_id)
         if self.shared_state.last_paper_ranking_key == key:
             self.context.logger.warning(
-                f"Paper ranking of request {key[1]} was already recorded by this period."
+                f"Paper ranking of request {request_id} was already recorded by this period."
             )
             return
         record = PaperRanking(
@@ -267,8 +268,8 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
             record_paper_ranking(self.params.store_path, record)
         except (OSError, ValueError) as e:
             self.context.logger.error(
-                f"Could not write the paper ranking of request {key[1]} in period "
-                f"{key[0]}: {e}"
+                f"Could not write the paper ranking of request {request_id} in period "
+                f"{period}: {e}"
             )
             return
         self.shared_state.last_paper_ranking_key = key
