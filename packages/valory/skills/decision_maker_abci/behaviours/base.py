@@ -737,7 +737,8 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
                 return synced.mech_price
         self.context.logger.warning(
             f"No price known for paper request {_paper_request_id(response)} "
-            f"to mech {response.mech_address}; storing null."
+            f"to mech {self.shared_state.last_called_mech or response.mech_address}; "
+            "storing null."
         )
         return None
 

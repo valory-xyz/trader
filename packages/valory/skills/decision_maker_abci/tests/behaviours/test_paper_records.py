@@ -198,6 +198,12 @@ def _predictions(tmp_path: Path) -> List[Dict[str, Any]]:
     return json.loads((tmp_path / PAPER_TRADES_FILE).read_text())["predictions"]
 
 
+def _unpriced_warnings(context: MagicMock, mech: str) -> List[str]:
+    """The warnings that a request to ``mech`` was stored with no price."""
+    warnings = [call[0][0] for call in context.logger.warning.call_args_list]
+    return [w for w in warnings if f"0x{REQUEST_ID:064x}" in w and mech in w]
+
+
 def test_skip_records_the_prediction_with_its_reason(tmp_path: Path) -> None:
     """A no-trade exit stores the request, market, forecast, strategy call and reason."""
     strategy = (3, {"bankroll": 5}, {"bet_amount": 0, "info": ["no edge"]})
@@ -328,9 +334,7 @@ def test_price_is_what_the_request_was_charged(
     _, context = _skip(tmp_path, _synced([_response(**response)], **synced))
 
     assert _predictions(tmp_path)[0]["request"]["price"] == price
-    warnings = [call[0][0] for call in context.logger.warning.call_args_list]
-    unpriced = [w for w in warnings if f"0x{REQUEST_ID:064x}" in w and MECH in w]
-    assert len(unpriced) == (price is None)
+    assert len(_unpriced_warnings(context, MECH)) == (price is None)
 
 
 @pytest.mark.parametrize(
@@ -350,18 +354,31 @@ def test_price_is_the_paid_mechs_rate_when_another_mech_answers(
     assert _predictions(tmp_path)[0]["request"]["price"] == price
 
 
+def test_unpriced_request_warning_names_the_paid_mech(tmp_path: Path) -> None:
+    """After a failover the warning names the mech the Safe paid, not the one that answered."""
+    _, context = _skip(
+        tmp_path,
+        _synced([_response(mech_address="0xother")], payment_type=None),
+        called_mech="0xpaid",
+    )
+
+    assert _predictions(tmp_path)[0]["request"]["price"] is None
+    assert len(_unpriced_warnings(context, "0xpaid")) == 1
+
+
 @pytest.mark.parametrize(("charged", "price"), [(None, None), (0, 0), (4_000, 4_000)])
 def test_offchain_price_is_only_what_the_mech_reported(
     tmp_path: Path, charged: Optional[int], price: Optional[int]
 ) -> None:
     """Off-chain the on-chain delivery rate is not what was charged, so it is never stored."""
-    _skip(
+    _, context = _skip(
         tmp_path,
         _synced([_response(charged_delivery_rate=charged)]),
         offchain=True,
     )
 
     assert _predictions(tmp_path)[0]["request"]["price"] == price
+    assert len(_unpriced_warnings(context, MECH)) == (price is None)
 
 
 @pytest.mark.parametrize(
