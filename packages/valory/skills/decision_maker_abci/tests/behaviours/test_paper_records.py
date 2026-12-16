@@ -22,7 +22,7 @@
 import json
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -94,6 +94,7 @@ def _synced(
     delivery_rate: int = DELIVERY_RATE,
     legacy_price: Optional[int] = None,
     period: int = 3,
+    other_mechs: Sequence[Tuple[str, int]] = (),
 ) -> MagicMock:
     """Synchronized data for one prediction from a marketplace mech."""
     synced = MagicMock(
@@ -111,7 +112,13 @@ def _synced(
             ]
             if payment_type is not None
             else []
-        ),
+        )
+        + [
+            MagicMock(
+                address=address, payment_type=payment_type, max_delivery_rate=rate
+            )
+            for address, rate in other_mechs
+        ],
     )
     if isinstance(tool, Exception):
         type(synced).mech_tool = PropertyMock(side_effect=tool)
@@ -127,6 +134,8 @@ def _act(
     paper_trading: Any = True,
     strategy_call: Optional[Tuple[int, Dict[str, Any], Dict[str, Any]]] = None,
     recorded_key: Optional[Tuple[int, str]] = None,
+    called_mech: Optional[str] = MECH,
+    offchain: bool = False,
 ) -> Tuple[Any, MagicMock]:
     """Run ``act`` on a paper-mode behaviour holding one prediction.
 
@@ -136,6 +145,8 @@ def _act(
     :param paper_trading: the paper mode flag.
     :param strategy_call: the strategy call held in shared state.
     :param recorded_key: the last prediction key recorded by this run.
+    :param called_mech: the mech the request was sent and paid to.
+    :param offchain: whether requests go to mechs off-chain.
     :return: what ``act`` returned, and the context.
     """
     behaviour = object.__new__(BlacklistingBehaviour)
@@ -146,6 +157,8 @@ def _act(
     context.params.is_running_on_polymarket = True
     context.state.paper_strategy_call = strategy_call
     context.state.last_paper_prediction_key = recorded_key
+    context.state.last_called_mech = called_mech
+    context.params.use_offchain = offchain
     cls = type(behaviour)
     with (
         patch.object(cls, "context", new_callable=PropertyMock, return_value=context),
@@ -194,7 +207,7 @@ def test_skip_records_the_prediction_with_its_reason(tmp_path: Path) -> None:
     (record,) = _predictions(tmp_path)
     assert record["timestamp"] == 99
     assert record["request"] == {
-        "id": hex(REQUEST_ID),
+        "id": f"0x{REQUEST_ID:064x}",
         "tool": "prediction-online",
         "price": DELIVERY_RATE,
         "mech_address": MECH,
@@ -317,18 +330,49 @@ def test_price_is_what_the_request_was_charged(
 
 
 @pytest.mark.parametrize(
+    ("called_mech", "price"),
+    [(MECH, DELIVERY_RATE), (None, 20_000), ("0xunlisted", 20_000)],
+)
+def test_price_is_the_paid_mechs_rate_when_another_mech_answers(
+    tmp_path: Path, called_mech: Optional[str], price: int
+) -> None:
+    """A marketplace failover is priced at the mech the Safe paid, else the one that answered."""
+    synced = _synced(
+        [_response(mech_address="0xother")], other_mechs=[("0xOTHER", 20_000)]
+    )
+
+    _skip(tmp_path, synced, called_mech=called_mech)
+
+    assert _predictions(tmp_path)[0]["request"]["price"] == price
+
+
+@pytest.mark.parametrize(("charged", "price"), [(None, None), (4_000, 4_000)])
+def test_offchain_price_is_only_what_the_mech_reported(
+    tmp_path: Path, charged: Optional[int], price: Optional[int]
+) -> None:
+    """Off-chain the on-chain delivery rate is not what was charged, so it is never stored."""
+    _skip(
+        tmp_path,
+        _synced([_response(charged_delivery_rate=charged)]),
+        offchain=True,
+    )
+
+    assert _predictions(tmp_path)[0]["request"]["price"] == price
+
+
+@pytest.mark.parametrize(
     ("ids", "price_id", "expected"),
     [
-        ([REQUEST_ID, 9], 0, hex(REQUEST_ID)),
+        ([REQUEST_ID, 9], 0, f"0x{REQUEST_ID:064x}"),
         (["0xabc"], 0, "0xabc"),
-        ([], 7, "0x7"),
+        ([], 7, f"0x{7:064x}"),
         ([], 0, None),
     ],
 )
 def test_request_id_is_the_marketplace_id(
     tmp_path: Path, ids: List[Any], price_id: int, expected: Optional[str]
 ) -> None:
-    """The marketplace id in ``requestIds`` is stored, as hex; a legacy ``requestId`` otherwise."""
+    """The marketplace id in ``requestIds`` is stored as 32-byte hex; a legacy ``requestId`` otherwise."""
     _skip(tmp_path, _synced([_response(requestIds=ids, requestId=price_id)]))
 
     assert _predictions(tmp_path)[0]["request"]["id"] == expected

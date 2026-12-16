@@ -683,7 +683,12 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         except ValueError:
             tool = None
         mech_address = response.mech_address if response is not None else None
-        mech = self._paper_mech_info(mech_address)
+        mech = None
+        if response is not None:
+            # The Safe paid the mech the request was sent to, which a marketplace
+            # failover can make differ from the one that answered.
+            paid = self._paper_mech_info(self.shared_state.last_called_mech)
+            mech = paid or self._paper_mech_info(mech_address)
         return {
             "id": _paper_request_id(response),
             "tool": tool,
@@ -716,14 +721,17 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         """Return what the request was charged, in base units of its payment token.
 
         :param response: the mech's response, or ``None`` when there was none.
-        :param mech: the answering mech's marketplace entry, if listed.
-        :return: the charged delivery rate, else the mech's delivery rate, else a
-            legacy mech's set price; ``None`` when none is known.
+        :param mech: the marketplace entry of the mech the request was paid to.
+        :return: the charged delivery rate; off-chain, ``None`` when the mech did not
+            report it; on-chain, the mech's delivery rate, else a legacy mech's set
+            price; ``None`` when none is known.
         """
         if response is None:
             return None
         if response.charged_delivery_rate is not None:
             return response.charged_delivery_rate
+        if self.params.use_offchain is True:
+            return None
         if mech is not None and mech.max_delivery_rate > 0:
             return mech.max_delivery_rate
         synced = self.synchronized_data
@@ -734,7 +742,7 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
     def _paper_payment_token(self, mech: Optional[MechInfo]) -> Optional[str]:
         """Return the address of the token ``mech`` is paid in.
 
-        :param mech: the answering mech's marketplace entry, if listed.
+        :param mech: the marketplace entry of the mech the request was paid to.
         :return: the price token for token payment, the zero address for native
             payment, else ``None``.
         """
@@ -1442,7 +1450,7 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
 
 
 def _paper_request_id(response: Optional[MechInteractionResponse]) -> Optional[str]:
-    """Return the id of the request behind ``response``, as hex.
+    """Return the id of the request behind ``response``, as 32-byte hex.
 
     The marketplace leaves ``requestId`` at 0 and carries the id in ``requestIds``.
 
@@ -1453,7 +1461,7 @@ def _paper_request_id(response: Optional[MechInteractionResponse]) -> Optional[s
         return None
     raw = response.requestIds[0] if response.requestIds else response.requestId
     if isinstance(raw, int):
-        return hex(raw) if raw else None
+        return f"0x{raw:064x}" if raw else None
     return str(raw) or None
 
 
