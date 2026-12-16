@@ -249,9 +249,7 @@ class TestDecisionRequestBehaviour:
                         behaviour.setup()
 
         assert behaviour._metadata is not None
-        assert behaviour._metadata.request_context == {
-            "trader_version": TRADER_VERSION
-        }
+        assert behaviour._metadata.request_context == {"trader_version": TRADER_VERSION}
 
     def test_async_act_with_metadata(self) -> None:
         """async_act should produce a payload with mech_requests when _metadata is set."""
