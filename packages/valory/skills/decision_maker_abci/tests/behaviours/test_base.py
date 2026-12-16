@@ -3185,6 +3185,7 @@ class TestWithTraderVersion:
 
         result = with_trader_version(context, "v0.43.1")
 
+        assert result is not None
         assert list(result) == ["market_id", "type", "trader_version"]
         assert result["trader_version"] == "v0.43.1"
         assert context == {"market_id": "0xabc", "type": "polymarket"}
