@@ -1188,6 +1188,29 @@ class TestComputeStopTradingPaperBudget:
         activity.assert_called_once()
         assert not (tmp_path / PAPER_TRADES_FILE).exists()
 
+    @pytest.mark.parametrize("flag", [False, MagicMock()])
+    def test_paper_flag_off_leaves_a_trial_store_unresolved(
+        self, tmp_path: Path, flag: Any
+    ) -> None:
+        """With the flag off, a store left from a trial is never resolved or rewritten."""
+        store_file = tmp_path / PAPER_TRADES_FILE
+        store_file.write_text(json.dumps(paper_store(paper_prediction(paper_trade()))))
+        before = store_file.read_text()
+        final = {"closed": True, "outcomePrices": '["1", "0"]'}
+
+        result, _, _ = self._compute(
+            tmp_path,
+            flag,
+            0,
+            gamma={
+                "check_closed_markets": {"closed_ids": ["m1"]},
+                "fetch_market": final,
+            },
+        )
+
+        assert result.stop is False
+        assert store_file.read_text() == before
+
 
 MIN = 1_000_000
 

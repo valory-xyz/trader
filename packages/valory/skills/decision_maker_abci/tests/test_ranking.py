@@ -1130,13 +1130,26 @@ def test_gate_is_off_in_benchmarking_mode() -> None:
     ("result", "scores"),
     [
         (json.dumps({"ranking": [{"id": "m0", "score": 0.9}]}), {"m0": 0.9}),
+        (
+            json.dumps(
+                {
+                    "ranking": [
+                        {"id": "m0", "score": 0.9},
+                        {"id": "m1", "score": 1.5},
+                        {"id": "unsent", "score": 0.5},
+                    ]
+                }
+            ),
+            {"m0": 0.9},
+        ),
+        (json.dumps({"ranking": [{"id": "m0", "score": "high"}]}), None),
         (None, None),
     ],
 )
 def test_paper_mode_stores_the_ranking_request(
     tmp_path: Path, result: Optional[str], scores: Optional[Dict[str, float]]
 ) -> None:
-    """In paper mode the ranking request is stored with its markets and scores, or none when lost."""
+    """In paper mode the ranking request is stored with the scores the live path uses, or none."""
     bets = _listed(2)
     db = _db(
         mech_tool=RANKING_TOOL,
@@ -1176,6 +1189,7 @@ def test_paper_ranking_write_failure_is_logged(tmp_path: Path) -> None:
     _act(behaviour)
 
     behaviour.context.logger.error.assert_called_once()
+    assert "request 0 in period 0" in behaviour.context.logger.error.call_args[0][0]
     behaviour.store_bets.assert_called_once()
 
 

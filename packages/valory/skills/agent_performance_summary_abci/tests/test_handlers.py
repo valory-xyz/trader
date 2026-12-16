@@ -838,7 +838,7 @@ class TestHandleGetPaperTrades:
             handler._handle_get_paper_trades(http_msg, _make_http_dialogue())
         return ok, err, handler
 
-    def test_missing_store_is_an_empty_list(self, tmp_path: Path) -> None:
+    def test_missing_store_is_an_empty_store(self, tmp_path: Path) -> None:
         """Before the first record the route answers an empty store."""
         ok, err, _ = self._get(tmp_path)
 

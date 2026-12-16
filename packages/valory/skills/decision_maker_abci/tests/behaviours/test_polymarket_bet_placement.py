@@ -1678,17 +1678,13 @@ class TestPolymarketBetPlacementPaper:
             {"budget_left": PAPER_SIZE},
             {"size": 999_999},
             {"condition_id": None},
-            {"store": "missing"},
         ],
     )
     def test_bet_placement_paper_skip_posts_market_skipped(  # type: ignore[no-untyped-def]
         self, tmp_path, case
     ) -> None:
         """Every paper skip tells the feed, as the live path does."""
-        kwargs = dict(case)
-        store_path = tmp_path / kwargs.pop("store") if "store" in kwargs else tmp_path
-
-        behaviour, payload, _ = _run_paper(store_path, **kwargs)
+        behaviour, payload, _ = _run_paper(tmp_path, **case)
 
         assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
         behaviour._record_market_skipped.assert_called_once()
@@ -1717,6 +1713,27 @@ class TestPolymarketBetPlacementPaper:
         assert record["market"]["id"] == "bet1"
         assert record["strategy_input"] == {"bankroll": 5}
         assert record["strategy_output"] == {"bet_amount": PAPER_SIZE}
+
+    def test_bet_placement_paper_failed_write_is_not_a_skip(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A trade whose record cannot be written posts no skip and stores no skip record."""
+        state = MagicMock(
+            last_paper_trade_key=None,
+            last_paper_prediction_key=None,
+            paper_strategy_call=None,
+        )
+        failing = MagicMock(side_effect=[ValueError("rejected"), None])
+
+        with patch(
+            "packages.valory.skills.decision_maker_abci.behaviours.base.record_paper_prediction",
+            failing,
+        ):
+            behaviour, payload, _ = _run_paper(tmp_path, state=state, real_skip=True)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert failing.call_count == 1
+        assert failing.call_args[0][1]["trade"] is not None
+        assert not (tmp_path / PAPER_TRADES_FILE).exists()
+        behaviour.context.logger.error.assert_called_once()
 
     def test_bet_placement_paper_trade_posts_no_market_skipped(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A recorded paper trade, or a re-entered round, posts no skip."""

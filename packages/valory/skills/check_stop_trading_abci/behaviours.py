@@ -378,7 +378,7 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestM
     def _paper_budget_blocks_trading(self) -> Generator[None, None, bool]:
         """Return whether the paper budget left is below the strategy's minimum bankroll plus the fee bound, or cannot tell.
 
-        Resolutions are filled in first, so a payout can reopen the gate.
+        Resolutions are filled in first, so with reinvest on a payout can reopen the gate.
 
         :return: whether the cycle must stop before its mech request.
         :yield: framework yields around the Gamma lookups.

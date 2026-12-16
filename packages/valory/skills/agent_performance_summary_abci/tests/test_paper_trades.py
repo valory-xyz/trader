@@ -30,6 +30,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PAPER_TRADES_FILE,
     PAPER_TRADE_FIELD_CHECKS,
     PaperBudget,
+    PaperRanking,
     PaperTrade,
     apply_resolutions,
     is_paper_reinvesting,
@@ -117,8 +118,20 @@ def test_read_paper_store_rejects_a_trade_field_of_the_wrong_type(
         paper_store(paper_prediction(market="m1")),
         paper_store(paper_prediction(resolution={"payout": 1})),
         paper_store(
-            paper_prediction(resolution={"outcome_prices": [1, 0], "payout": -1})
+            paper_prediction(
+                paper_trade(), resolution={"outcome_prices": [1, 0], "payout": -1}
+            )
         ),
+        paper_store(
+            paper_prediction(resolution={"outcome_prices": [1, 0], "payout": 1})
+        ),
+        paper_store(
+            paper_prediction(paper_trade(), resolution={"outcome_prices": [1, 0]})
+        ),
+        paper_store(paper_prediction(paper_trade(), reason="no trade")),
+        paper_store(paper_prediction(reason=None)),
+        paper_store(paper_prediction(reason=3)),
+        paper_store({k: v for k, v in paper_prediction().items() if k != "prediction"}),
     ],
 )
 def test_record_paper_prediction_on_a_malformed_store_raises(
@@ -164,7 +177,7 @@ def test_record_paper_prediction_rejects_a_malformed_record(
     before = (tmp_path / PAPER_TRADES_FILE).read_text()
 
     with pytest.raises(ValueError):
-        record_paper_prediction(tmp_path, record)
+        record_paper_prediction(tmp_path, record)  # type: ignore[arg-type]
 
     assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
 
@@ -172,11 +185,19 @@ def test_record_paper_prediction_rejects_a_malformed_record(
 def test_record_paper_ranking_appends_beside_the_predictions(tmp_path: Path) -> None:
     """A ranking request is kept in its own list."""
     record_paper_prediction(tmp_path, paper_prediction())
-    ranking = {"timestamp": 1, "request": {"id": 9}, "markets": ["m1"], "scores": None}
+    ranking = PaperRanking(timestamp=1, request={"id": 9}, markets=["m1"], scores=None)
 
     record_paper_ranking(tmp_path, ranking)
 
     assert _stored(tmp_path) == paper_store(paper_prediction(), rankings=[ranking])
+
+
+def test_record_paper_ranking_missing_a_field_raises(tmp_path: Path) -> None:
+    """A ranking record without every field is refused and nothing is written."""
+    with pytest.raises(ValueError):
+        record_paper_ranking(tmp_path, {"timestamp": 1, "markets": []})  # type: ignore[typeddict-item]
+
+    assert not (tmp_path / PAPER_TRADES_FILE).exists()
 
 
 def test_read_paper_store_text_missing_store_is_an_empty_store(tmp_path: Path) -> None:
@@ -294,23 +315,32 @@ def test_read_paper_budget_left_is_the_budget_left(tmp_path: Path) -> None:
     assert read_paper_budget_left(tmp_path, 100, False, MagicMock()) == 89
 
 
-def test_apply_resolutions_pays_shares_at_the_final_price() -> None:
-    """A trade pays its shares at its side's final price; a prediction without one gets prices only.
+def test_resolved_predictions_with_and_without_a_trade_are_read(tmp_path: Path) -> None:
+    """A resolved trade carries its payout; a resolved prediction with no trade carries none."""
+    store = paper_store(
+        paper_prediction(paper_trade(), resolution=_resolved(5)),
+        paper_prediction(resolution={"outcome_prices": [1.0, 0.0]}),
+    )
+    _write(tmp_path, store)
 
-    A trade on an outcome the final prices miss stays unresolved.
-    """
+    assert read_paper_store(tmp_path) == store
+
+
+def test_apply_resolutions_pays_shares_at_the_final_price() -> None:
+    """A trade pays its shares at its side's price, no trade gets prices only, an unpriced side waits."""
     store = paper_store(
         paper_prediction(paper_trade(size=40_000_000, price=0.4, outcome_index=0)),
         paper_prediction(paper_trade(size=40_000_000, price=0.4, outcome_index=1)),
         paper_prediction(),
         paper_prediction(paper_trade(), market={"id": "m2", "slug": "s2"}),
-        paper_prediction(resolution=_resolved(7)),
+        paper_prediction(paper_trade(), resolution=_resolved(7)),
         paper_prediction(paper_trade(outcome_index=2)),
+        paper_prediction(paper_trade(outcome_index=-1)),
     )
 
     resolved, unpriced = apply_resolutions(store, {"m1": [1.0, 0.0]})  # type: ignore[arg-type]
 
-    assert (resolved, unpriced) == (3, ["m1"])
+    assert (resolved, unpriced) == (3, ["m1", "m1"])
     resolutions = [record["resolution"] for record in store["predictions"]]
     assert resolutions == [
         {"outcome_prices": [1.0, 0.0], "payout": 100_000_000},
@@ -318,5 +348,6 @@ def test_apply_resolutions_pays_shares_at_the_final_price() -> None:
         {"outcome_prices": [1.0, 0.0]},
         None,
         _resolved(7),
+        None,
         None,
     ]

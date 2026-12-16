@@ -194,23 +194,24 @@ def test_resolve_paper_predictions_failed_check_changes_nothing(
     logger.warning.assert_called_once()
 
 
+@pytest.mark.parametrize("answer", [{"error": "timeout"}, None])
 def test_resolve_paper_predictions_failed_lookup_changes_nothing(
-    tmp_path: Path,
+    tmp_path: Path, answer: Any
 ) -> None:
-    """A market lookup that fails leaves its prediction unresolved."""
+    """A market lookup that fails leaves its prediction unresolved and is warned about."""
     _write(tmp_path, paper_store(paper_prediction(paper_trade())))
     before = (tmp_path / PAPER_TRADES_FILE).read_text()
     send = _sender(
-        {
-            "check_closed_markets": {"closed_ids": ["m1"]},
-            "fetch_market": {"error": "timeout"},
-        },
+        {"check_closed_markets": {"closed_ids": ["m1"]}, "fetch_market": answer},
         [],
     )
+    logger = MagicMock()
 
-    _run(resolve_paper_predictions(tmp_path, send, MagicMock()))
+    _run(resolve_paper_predictions(tmp_path, send, logger))
 
     assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
+    assert "lookup of market m1 (will-it-rain) failed" in str(logger.warning.call_args)
+    logger.info.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -218,9 +219,7 @@ def test_resolve_paper_predictions_failed_lookup_changes_nothing(
     [
         None,
         "{",
-        paper_store(
-            paper_prediction(resolution={"outcome_prices": [1.0, 0.0], "payout": 1})
-        ),
+        paper_store(paper_prediction(resolution={"outcome_prices": [1.0, 0.0]})),
     ],
 )
 def test_resolve_paper_predictions_has_nothing_to_ask(
@@ -242,7 +241,7 @@ def test_resolve_paper_predictions_failed_write_is_logged(tmp_path: Path) -> Non
     send = _sender(
         {
             "check_closed_markets": {"closed_ids": ["m1"]},
-            "fetch_market": {"closed": True, "outcomePrices": '["1", "0"]'},
+            "fetch_market": FINAL,
         },
         [],
     )

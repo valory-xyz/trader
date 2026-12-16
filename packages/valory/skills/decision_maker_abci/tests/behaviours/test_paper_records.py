@@ -22,7 +22,7 @@
 import json
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -53,7 +53,7 @@ RESULT = '{"p_yes": 0.7, "p_no": 0.3, "confidence": 0.8, "info_utility": 0.5}'
 
 
 def _bet() -> Bet:
-    """A real bet, serialized as the market store keeps it."""
+    """A real bet, as the market store holds it."""
     return Bet(
         id="m1",
         market="polymarket",
@@ -106,14 +106,24 @@ def _synced(
     return synced
 
 
-def _skip(
+def _act(
     tmp_path: Path,
     synced: MagicMock,
+    act: Callable[[BlacklistingBehaviour], Any],
     paper_trading: Any = True,
     strategy_call: Optional[Tuple[int, Dict[str, Any], Dict[str, Any]]] = None,
     recorded_key: Optional[Tuple[int, str]] = None,
-) -> Tuple[BlacklistingBehaviour, MagicMock]:
-    """Report a skipped market, as a no-trade exit does."""
+) -> Tuple[Any, MagicMock]:
+    """Run ``act`` on a paper-mode behaviour holding one prediction.
+
+    :param tmp_path: the store path.
+    :param synced: the synchronized data.
+    :param act: what to run on the prepared behaviour.
+    :param paper_trading: the paper mode flag.
+    :param strategy_call: the strategy call held in shared state.
+    :param recorded_key: the last prediction key recorded by this run.
+    :return: what ``act`` returned, and the context.
+    """
     behaviour = object.__new__(BlacklistingBehaviour)
     context = MagicMock()
     context.params.paper_trading = paper_trading
@@ -137,8 +147,23 @@ def _skip(
         ),
     ):
         behaviour.benchmarking_mode.enabled = False
-        behaviour._record_market_skipped(_bet(), SKIP_NO_TRADE)
-    return behaviour, context
+        return act(behaviour), context
+
+
+def _skip(tmp_path: Path, synced: MagicMock, **kwargs: Any) -> Tuple[Any, MagicMock]:
+    """Report a skipped market, as a no-trade exit does.
+
+    :param tmp_path: the store path.
+    :param synced: the synchronized data.
+    :param kwargs: the rest of ``_act``'s settings.
+    :return: ``None`` and the context.
+    """
+    return _act(
+        tmp_path,
+        synced,
+        lambda behaviour: behaviour._record_market_skipped(_bet(), SKIP_NO_TRADE),
+        **kwargs,
+    )
 
 
 def _predictions(tmp_path: Path) -> List[Dict[str, Any]]:
@@ -223,7 +248,8 @@ def test_strategy_call_of_another_period_is_not_used(tmp_path: Path) -> None:
         (PaymentType.TOKEN_OLAS.value, PRICE_TOKEN),
         (PaymentType.NATIVE.value, ZERO_ADDRESS),
         (PaymentType.NATIVE_NVM.value, ZERO_ADDRESS),
-        (PaymentType.TOKEN_NVM_USDC.value, None),
+        (PaymentType.TOKEN_NVM_USDC.value, PRICE_TOKEN),
+        ("0xunknown", None),
         (None, None),
     ],
 )
@@ -288,27 +314,13 @@ def test_failed_write_is_logged_and_keeps_the_strategy_call(tmp_path: Path) -> N
 
 def test_record_with_a_trade_is_written_once(tmp_path: Path) -> None:
     """The trade sits inside its prediction and the reason is empty."""
-    behaviour = object.__new__(BlacklistingBehaviour)
-    context = MagicMock()
-    context.params.paper_trading = True
-    context.params.store_path = tmp_path
-    context.params.price_token = PRICE_TOKEN
-    context.state.paper_strategy_call = None
-    context.state.last_paper_prediction_key = None
-    cls = type(behaviour)
-    with (
-        patch.object(cls, "context", new_callable=PropertyMock, return_value=context),
-        patch.object(
-            cls,
-            "synchronized_data",
-            new_callable=PropertyMock,
-            return_value=_synced([_response()]),
+    written, _ = _act(
+        tmp_path,
+        _synced([_response()]),
+        lambda behaviour: behaviour._record_paper_prediction(
+            _bet(), paper_trade(), None
         ),
-        patch.object(
-            cls, "synced_timestamp", new_callable=PropertyMock, return_value=99
-        ),
-    ):
-        written = behaviour._record_paper_prediction(_bet(), paper_trade(), None)
+    )
 
     assert written is True
     (record,) = _predictions(tmp_path)

@@ -64,6 +64,7 @@ from packages.valory.skills.agent_performance_summary_abci.feed import (
     record_event,
 )
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PaperPrediction,
     PaperTrade,
     is_paper_reinvesting,
     is_paper_trading,
@@ -98,8 +99,8 @@ from packages.valory.skills.market_manager_abci.bets import (
     PredictionResponse,
 )
 from packages.valory.skills.mech_interact_abci.payment_types import (
+    PAYMENT_ASSETS,
     PaymentType,
-    TOKEN_PAYMENT_TYPES,
 )
 from packages.valory.skills.mech_interact_abci.states.base import (
     MechInteractionResponse,
@@ -125,9 +126,8 @@ PUSD_UNITS = 10**6
 BET_AMOUNT_FIELD = "bet_amount"
 SUPPORTED_STRATEGY_LOG_LEVELS = ("info", "warning", "error")
 ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
-NATIVE_PAYMENT_TYPES = frozenset(
-    {PaymentType.NATIVE.value, PaymentType.NATIVE_NVM.value}
-)
+# The asset ``PAYMENT_ASSETS`` names for a mech paid in the chain's native token.
+NATIVE_ASSET = "native"
 NEW_LINE = "\n"
 QUOTE = '"'
 TWO_QUOTES = '""'
@@ -642,17 +642,17 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         if strategy_call is not None and strategy_call[0] != period:
             strategy_call = None
         response = self._paper_mech_response()
-        record = {
-            "timestamp": self.synced_timestamp,
-            "request": self._paper_request(response),
-            "market": _json_safe(bet),
-            "prediction": _paper_prediction(response),
-            "strategy_input": strategy_call[1] if strategy_call else None,
-            "strategy_output": strategy_call[2] if strategy_call else None,
-            "trade": trade,
-            "reason": reason,
-            "resolution": None,
-        }
+        record = PaperPrediction(
+            timestamp=self.synced_timestamp,
+            request=self._paper_request(response),
+            market=_json_safe(bet),
+            prediction=_paper_prediction(response),
+            strategy_input=strategy_call[1] if strategy_call else None,
+            strategy_output=strategy_call[2] if strategy_call else None,
+            trade=trade,
+            reason=reason,
+            resolution=None,
+        )
         try:
             record_paper_prediction(self.params.store_path, record)
         except (OSError, ValueError) as e:
@@ -709,11 +709,11 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
             ),
             None,
         )
-        if payment_type in {kind.value for kind in TOKEN_PAYMENT_TYPES}:
-            return self.params.price_token
-        if payment_type in NATIVE_PAYMENT_TYPES:
-            return ZERO_ADDRESS
-        return None
+        try:
+            asset = PAYMENT_ASSETS[PaymentType(payment_type)]
+        except (KeyError, ValueError):
+            return None
+        return ZERO_ADDRESS if asset == NATIVE_ASSET else self.params.price_token
 
     @staticmethod
     def _swept_position(record: Dict[str, Any]) -> Optional[Tuple[Any, ...]]:
@@ -1410,6 +1410,18 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
             self.context.logger.warning(f"Could not update bet strategy: {e}")
 
 
+def parse_prediction(result: str) -> PredictionResponse:
+    """Parse a mech's answer into the forecast it carries.
+
+    The result is mech-supplied: a malformed one raises ``ValueError``, ``KeyError``
+    or ``TypeError``, which each caller handles.
+
+    :param result: the mech's raw result.
+    :return: the forecast.
+    """
+    return PredictionResponse(**loads_bounded(result))
+
+
 def _json_safe(value: Any) -> Any:
     """Return ``value`` as plain JSON data, serializing bets and dataclasses as stored.
 
@@ -1445,6 +1457,6 @@ def _paper_prediction(
     if response is None or response.result is None:
         return None
     try:
-        return dataclasses.asdict(PredictionResponse(**loads_bounded(response.result)))
+        return dataclasses.asdict(parse_prediction(response.result))
     except (KeyError, TypeError, ValueError):  # the result is mech-supplied
         return None

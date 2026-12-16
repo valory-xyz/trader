@@ -904,6 +904,7 @@ class TestDecisionMakerParams:
         params = object.__new__(DecisionMakerParams)
         params.paper_trading = True  # type: ignore[misc]
         params.paper_budget = 5  # type: ignore[misc]
+        params.paper_reinvest = True  # type: ignore[misc]
 
         def _set_venue(self: DecisionMakerParams, *_: Any, **__: Any) -> None:
             self.is_running_on_polymarket = True
@@ -912,6 +913,7 @@ class TestDecisionMakerParams:
             params.__init__(**kwargs)  # type: ignore[misc]
         assert params.paper_trading is True
         assert params.paper_budget == 5
+        assert params.paper_reinvest is True
 
     def test_params_reject_paper_trading_off_polymarket(self) -> None:
         """The agent refuses to start in paper mode on Omen."""

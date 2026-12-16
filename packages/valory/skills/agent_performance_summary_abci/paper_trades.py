@@ -44,11 +44,46 @@ class PaperTrade(TypedDict):
     best_ask: Optional[float]
 
 
+class _PaperResolutionPrices(TypedDict):
+    """A resolved market's final outcome prices."""
+
+    outcome_prices: List[float]
+
+
+class PaperResolution(_PaperResolutionPrices, total=False):
+    """A prediction's resolution; ``payout`` is set exactly when it led to a trade."""
+
+    payout: int
+
+
+class PaperPrediction(TypedDict):
+    """One prediction: its trade, or the reason it led to none."""
+
+    timestamp: int
+    request: Dict[str, Any]
+    market: Dict[str, Any]
+    prediction: Optional[Dict[str, float]]
+    strategy_input: Optional[Dict[str, Any]]
+    strategy_output: Optional[Dict[str, Any]]
+    trade: Optional[PaperTrade]
+    reason: Optional[str]
+    resolution: Optional[PaperResolution]
+
+
+class PaperRanking(TypedDict):
+    """One ranking request: the markets sent and their usable scores."""
+
+    timestamp: int
+    request: Dict[str, Any]
+    markets: List[str]
+    scores: Optional[Dict[str, float]]
+
+
 class PaperStore(TypedDict):
     """The paper store: one record per prediction and per ranking request."""
 
-    predictions: List[Dict[str, Any]]
-    rankings: List[Dict[str, Any]]
+    predictions: List[PaperPrediction]
+    rankings: List[PaperRanking]
 
 
 def empty_paper_store() -> PaperStore:
@@ -60,7 +95,7 @@ def empty_paper_store() -> PaperStore:
 
 
 class PaperBudget(NamedTuple):
-    """The paper budget as the stored trades leave it, in pUSD base units."""
+    """The paper budget as the store leaves it, in pUSD base units."""
 
     left: int
     fee_bound: int
@@ -113,6 +148,10 @@ PAPER_TRADE_FIELD_CHECKS: Dict[str, Callable[[Any], bool]] = {
 }
 
 
+PREDICTION_FIELDS = frozenset(PaperPrediction.__annotations__)
+RANKING_FIELDS = frozenset(PaperRanking.__annotations__)
+
+
 def _is_paper_trade(trade: Any) -> bool:
     """Return whether ``trade`` holds every ``PaperTrade`` field with its type.
 
@@ -125,18 +164,20 @@ def _is_paper_trade(trade: Any) -> bool:
     )
 
 
-def _is_resolution(resolution: Any) -> bool:
+def _is_resolution(resolution: Any, traded: bool) -> bool:
     """Return whether ``resolution`` is unset or a resolution the budget can read.
 
     :param resolution: the candidate resolution.
-    :return: whether it is ``None`` or has a list of outcome prices and, if set, a valid payout.
+    :param traded: whether the prediction led to a trade, so a payout is due.
+    :return: whether it is ``None`` or has outcome prices, and a valid payout exactly when traded.
     """
     if resolution is None:
         return True
     return (
         isinstance(resolution, dict)
         and isinstance(resolution.get("outcome_prices"), list)
-        and (resolution.get("payout") is None or _is_amount(resolution["payout"]))
+        and ("payout" in resolution) is traded
+        and (not traded or _is_amount(resolution["payout"]))
     )
 
 
@@ -144,16 +185,29 @@ def _is_prediction(record: Any) -> bool:
     """Return whether ``record`` is a prediction the budget and resolutions can read.
 
     :param record: the candidate record.
-    :return: whether its market id, trade and resolution are well typed.
+    :return: whether it has every field, a market id, a trade or a reason but not
+        both, and a resolution that matches.
     """
+    if not isinstance(record, dict) or not PREDICTION_FIELDS <= record.keys():
+        return False
+    trade, reason = record["trade"], record["reason"]
     return (
-        isinstance(record, dict)
-        and isinstance(record.get("market"), dict)
+        isinstance(record["market"], dict)
         and isinstance(record["market"].get("id"), str)
-        and "trade" in record
-        and (record["trade"] is None or _is_paper_trade(record["trade"]))
-        and _is_resolution(record.get("resolution"))
+        and (trade is None) != (reason is None)
+        and (trade is None or _is_paper_trade(trade))
+        and (reason is None or isinstance(reason, str))
+        and _is_resolution(record["resolution"], traded=trade is not None)
     )
+
+
+def _is_ranking(record: Any) -> bool:
+    """Return whether ``record`` holds every ranking field.
+
+    :param record: the candidate record.
+    :return: whether it is a ranking record.
+    """
+    return isinstance(record, dict) and RANKING_FIELDS <= record.keys()
 
 
 def read_paper_store(store_path: Path) -> PaperStore:
@@ -200,7 +254,7 @@ def write_paper_store(store_path: Path, store: PaperStore) -> None:
     write_json_atomically(store_path / PAPER_TRADES_FILE, store)
 
 
-def record_paper_prediction(store_path: Path, record: Dict[str, Any]) -> None:
+def record_paper_prediction(store_path: Path, record: PaperPrediction) -> None:
     """Append one prediction, with or without a trade, to the store.
 
     :param store_path: directory containing the store.
@@ -214,12 +268,15 @@ def record_paper_prediction(store_path: Path, record: Dict[str, Any]) -> None:
     write_paper_store(store_path, store)
 
 
-def record_paper_ranking(store_path: Path, record: Dict[str, Any]) -> None:
+def record_paper_ranking(store_path: Path, record: PaperRanking) -> None:
     """Append one ranking request to the store.
 
     :param store_path: directory containing the store.
     :param record: the ranking record.
+    :raises ValueError: if the record misses a field, so the store stays readable.
     """
+    if not _is_ranking(record):
+        raise ValueError(f"Not a paper ranking: {record}")
     store = read_paper_store(store_path)
     store["rankings"].append(record)
     write_paper_store(store_path, store)
@@ -244,10 +301,11 @@ def read_paper_budget(
     trades = [record["trade"] for record in predictions if record["trade"] is not None]
     left = budget - sum(trade["size"] + trade["fee"] for trade in trades)
     if reinvest:
+        resolutions = [record["resolution"] for record in predictions]
         left += sum(
-            record["resolution"].get("payout") or 0
-            for record in predictions
-            if record.get("resolution") is not None
+            resolution.get("payout", 0)
+            for resolution in resolutions
+            if resolution is not None
         )
     logger.info(f"Paper budget left: {left}.")
     return PaperBudget(left, max((trade["fee"] for trade in trades), default=0))
@@ -273,8 +331,6 @@ def apply_resolutions(
 ) -> Tuple[int, List[str]]:
     """Fill in the resolution of every unresolved prediction on a resolved market.
 
-    A trade whose outcome has no final price stays unresolved: its payout is unknown.
-
     :param store: the store to update in place.
     :param final_prices: final outcome prices by market id.
     :return: how many predictions were resolved, and the markets of the trades left unresolved.
@@ -285,7 +341,7 @@ def apply_resolutions(
         prices = final_prices.get(market_id)
         if record.get("resolution") is not None or prices is None:
             continue
-        resolution: Dict[str, Any] = {"outcome_prices": prices}
+        resolution = PaperResolution(outcome_prices=prices)
         trade = record["trade"]
         if trade is not None:
             if not 0 <= trade["outcome_index"] < len(prices):

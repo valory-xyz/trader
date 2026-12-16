@@ -311,10 +311,6 @@ class PolymarketBetPlacementBehaviour(
         :yield: framework yields around the quote and order book requests.
         """
         event = yield from self._record_paper_bet(token_id, outcome, amount)
-        if event == Event.BET_PLACEMENT_IMPOSSIBLE:
-            self._record_market_skipped(
-                self.get_active_sampled_bet(), SKIP_ORDER_IMPOSSIBLE
-            )
         payload = PolymarketBetPlacementPayload(
             self.context.agent_address, None, None, False, event=event.value
         )
@@ -351,7 +347,9 @@ class PolymarketBetPlacementBehaviour(
         :param outcome: the outcome's name.
         :param amount: the bet, in pUSD.
         :yield: framework yields around the quote and order book requests.
-        :return: ``MOCK_TX`` once the trade is recorded, else ``BET_PLACEMENT_IMPOSSIBLE``.
+        :return: ``MOCK_TX`` once the trade is recorded, else ``BET_PLACEMENT_IMPOSSIBLE``:
+            with a skip posted when the order cannot be placed, and none when only
+            its record could not be written.
         """
         bet = self.sampled_bet
         where = f"market {bet.id}, token {token_id}"
@@ -359,6 +357,9 @@ class PolymarketBetPlacementBehaviour(
             bet, where, token_id, outcome, amount
         )
         if trade is None:
+            self._record_market_skipped(
+                self.get_active_sampled_bet(), SKIP_ORDER_IMPOSSIBLE
+            )
             return Event.BET_PLACEMENT_IMPOSSIBLE
         if not self._record_paper_prediction(bet, trade, None):
             self.context.logger.warning(

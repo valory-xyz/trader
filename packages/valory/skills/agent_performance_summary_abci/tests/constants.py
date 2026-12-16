@@ -19,9 +19,10 @@
 
 """Shared constants and fixtures for the AgentPerformanceSummary ABCI tests."""
 
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, Optional, Sequence, cast
 
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PaperPrediction,
     PaperTrade,
 )
 
@@ -50,7 +51,7 @@ def paper_trade(**overrides: Any) -> PaperTrade:
 
 def paper_prediction(
     trade: Optional[PaperTrade] = None, **overrides: Any
-) -> Dict[str, Any]:
+) -> PaperPrediction:
     """Build a stored prediction record with sensible defaults.
 
     :param trade: the trade the prediction led to, if any.
@@ -81,15 +82,13 @@ def paper_prediction(
         "resolution": None,
     }
     record.update(overrides)
-    return record
+    return cast(PaperPrediction, record)
 
 
-def paper_store(
-    *predictions: Dict[str, Any], rankings: Sequence[Dict[str, Any]] = ()
-) -> Dict[str, Any]:
+def paper_store(*predictions: Any, rankings: Sequence[Any] = ()) -> Dict[str, Any]:
     """Build a paper store holding ``predictions`` and ``rankings``.
 
-    :param predictions: the prediction records.
+    :param predictions: the prediction records, malformed ones included.
     :param rankings: the ranking records.
     :return: the store.
     """

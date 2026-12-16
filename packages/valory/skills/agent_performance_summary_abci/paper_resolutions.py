@@ -103,6 +103,11 @@ def resolve_paper_predictions(
         market = yield from send(
             {"request_type": RequestType.FETCH_MARKET.value, "params": {"slug": slug}}
         )
+        if not isinstance(market, dict) or market.get("error"):
+            logger.warning(
+                f"Paper resolutions: lookup of market {market_id} ({slug}) failed: {market}"
+            )
+            continue
         prices = final_outcome_prices(market)
         if prices is None:
             logger.info(

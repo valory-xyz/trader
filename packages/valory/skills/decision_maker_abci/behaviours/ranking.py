@@ -26,6 +26,7 @@ from typing import Any, Dict, Generator, List, Optional, Tuple
 from uuid import uuid4
 
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PaperRanking,
     record_paper_ranking,
 )
 from packages.valory.skills.chatui_abci.tool_keys import tool_names
@@ -219,7 +220,7 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
         self.read_bets()
         latest = self._latest_ranked_at()
         listed = [bet for bet in self.bets if latest and bet.ranked_at == latest]
-        stored = 0
+        used: Dict[str, float] = {}
         for bet in listed:
             score = scores.get(bet.id)
             if (
@@ -227,11 +228,11 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
                 and not isinstance(score, bool)
                 and 0 <= score <= 1
             ):
-                bet.research_score = float(score)
-                stored += 1
+                bet.research_score = used[bet.id] = float(score)
+        stored = len(used)
         self.store_bets()
         if self.is_paper_trading:
-            self._record_paper_ranking(response, [bet.id for bet in listed], scores)
+            self._record_paper_ranking(response, [bet.id for bet in listed], used)
         unscored = sum(bet.research_score is None for bet in listed)
         self.context.logger.info(
             f"[RANKING] stored={stored} unscored={unscored} "
@@ -242,24 +243,28 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
         self,
         response: Optional[MechInteractionResponse],
         market_ids: List[str],
-        scores: Dict[str, Any],
+        scores: Dict[str, float],
     ) -> None:
         """Write this ranking request to the paper store.
 
         :param response: the mech's answer, or ``None`` when it was lost.
         :param market_ids: the markets sent to the ranking tool.
-        :param scores: the scores in the answer; empty when it was unusable.
+        :param scores: the valid scores of the markets sent, as the live path uses them.
         """
-        record = {
-            "timestamp": self.synced_timestamp,
-            "request": self._paper_request(response),
-            "markets": market_ids,
-            "scores": scores or None,
-        }
+        record = PaperRanking(
+            timestamp=self.synced_timestamp,
+            request=self._paper_request(response),
+            markets=market_ids,
+            scores=scores or None,
+        )
         try:
             record_paper_ranking(self.params.store_path, record)
         except (OSError, ValueError) as e:
-            self.context.logger.error(f"Could not write the paper ranking: {e}")
+            self.context.logger.error(
+                f"Could not write the paper ranking of request "
+                f"{record['request']['id']} in period "
+                f"{self.synchronized_data.period_count}: {e}"
+            )
 
     def async_act(self) -> Generator:
         """Do the action."""
