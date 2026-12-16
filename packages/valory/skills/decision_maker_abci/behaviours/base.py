@@ -25,7 +25,18 @@ import os
 from abc import ABC
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Callable, Dict, Generator, List, Optional, Set, Tuple, cast
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Generator,
+    List,
+    Optional,
+    Set,
+    Tuple,
+    Union,
+    cast,
+)
 
 from aea.configurations.data_types import PublicId
 from aea.protocols.base import Message
@@ -621,16 +632,15 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
             [self._market_field(bet), feed_field("Reason", reason)],
         )
         if self.is_paper_trading:
-            self._record_paper_prediction(bet, None, reason)
+            self._record_paper_prediction(bet, reason)
 
     def _record_paper_prediction(
-        self, bet: Bet, trade: Optional[PaperTrade], reason: Optional[str]
+        self, bet: Bet, outcome: Union[PaperTrade, str]
     ) -> bool:
         """Write this cycle's prediction to the paper store, with its trade or skip reason.
 
         :param bet: the market the prediction was for.
-        :param trade: the trade placed, or ``None`` when none was.
-        :param reason: why no trade was placed, or ``None`` when one was.
+        :param outcome: the trade placed, or why none was.
         :return: whether the record was written.
         """
         period = self.synchronized_data.period_count
@@ -651,8 +661,8 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
             prediction=_paper_prediction(response),
             strategy_input=strategy_call.kwargs if strategy_call else None,
             strategy_output=strategy_call.results if strategy_call else None,
-            trade=trade,
-            reason=reason,
+            trade=None if isinstance(outcome, str) else outcome,
+            reason=outcome if isinstance(outcome, str) else None,
             resolution=None,
         )
         try:
@@ -717,9 +727,8 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
 
         :param response: the mech's response, or ``None`` when there was none.
         :param mech: the marketplace entry of the mech the request was paid to.
-        :return: the charged delivery rate; off-chain, ``None`` when the mech did not
-            report it; on-chain, the mech's delivery rate, else a legacy mech's set
-            price; ``None``, with a warning, when none is known.
+        :return: what the request was charged, in base units of its payment token, or
+            ``None`` when unknown.
         """
         if response is None:
             return None
@@ -750,6 +759,10 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         try:
             asset = PAYMENT_ASSETS[PaymentType(mech.payment_type)]
         except (KeyError, ValueError):
+            self.context.logger.warning(
+                f"Unknown payment type {mech.payment_type!r} of mech {mech.address}; "
+                "storing a null payment token."
+            )
             return None
         return ZERO_ADDRESS if asset == NATIVE_ASSET else self.params.price_token
 
@@ -1449,7 +1462,7 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
 
 
 def _paper_request_id(response: Optional[MechInteractionResponse]) -> Optional[str]:
-    """Return the id of the request behind ``response``, as 32-byte hex.
+    """Return the id of the request behind ``response``: an integer id as 32-byte hex, a string id as given.
 
     :param response: the mech's response, or ``None``.
     :return: the request id, or ``None`` when there is none.

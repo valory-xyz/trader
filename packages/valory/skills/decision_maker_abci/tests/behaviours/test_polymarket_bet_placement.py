@@ -1697,7 +1697,7 @@ class TestPolymarketBetPlacementPaper:
     @pytest.mark.parametrize(
         "case",
         [
-            {"quote": None},
+            {"quote": {"price": None, "fee_usd": None}},
             {"budget_left": PAPER_SIZE},
             {"size": 999_999},
             {"condition_id": None},
@@ -1726,7 +1726,11 @@ class TestPolymarketBetPlacementPaper:
         )
 
         _, payload, _ = _run_paper(
-            tmp_path, quote=None, period=3, state=state, real_skip=True
+            tmp_path,
+            quote={"price": None, "fee_usd": None},
+            period=3,
+            state=state,
+            real_skip=True,
         )
 
         assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
@@ -1769,16 +1773,34 @@ class TestPolymarketBetPlacementPaper:
         reentered._record_market_skipped.assert_not_called()
 
     @pytest.mark.parametrize(
-        "quote",
-        [None, {"price": None, "fee_usd": None}, {"price": 0.4, "fee_usd": None}],
+        "quote, reason, outage",
+        [
+            (None, SKIP_ORDERBOOK_UNAVAILABLE, True),
+            ({"price": None, "fee_usd": None}, SKIP_ORDER_IMPOSSIBLE, False),
+            ({"price": 0.4, "fee_usd": None}, SKIP_ORDER_IMPOSSIBLE, False),
+        ],
     )
-    def test_bet_placement_paper_unpriceable_skips(self, tmp_path, quote) -> None:  # type: ignore[no-untyped-def]
-        """A size the book cannot price is skipped: nothing stored or charged."""
-        behaviour, payload, _ = _run_paper(tmp_path, quote=quote)
+    def test_bet_placement_paper_unpriceable_skips(self, tmp_path, quote, reason, outage) -> None:  # type: ignore[no-untyped-def]
+        """A size the book cannot price is skipped, a failed quote as an outage: nothing stored or charged."""
+        state = MagicMock(last_paper_trade_key=None, orderbook_fetch_failed=False)
+        behaviour, payload, _ = _run_paper(tmp_path, quote=quote, state=state)
 
         assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
         assert _stored(tmp_path) is None
         behaviour.update_bet_transaction_information.assert_not_called()
+        assert behaviour._record_market_skipped.call_args[0][1] == reason
+        assert state.orderbook_fetch_failed is outage
+
+    def test_bet_placement_paper_budget_below_the_bet_is_insufficient_balance(  # type: ignore[no-untyped-def]
+        self, tmp_path
+    ) -> None:
+        """Budget left under the bet, with nothing recorded yet, takes the live path's balance check."""
+        behaviour, payload, requests = _run_paper(tmp_path, budget_left=PAPER_SIZE - 1)
+
+        assert payload.event == Event.INSUFFICIENT_BALANCE.value
+        assert requests == []
+        assert _stored(tmp_path) is None
+        behaviour._record_market_skipped.assert_not_called()
 
     @pytest.mark.parametrize(
         "book",

@@ -357,6 +357,27 @@ def test_price_is_the_paid_mechs_rate_when_another_mech_answers(
     assert _predictions(tmp_path)[0]["request"]["price"] == price
 
 
+def test_checksummed_paid_mech_finds_its_lowercase_entry(tmp_path: Path) -> None:
+    """A checksummed paid mech matches its entry listed in lowercase: priced and its token named."""
+    synced = _synced(
+        [_response(mech_address="0xother")], other_mechs=[("0xpaid", DELIVERY_RATE)]
+    )
+
+    _skip(tmp_path, synced, called_mech="0xPAID")
+
+    request = _predictions(tmp_path)[0]["request"]
+    assert (request["price"], request["payment_token"]) == (DELIVERY_RATE, PRICE_TOKEN)
+
+
+def test_unknown_payment_type_is_warned_with_the_mech(tmp_path: Path) -> None:
+    """An unknown payment type stores a null token and logs which mech and type caused it."""
+    _, context = _skip(tmp_path, _synced([_response()], payment_type="0xunknown"))
+
+    assert _predictions(tmp_path)[0]["request"]["payment_token"] is None
+    warnings = " ".join(str(call) for call in context.logger.warning.call_args_list)
+    assert "'0xunknown'" in warnings and MECH.upper() in warnings
+
+
 def test_unpriced_request_warning_names_the_paid_mech(tmp_path: Path) -> None:
     """After a failover the warning names the mech the Safe paid, not the one that answered."""
     _, context = _skip(
@@ -396,7 +417,7 @@ def test_offchain_price_is_only_what_the_mech_reported(
 def test_request_id_is_the_marketplace_id(
     tmp_path: Path, ids: List[Any], legacy_id: int, expected: Optional[str]
 ) -> None:
-    """The marketplace id in ``requestIds`` is stored as 32-byte hex; a legacy ``requestId`` otherwise."""
+    """The marketplace id in ``requestIds`` is stored, else a legacy ``requestId``; an integer id as 32-byte hex, a string id as given."""
     _skip(tmp_path, _synced([_response(requestIds=ids, requestId=legacy_id)]))
 
     assert _predictions(tmp_path)[0]["request"]["id"] == expected
@@ -443,9 +464,7 @@ def test_record_with_a_trade_is_written_once(tmp_path: Path) -> None:
     written, _ = _act(
         tmp_path,
         _synced([_response()]),
-        lambda behaviour: behaviour._record_paper_prediction(
-            _bet(), paper_trade(), None
-        ),
+        lambda behaviour: behaviour._record_paper_prediction(_bet(), paper_trade()),
     )
 
     assert written is True
