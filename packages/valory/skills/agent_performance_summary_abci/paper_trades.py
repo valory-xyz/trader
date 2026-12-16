@@ -141,10 +141,10 @@ PREDICTION_FIELD_TYPES: Dict[str, Tuple[type, ...]] = {
 
 
 def _is_prediction(record: Any) -> bool:
-    """Return whether ``record`` has every prediction field, each of its type, and a trade or a reason.
+    """Return whether ``record`` has every prediction field at its top-level type, and exactly one of a trade or a reason.
 
     :param record: the candidate record.
-    :return: whether the budget and resolutions can read it.
+    :return: whether it passes the check.
     """
     return (
         isinstance(record, dict)
