@@ -1210,6 +1210,49 @@ class TestComputeStopTradingPaperBudget:
         activity.assert_not_called()
         context.logger.error.assert_called_once()
 
+    def test_stop_trading_paper_trade_missing_a_field(self, tmp_path: Path) -> None:
+        """A stored trade with no fee stops trading and is logged, instead of crashing."""
+        trade = paper_trade()
+        del trade["fee"]  # type: ignore[misc]
+        store = json.dumps(paper_store(paper_prediction(trade)))
+        (tmp_path / PAPER_TRADES_FILE).write_text(store)
+
+        result, context, activity = self._compute(tmp_path, True, 10_000_000_000)
+
+        assert result.stop is True
+        activity.assert_not_called()
+        context.logger.error.assert_called_once()
+        assert (tmp_path / PAPER_TRADES_FILE).read_text() == store
+
+    @pytest.mark.parametrize(
+        "prediction",
+        [
+            paper_prediction(paper_trade(), market={"slug": "will-it-rain"}),
+            paper_prediction(paper_trade(price=0)),
+        ],
+    )
+    def test_stop_trading_paper_prediction_unresolvable(
+        self, tmp_path: Path, prediction: Any
+    ) -> None:
+        """A prediction the resolution pass cannot read stops trading and is logged, instead of crashing."""
+        store = json.dumps(paper_store(prediction))
+        (tmp_path / PAPER_TRADES_FILE).write_text(store)
+
+        result, context, activity = self._compute(
+            tmp_path,
+            True,
+            10_000_000_000,
+            gamma={
+                "check_closed_markets": {"closed_ids": ["m1"]},
+                "fetch_market": FINAL_MARKET,
+            },
+        )
+
+        assert result.stop is True
+        activity.assert_not_called()
+        context.logger.error.assert_called_once()
+        assert (tmp_path / PAPER_TRADES_FILE).read_text() == store
+
     @pytest.mark.parametrize("flag", [False, MagicMock()])
     def test_paper_flag_off_ignores_budget(self, tmp_path: Path, flag: Any) -> None:
         """With the flag off, or a MagicMock flag, the budget is never consulted."""

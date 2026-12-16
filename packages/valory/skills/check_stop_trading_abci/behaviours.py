@@ -371,7 +371,7 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestM
         if not is_paper_trading(self.params):
             return False
         # Resolve first, so a payout returned by reinvesting can reopen the gate.
-        yield from resolve_paper_predictions(
+        store_readable = yield from resolve_paper_predictions(
             self.params.store_path,
             self.send_polymarket_connection_request,
             self.synced_timestamp,
@@ -383,7 +383,7 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestM
             is_paper_reinvesting(self.params),
             self.context.logger,
         )
-        if paper_budget is None:
+        if not store_readable or paper_budget is None:
             return True
         chatui_config = self.context.state.chatui_config
         strategy = chatui_config.trading_strategy

@@ -27,6 +27,7 @@ from typing import Any, Callable, Dict, Generator, List, Optional
 
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    MALFORMED_RECORD_ERRORS,
     apply_resolutions,
     read_paper_store,
     write_paper_store,
@@ -61,26 +62,31 @@ def final_outcome_prices(market: Dict[str, Any]) -> Optional[List[float]]:
 
 def resolve_paper_predictions(
     store_path: Path, send: PolymarketSender, timestamp: int, logger: Logger
-) -> Generator[None, None, None]:
+) -> Generator[None, None, bool]:
     """Fill in the resolutions of stored predictions whose markets have resolved.
 
     :param store_path: directory containing the store.
     :param send: sends one request to the Polymarket connection and returns its answer.
     :param timestamp: the synced time of this cycle, stored with each resolution.
-    :param logger: where to report a failed lookup or write.
+    :param logger: where to report a failed lookup or write, or a malformed prediction.
+    :return: whether the store could be read.
     :yield: framework yields around the Gamma requests.
     """
     try:
         store = read_paper_store(store_path)
     except (OSError, ValueError):
-        return
-    unresolved = {
-        record["market"]["id"]: record["market"].get("slug")
-        for record in store["predictions"]
-        if record.get("resolution") is None
-    }
+        return False
+    try:
+        unresolved = {
+            record["market"]["id"]: record["market"].get("slug")
+            for record in store["predictions"]
+            if record.get("resolution") is None
+        }
+    except MALFORMED_RECORD_ERRORS as e:
+        logger.error(f"Paper resolutions: could not read the store: {e!r}")
+        return False
     if not unresolved:
-        return
+        return True
     closed = yield from send(
         {
             "request_type": RequestType.CHECK_CLOSED_MARKETS.value,
@@ -89,7 +95,7 @@ def resolve_paper_predictions(
     )
     if not isinstance(closed, dict) or closed.get("error"):
         logger.warning(f"Paper resolutions: closed-market check failed: {closed}")
-        return
+        return True
     closed_ids = [id_ for id_ in closed.get("closed_ids") or [] if id_ in unresolved]
     # A sample, not the first few: markets closed but not yet final must not starve the rest.
     lookups = random.sample(  # nosec B311 - spreads lookups, not security
@@ -122,14 +128,19 @@ def resolve_paper_predictions(
             )
             continue
         final_prices[market_id] = prices
-    resolved, unpriced = apply_resolutions(store, final_prices, timestamp)
+    try:
+        resolved, unpriced = apply_resolutions(store, final_prices, timestamp)
+    except MALFORMED_RECORD_ERRORS as e:
+        logger.error(f"Paper resolutions: could not read the store: {e!r}")
+        return False
     for market_id in unpriced:
         logger.warning(
             f"Paper resolutions: market {market_id}'s final prices miss the traded outcome."
         )
     if not resolved:
-        return
+        return True
     try:
         write_paper_store(store_path, store)
     except OSError as e:
         logger.error(f"Paper resolutions: could not write the store: {e}")
+    return True

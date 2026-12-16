@@ -29,6 +29,8 @@ from packages.valory.skills.agent_performance_summary_abci.models import (
 )
 
 PAPER_TRADES_FILE = "paper_trades.json"
+# What reading a prediction broken below its top-level fields raises.
+MALFORMED_RECORD_ERRORS = (KeyError, TypeError, ValueError, ArithmeticError)
 
 
 class PaperFill(TypedDict):
@@ -240,16 +242,21 @@ def read_paper_budget(
         logger.error(f"Could not read the paper trades store: {e}")
         return None
     trades = [record["trade"] for record in predictions if record["trade"] is not None]
-    left = budget - sum(trade["size"] + trade["fee"] for trade in trades)
-    if reinvest:
-        resolutions = [record["resolution"] for record in predictions]
-        left += sum(
-            resolution.get("payout", 0)
-            for resolution in resolutions
-            if resolution is not None
-        )
+    try:
+        left = budget - sum(trade["size"] + trade["fee"] for trade in trades)
+        if reinvest:
+            resolutions = [record["resolution"] for record in predictions]
+            left += sum(
+                resolution.get("payout", 0)
+                for resolution in resolutions
+                if resolution is not None
+            )
+        fee_bound = max((trade["fee"] for trade in trades), default=0)
+    except MALFORMED_RECORD_ERRORS as e:
+        logger.error(f"Could not read the paper trades store: {e!r}")
+        return None
     logger.info(f"Paper budget left: {left}.")
-    return PaperBudget(left, max((trade["fee"] for trade in trades), default=0))
+    return PaperBudget(left, fee_bound)
 
 
 def apply_resolutions(
