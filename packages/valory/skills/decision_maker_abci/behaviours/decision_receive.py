@@ -32,7 +32,6 @@ from packages.valory.skills.decision_maker_abci.behaviours.base import (
     SKIP_ORDERBOOK_UNAVAILABLE,
     SKIP_REBET_NOT_ALLOWED,
     SKIP_SPREAD,
-    parse_prediction,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.storage_manager import (
     StorageManagerBehaviour,
@@ -58,6 +57,7 @@ from packages.valory.skills.market_manager_abci.bets import (
 from packages.valory.skills.mech_interact_abci.states.base import (
     MechInteractionResponse,
 )
+from packages.valory.skills.mech_interact_abci.utils import loads_bounded
 
 WRITE_TEXT_MODE = "w+t"
 COMMA = ","
@@ -221,7 +221,7 @@ class DecisionReceiveBehaviour(StorageManagerBehaviour):
             return None
 
         try:
-            return parse_prediction(self.mech_response.result)
+            return PredictionResponse(**loads_bounded(self.mech_response.result))
         except Exception as exc:  # the result is mech-supplied; fail closed
             self.context.logger.error(f"Could not parse the mech's response: {exc}")
             return None

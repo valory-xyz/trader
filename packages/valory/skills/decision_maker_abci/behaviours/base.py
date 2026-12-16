@@ -68,7 +68,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PaperTrade,
     is_paper_reinvesting,
     is_paper_trading,
-    read_paper_budget_left,
+    read_paper_budget,
     record_paper_prediction,
 )
 from packages.valory.skills.chatui_abci.models import apply_chatui_bet_sizes
@@ -83,6 +83,7 @@ from packages.valory.skills.decision_maker_abci.models import (
     L1_START_FIELD,
     LiquidityInfo,
     MultisendBatch,
+    PaperStrategyCall,
     SharedState,
 )
 from packages.valory.skills.decision_maker_abci.policy import EGreedyPolicy
@@ -543,13 +544,13 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         self.token_balance = int(token)
         self.wallet_balance = int(wallet)
         if self.is_paper_trading:
-            left = read_paper_budget_left(
+            paper_budget = read_paper_budget(
                 self.params.store_path,
                 self.params.paper_budget,
                 is_paper_reinvesting(self.params),
                 self.context.logger,
             )
-            self.token_balance = 0 if left is None else left
+            self.token_balance = 0 if paper_budget is None else paper_budget.left
         self._report_balance()
         return True
 
@@ -633,23 +634,23 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         :return: whether the record was written.
         """
         period = self.synchronized_data.period_count
-        # In memory: a round re-run after its write must not record the prediction twice.
         if self.shared_state.last_paper_prediction_key == (period, bet.id):
             self.context.logger.warning(
                 f"Paper prediction on market {bet.id} was already recorded by this period."
             )
             return False
         strategy_call = self.shared_state.paper_strategy_call
-        if strategy_call is not None and strategy_call[0] != period:
+        if strategy_call is not None and strategy_call.period != period:
             strategy_call = None
-        response = self._paper_mech_response()
+        responses = self.synchronized_data.mech_responses
+        response = responses[0] if responses else None
         record = PaperPrediction(
             timestamp=self.synced_timestamp,
             request=self._paper_request(response),
             market=_json_safe(bet),
             prediction=_paper_prediction(response),
-            strategy_input=strategy_call[1] if strategy_call else None,
-            strategy_output=strategy_call[2] if strategy_call else None,
+            strategy_input=strategy_call.kwargs if strategy_call else None,
+            strategy_output=strategy_call.results if strategy_call else None,
             trade=trade,
             reason=reason,
             resolution=None,
@@ -665,18 +666,13 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         self.shared_state.paper_strategy_call = None
         return True
 
-    def _paper_mech_response(self) -> Optional[MechInteractionResponse]:
-        """Return the mech response this cycle's paper record is about, if any."""
-        responses = self.synchronized_data.mech_responses
-        return responses[0] if responses else None
-
     def _paper_request(
         self, response: Optional[MechInteractionResponse]
     ) -> Dict[str, Any]:
         """Return the paper record of the mech request behind ``response``.
 
         :param response: the mech's response, or ``None`` when there was none.
-        :return: the request's id, tool, price, mech, raw result and payment token.
+        :return: the request's id, tool, price, mech_address, raw result and payment token.
         """
         try:
             tool: Optional[str] = self.synchronized_data.mech_tool
@@ -1011,7 +1007,7 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
             results = self.execute_strategy(**kwargs)
             self._last_strategy_result = results
             if self.is_paper_trading:
-                self.shared_state.paper_strategy_call = (
+                self.shared_state.paper_strategy_call = PaperStrategyCall(
                     self.synchronized_data.period_count,
                     _json_safe(kwargs),
                     _json_safe(results),
@@ -1455,26 +1451,16 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
 def _paper_request_id(response: Optional[MechInteractionResponse]) -> Optional[str]:
     """Return the id of the request behind ``response``, as 32-byte hex.
 
-    The marketplace leaves ``requestId`` at 0 and carries the id in ``requestIds``.
-
     :param response: the mech's response, or ``None``.
     :return: the request id, or ``None`` when there is none.
     """
     if response is None:
         return None
+    # The marketplace leaves ``requestId`` at 0.
     raw = response.requestIds[0] if response.requestIds else response.requestId
     if isinstance(raw, int):
         return f"0x{raw:064x}" if raw else None
     return str(raw) or None
-
-
-def parse_prediction(result: str) -> PredictionResponse:
-    """Parse a mech's answer into the forecast it carries.
-
-    :param result: the mech's raw result.
-    :return: the forecast.
-    """
-    return PredictionResponse(**loads_bounded(result))
 
 
 def _json_safe(value: Any) -> Any:
@@ -1512,6 +1498,6 @@ def _paper_prediction(
     if response is None or response.result is None:
         return None
     try:
-        return dataclasses.asdict(parse_prediction(response.result))
+        return dataclasses.asdict(PredictionResponse(**loads_bounded(response.result)))
     except (KeyError, TypeError, ValueError, OverflowError):  # mech-supplied
         return None

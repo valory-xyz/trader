@@ -41,6 +41,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.base import (
 from packages.valory.skills.decision_maker_abci.behaviours.blacklisting import (
     BlacklistingBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.models import PaperStrategyCall
 from packages.valory.skills.market_manager_abci.bets import Bet, QueueStatus
 from packages.valory.skills.mech_interact_abci.payment_types import PaymentType
 from packages.valory.skills.mech_interact_abci.states.base import (
@@ -132,7 +133,7 @@ def _act(
     synced: MagicMock,
     act: Callable[[BlacklistingBehaviour], Any],
     paper_trading: Any = True,
-    strategy_call: Optional[Tuple[int, Dict[str, Any], Dict[str, Any]]] = None,
+    strategy_call: Optional[PaperStrategyCall] = None,
     recorded_key: Optional[Tuple[int, str]] = None,
     called_mech: Optional[str] = MECH,
     offchain: bool = False,
@@ -206,7 +207,9 @@ def _unpriced_warnings(context: MagicMock, mech: str) -> List[str]:
 
 def test_skip_records_the_prediction_with_its_reason(tmp_path: Path) -> None:
     """A no-trade exit stores the request, market, forecast, strategy call and reason."""
-    strategy = (3, {"bankroll": 5}, {"bet_amount": 0, "info": ["no edge"]})
+    strategy = PaperStrategyCall(
+        3, {"bankroll": 5}, {"bet_amount": 0, "info": ["no edge"]}
+    )
 
     _, context = _skip(tmp_path, _synced([_response()]), strategy_call=strategy)
 
@@ -266,7 +269,7 @@ def test_strategy_call_of_another_period_is_not_used(tmp_path: Path) -> None:
     _skip(
         tmp_path,
         _synced([_response()], period=4),
-        strategy_call=(3, {"bankroll": 5}, {"bet_amount": 0}),
+        strategy_call=PaperStrategyCall(3, {"bankroll": 5}, {"bet_amount": 0}),
     )
 
     (record,) = _predictions(tmp_path)
@@ -423,7 +426,7 @@ def test_skip_with_paper_mode_off_writes_nothing(tmp_path: Path, flag: Any) -> N
 
 def test_failed_write_is_logged_and_keeps_the_strategy_call(tmp_path: Path) -> None:
     """A record that cannot be written is logged; the strategy call stays for the next write."""
-    strategy = (3, {"bankroll": 5}, {"bet_amount": 0})
+    strategy = PaperStrategyCall(3, {"bankroll": 5}, {"bet_amount": 0})
 
     _, context = _skip(
         tmp_path / "missing", _synced([_response()]), strategy_call=strategy

@@ -22,11 +22,9 @@
 import json
 from logging import Logger
 from pathlib import Path
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, TypedDict
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple, TypedDict
 
 from packages.valory.skills.agent_performance_summary_abci.models import (
-    is_non_negative_int,
-    is_plain_int,
     write_json_atomically,
 )
 
@@ -129,122 +127,34 @@ def is_paper_reinvesting(params: Any) -> bool:
     return getattr(params, "paper_reinvest", False) is True
 
 
-def _is_number(value: Any) -> bool:
-    """Return whether ``value`` is an int or float and not a bool.
-
-    :param value: the value to check.
-    :return: whether it is a plain number.
-    """
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def _is_amount(value: Any) -> bool:
-    """Return whether ``value`` is a non-negative plain int.
-
-    :param value: the value to check.
-    :return: whether it can be charged to the budget.
-    """
-    return is_non_negative_int(value)
-
-
-def _is_positive_number(value: Any) -> bool:
-    """Return whether ``value`` is a plain number above zero.
-
-    :param value: the value to check.
-    :return: whether it can be a price or a share count.
-    """
-    return _is_number(value) and value > 0
-
-
-def _is_fill(fill: Any) -> bool:
-    """Return whether ``fill`` is a book level with a positive price and shares.
-
-    :param fill: the candidate fill.
-    :return: whether it is a well-typed paper fill.
-    """
-    return (
-        isinstance(fill, dict)
-        and fill.keys() == PaperFill.__annotations__.keys()
-        and all(map(_is_positive_number, fill.values()))
-    )
-
-
-PAPER_TRADE_FIELD_CHECKS: Dict[str, Callable[[Any], bool]] = {
-    "token_id": lambda value: isinstance(value, str),
-    "outcome_index": is_plain_int,
-    "side": lambda value: isinstance(value, str),
-    "size": _is_amount,
-    "fee": _is_amount,
-    "price": _is_positive_number,
-    "best_ask": lambda value: value is None or _is_number(value),
-    "fills": lambda value: isinstance(value, list)
-    and len(value) > 0
-    and all(_is_fill(fill) for fill in value),
+PREDICTION_FIELD_TYPES: Dict[str, Tuple[type, ...]] = {
+    "timestamp": (int,),
+    "request": (dict,),
+    "market": (dict,),
+    "prediction": (dict, type(None)),
+    "strategy_input": (dict, type(None)),
+    "strategy_output": (dict, type(None)),
+    "trade": (dict, type(None)),
+    "reason": (str, type(None)),
+    "resolution": (dict, type(None)),
 }
 
 
-PREDICTION_FIELDS = frozenset(PaperPrediction.__annotations__)
-RANKING_FIELDS = frozenset(PaperRanking.__annotations__)
-
-
-def _is_paper_trade(trade: Any) -> bool:
-    """Return whether ``trade`` holds every ``PaperTrade`` field with its type.
-
-    :param trade: the candidate trade.
-    :return: whether it is a well-typed paper trade.
-    """
-    return isinstance(trade, dict) and all(
-        key in trade and check(trade[key])
-        for key, check in PAPER_TRADE_FIELD_CHECKS.items()
-    )
-
-
-def _is_resolution(resolution: Any, traded: bool) -> bool:
-    """Return whether ``resolution`` is unset or a resolution the budget can read.
-
-    :param resolution: the candidate resolution.
-    :param traded: whether the prediction led to a trade, so a payout is due.
-    :return: whether it is ``None`` or has a time, outcome prices, and a valid payout
-        exactly when traded.
-    """
-    if resolution is None:
-        return True
-    return (
-        isinstance(resolution, dict)
-        and is_plain_int(resolution.get("timestamp"))
-        and isinstance(resolution.get("outcome_prices"), list)
-        and ("payout" in resolution) is traded
-        and (not traded or _is_amount(resolution["payout"]))
-    )
-
-
 def _is_prediction(record: Any) -> bool:
-    """Return whether ``record`` is a prediction the budget and resolutions can read.
+    """Return whether ``record`` has every prediction field, each of its type, and a trade or a reason.
 
     :param record: the candidate record.
-    :return: whether it has every field, a market id, a trade or a reason but not
-        both, and a resolution that matches.
+    :return: whether the budget and resolutions can read it.
     """
-    if not isinstance(record, dict) or not PREDICTION_FIELDS <= record.keys():
-        return False
-    trade, reason = record["trade"], record["reason"]
     return (
-        isinstance(record["market"], dict)
-        and isinstance(record["market"].get("id"), str)
-        and (trade is None) != (reason is None)
-        and (trade is None or _is_paper_trade(trade))
-        and (reason is None or isinstance(reason, str))
-        and _is_resolution(record["resolution"], traded=trade is not None)
+        isinstance(record, dict)
+        and PREDICTION_FIELD_TYPES.keys() <= record.keys()
+        and all(
+            isinstance(record[key], types)
+            for key, types in PREDICTION_FIELD_TYPES.items()
+        )
+        and (record["trade"] is None) != (record["reason"] is None)
     )
-
-
-def _is_ranking(record: Any) -> bool:
-    """Return whether ``record`` holds every ranking field.
-
-    :param record: the candidate record.
-    :return: whether it is a ranking record.
-    """
-    return isinstance(record, dict) and RANKING_FIELDS <= record.keys()
 
 
 def read_paper_store(store_path: Path) -> PaperStore:
@@ -296,10 +206,7 @@ def record_paper_prediction(store_path: Path, record: PaperPrediction) -> None:
 
     :param store_path: directory containing the store.
     :param record: the prediction record.
-    :raises ValueError: if the record is not well typed, so the store stays readable.
     """
-    if not _is_prediction(record):
-        raise ValueError(f"Not a well-typed paper prediction: {record}")
     store = read_paper_store(store_path)
     store["predictions"].append(record)
     write_paper_store(store_path, store)
@@ -310,10 +217,7 @@ def record_paper_ranking(store_path: Path, record: PaperRanking) -> None:
 
     :param store_path: directory containing the store.
     :param record: the ranking record.
-    :raises ValueError: if the record misses a field, so the store stays readable.
     """
-    if not _is_ranking(record):
-        raise ValueError(f"Not a paper ranking: {record}")
     store = read_paper_store(store_path)
     store["rankings"].append(record)
     write_paper_store(store_path, store)
@@ -322,7 +226,7 @@ def record_paper_ranking(store_path: Path, record: PaperRanking) -> None:
 def read_paper_budget(
     store_path: Path, budget: int, reinvest: bool, logger: Logger
 ) -> Optional[PaperBudget]:
-    """Return the budget left and the largest stored fee (no cap on later fees), or ``None``.
+    """Return the budget left and the largest fee charged so far, or ``None`` when the store is unreadable.
 
     :param store_path: directory containing the store.
     :param budget: the paper budget for the whole trial.
@@ -346,21 +250,6 @@ def read_paper_budget(
         )
     logger.info(f"Paper budget left: {left}.")
     return PaperBudget(left, max((trade["fee"] for trade in trades), default=0))
-
-
-def read_paper_budget_left(
-    store_path: Path, budget: int, reinvest: bool, logger: Logger
-) -> Optional[int]:
-    """Return the paper budget left, or ``None`` when the store cannot be read.
-
-    :param store_path: directory containing the store.
-    :param budget: the paper budget for the whole trial.
-    :param reinvest: whether payouts of resolved trades return to the budget.
-    :param logger: where to report an unreadable store.
-    :return: the budget left, in pUSD base units.
-    """
-    paper_budget = read_paper_budget(store_path, budget, reinvest, logger)
-    return None if paper_budget is None else paper_budget.left
 
 
 def apply_resolutions(

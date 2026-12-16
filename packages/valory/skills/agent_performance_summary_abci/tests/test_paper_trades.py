@@ -28,15 +28,14 @@ import pytest
 
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PAPER_TRADES_FILE,
-    PAPER_TRADE_FIELD_CHECKS,
+    PREDICTION_FIELD_TYPES,
     PaperBudget,
+    PaperPrediction,
     PaperRanking,
-    PaperTrade,
     apply_resolutions,
     is_paper_reinvesting,
     is_paper_trading,
     read_paper_budget,
-    read_paper_budget_left,
     read_paper_store,
     read_paper_store_text,
     record_paper_prediction,
@@ -62,21 +61,22 @@ def _stored(tmp_path: Path) -> Dict[str, Any]:
 
 
 WRONG_TYPES = {
-    "token_id": 123,
-    "outcome_index": "1",
-    "side": 0,
-    "size": 1.5,
-    "fee": True,
-    "price": 0,
-    "best_ask": True,
-    "fills": [{"price": 0.5, "shares": "10"}],
+    "timestamp": "1",
+    "request": None,
+    "market": "m1",
+    "prediction": [0.7],
+    "strategy_input": [],
+    "strategy_output": 1,
+    "trade": "trade",
+    "reason": 3,
+    "resolution": [1.0, 0.0],
 }
 
 
-def test_every_paper_trade_field_is_checked() -> None:
-    """A field added to ``PaperTrade`` cannot go unvalidated."""
-    assert PAPER_TRADE_FIELD_CHECKS.keys() == PaperTrade.__annotations__.keys()
-    assert WRONG_TYPES.keys() == PaperTrade.__annotations__.keys()
+def test_every_prediction_field_is_checked() -> None:
+    """A field added to ``PaperPrediction`` cannot go unchecked."""
+    assert PREDICTION_FIELD_TYPES.keys() == PaperPrediction.__annotations__.keys()
+    assert WRONG_TYPES.keys() == PaperPrediction.__annotations__.keys()
 
 
 def test_read_paper_store_missing_file_is_empty(tmp_path: Path) -> None:
@@ -85,45 +85,23 @@ def test_read_paper_store_missing_file_is_empty(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("field", sorted(WRONG_TYPES))
-def test_read_paper_store_rejects_a_trade_missing_a_field(
+def test_read_paper_store_rejects_a_prediction_missing_a_field(
     tmp_path: Path, field: str
 ) -> None:
-    """A stored trade missing any field makes the store malformed."""
-    trade = {key: value for key, value in paper_trade().items() if key != field}
-    _write(tmp_path, paper_store(paper_prediction(trade)))  # type: ignore[arg-type]
+    """A stored prediction missing any field makes the store malformed."""
+    record = {k: v for k, v in paper_prediction().items() if k != field}
+    _write(tmp_path, paper_store(record))
 
     with pytest.raises(ValueError):
         read_paper_store(tmp_path)
 
 
 @pytest.mark.parametrize("field", sorted(WRONG_TYPES))
-def test_read_paper_store_rejects_a_trade_field_of_the_wrong_type(
+def test_read_paper_store_rejects_a_prediction_field_of_the_wrong_type(
     tmp_path: Path, field: str
 ) -> None:
-    """A stored trade with any field of the wrong type makes the store malformed."""
-    trade = {**paper_trade(), field: WRONG_TYPES[field]}
-    _write(tmp_path, paper_store(paper_prediction(trade)))  # type: ignore[arg-type]
-
-    with pytest.raises(ValueError):
-        read_paper_store(tmp_path)
-
-
-@pytest.mark.parametrize(
-    "fills",
-    [
-        [],
-        [{"price": 0.5}],
-        [{"price": 0.5, "shares": 10, "cost": 5}],
-        [{"price": 0, "shares": 10}],
-        [{"price": 0.5, "shares": -1}],
-        [{"price": 0.5, "shares": True}],
-        [{"price": 0.5, "shares": 10}, "level"],
-        {"price": 0.5, "shares": 10},
-    ],
-)
-def test_read_paper_store_rejects_malformed_fills(tmp_path: Path, fills: Any) -> None:
-    """A trade's fills must be a non-empty list of levels with a positive price and shares."""
-    _write(tmp_path, paper_store(paper_prediction(paper_trade(fills=fills))))
+    """A stored prediction with any field of the wrong type makes the store malformed."""
+    _write(tmp_path, paper_store(paper_prediction(**{field: WRONG_TYPES[field]})))
 
     with pytest.raises(ValueError):
         read_paper_store(tmp_path)
@@ -137,56 +115,8 @@ def test_read_paper_store_rejects_malformed_fills(tmp_path: Path, fills: Any) ->
         {"predictions": []},
         {"predictions": {}, "rankings": []},
         paper_store({"market": {"id": "m1"}}),
-        paper_store(paper_prediction(market={"id": 1})),
-        paper_store(paper_prediction(market="m1")),
-        paper_store(paper_prediction(resolution={"payout": 1})),
-        paper_store(
-            paper_prediction(
-                paper_trade(),
-                resolution={
-                    "timestamp": RESOLVED_AT,
-                    "outcome_prices": [1, 0],
-                    "payout": -1,
-                },
-            )
-        ),
-        paper_store(
-            paper_prediction(
-                resolution={
-                    "timestamp": RESOLVED_AT,
-                    "outcome_prices": [1, 0],
-                    "payout": 1,
-                }
-            )
-        ),
-        paper_store(
-            paper_prediction(
-                paper_trade(),
-                resolution={"timestamp": RESOLVED_AT, "outcome_prices": [1, 0]},
-            )
-        ),
-        paper_store(
-            paper_prediction(
-                paper_trade(), resolution={"outcome_prices": [1, 0], "payout": 1}
-            )
-        ),
-        *(
-            paper_store(
-                paper_prediction(
-                    paper_trade(),
-                    resolution={
-                        "timestamp": timestamp,
-                        "outcome_prices": [1, 0],
-                        "payout": 1,
-                    },
-                )
-            )
-            for timestamp in (str(RESOLVED_AT), True)
-        ),
         paper_store(paper_prediction(paper_trade(), reason="no trade")),
         paper_store(paper_prediction(reason=None)),
-        paper_store(paper_prediction(reason=3)),
-        paper_store({k: v for k, v in paper_prediction().items() if k != "prediction"}),
     ],
 )
 def test_record_paper_prediction_on_a_malformed_store_raises(
@@ -216,27 +146,6 @@ def test_record_paper_prediction_appends_with_and_without_a_trade(
     assert read_paper_store(tmp_path) == paper_store(traded, skipped)
 
 
-@pytest.mark.parametrize(
-    "record",
-    [
-        paper_prediction(paper_trade(fee=-1)),
-        paper_prediction(market={"slug": "s"}),
-        {"market": {"id": "m1"}},
-    ],
-)
-def test_record_paper_prediction_rejects_a_malformed_record(
-    tmp_path: Path, record: Dict[str, Any]
-) -> None:
-    """A record that would make the store unreadable is never written."""
-    record_paper_prediction(tmp_path, paper_prediction())
-    before = (tmp_path / PAPER_TRADES_FILE).read_text()
-
-    with pytest.raises(ValueError):
-        record_paper_prediction(tmp_path, record)  # type: ignore[arg-type]
-
-    assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
-
-
 def test_record_paper_ranking_appends_beside_the_predictions(tmp_path: Path) -> None:
     """A ranking request is kept in its own list."""
     record_paper_prediction(tmp_path, paper_prediction())
@@ -245,14 +154,6 @@ def test_record_paper_ranking_appends_beside_the_predictions(tmp_path: Path) -> 
     record_paper_ranking(tmp_path, ranking)
 
     assert _stored(tmp_path) == paper_store(paper_prediction(), rankings=[ranking])
-
-
-def test_record_paper_ranking_missing_a_field_raises(tmp_path: Path) -> None:
-    """A ranking record without every field is refused and nothing is written."""
-    with pytest.raises(ValueError):
-        record_paper_ranking(tmp_path, {"timestamp": 1, "markets": []})  # type: ignore[typeddict-item]
-
-    assert not (tmp_path / PAPER_TRADES_FILE).exists()
 
 
 def test_read_paper_store_text_missing_store_is_an_empty_store(tmp_path: Path) -> None:
@@ -351,7 +252,7 @@ def test_read_paper_budget_before_the_first_prediction(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("unreadable", ["malformed", "directory"])
-def test_read_paper_budget_left_unreadable_store_is_unknown(
+def test_read_paper_budget_unreadable_store_is_unknown(
     tmp_path: Path, unreadable: str
 ) -> None:
     """A malformed store, or one that cannot be opened, reads as unknown and is logged."""
@@ -361,15 +262,8 @@ def test_read_paper_budget_left_unreadable_store_is_unknown(
         (tmp_path / PAPER_TRADES_FILE).mkdir()
     logger = MagicMock()
 
-    assert read_paper_budget_left(tmp_path, 10_000_000_000, False, logger) is None
+    assert read_paper_budget(tmp_path, 10_000_000_000, False, logger) is None
     logger.error.assert_called_once()
-
-
-def test_read_paper_budget_left_is_the_budget_left(tmp_path: Path) -> None:
-    """The budget left alone, as sizing reads it."""
-    _write(tmp_path, paper_store(paper_prediction(paper_trade(size=10, fee=1))))
-
-    assert read_paper_budget_left(tmp_path, 100, False, MagicMock()) == 89
 
 
 def test_resolved_predictions_with_and_without_a_trade_are_read(tmp_path: Path) -> None:

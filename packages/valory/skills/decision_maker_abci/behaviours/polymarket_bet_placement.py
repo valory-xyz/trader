@@ -71,7 +71,7 @@ DUPLICATED_ORDER_ID_RE = re.compile(r"order\s+(0x[0-9a-fA-F]+)\s+is invalid", re
 def fill_from_asks(
     asks: List[Dict[str, Any]], amount: float
 ) -> Optional[List[PaperFill]]:
-    """Walk the asks from the best price until their cost covers ``amount``, as Kelly's ``walk_book`` does.
+    """Walk the asks from the best price until their cost covers ``amount``.
 
     :param asks: the book's asks, each with a ``price`` and a ``size`` in shares.
     :param amount: the spend to fill, in pUSD.
@@ -346,7 +346,7 @@ class PolymarketBetPlacementBehaviour(
         """Return the key of this round's paper trade on ``token_id``.
 
         :param token_id: the outcome token the order would buy.
-        :return: the period count, the bet id and the token id.
+        :return: the trade's key.
         """
         return (self.synchronized_data.period_count, self.sampled_bet.id, token_id)
 
@@ -356,7 +356,6 @@ class PolymarketBetPlacementBehaviour(
         :param token_id: the outcome token the order would buy.
         :return: whether the trade is recorded.
         """
-        # In memory: the period count restarts with the agent but the store does not.
         if self.shared_state.last_paper_trade_key != self._paper_trade_key(token_id):
             return False
         self.context.logger.warning(

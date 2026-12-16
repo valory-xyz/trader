@@ -39,6 +39,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_bet_placem
 from packages.valory.skills.decision_maker_abci.behaviours.sampling import (
     SamplingBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.models import PaperStrategyCall
 from packages.valory.skills.decision_maker_abci.payloads import (
     PolymarketBetPlacementPayload,
 )
@@ -1717,7 +1718,7 @@ class TestPolymarketBetPlacementPaper:
 
     def test_bet_placement_paper_skip_stores_the_prediction(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """An unpriceable paper bet stores its prediction once, with the reason and the strategy call."""
-        strategy = (3, {"bankroll": 5}, {"bet_amount": PAPER_SIZE})
+        strategy = PaperStrategyCall(3, {"bankroll": 5}, {"bet_amount": PAPER_SIZE})
         state = MagicMock(
             last_paper_trade_key=None,
             last_paper_prediction_key=None,

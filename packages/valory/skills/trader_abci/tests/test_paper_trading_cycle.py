@@ -26,7 +26,8 @@ from unittest.mock import MagicMock, PropertyMock, patch
 
 from packages.valory.skills.abstract_round_abci.base import AbstractRound
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
-    read_paper_budget_left,
+    PaperBudget,
+    read_paper_budget,
     read_paper_store,
 )
 from packages.valory.skills.chatui_abci.models import ChatuiConfig
@@ -151,11 +152,9 @@ def _place_paper_bet(params: MagicMock, requests: List[str], period: int) -> Any
     behaviour.buy_amount = 0
     behaviour._utilized_tools = {}
     behaviour.token_balance = cast(
-        int,
-        read_paper_budget_left(
-            params.store_path, params.paper_budget, False, MagicMock()
-        ),
-    )
+        PaperBudget,
+        read_paper_budget(params.store_path, params.paper_budget, False, MagicMock()),
+    ).left
     bet = Bet(
         id="m",
         market="polymarket",
@@ -310,9 +309,8 @@ def test_paper_cycles_end_in_reset_and_pause(tmp_path: Path) -> None:
 
     assert requests == ["quote_buy"] * CYCLES
     assert len(read_paper_store(tmp_path)["predictions"]) == CYCLES
-    assert read_paper_budget_left(
-        tmp_path, params.paper_budget, False, MagicMock()
-    ) == (N_BETS * MIN_BET + FEE - 1)
+    budget = read_paper_budget(tmp_path, params.paper_budget, False, MagicMock())
+    assert cast(PaperBudget, budget).left == N_BETS * MIN_BET + FEE - 1
 
     assert _stop_vote(params) is True
     assert TRANSITIONS[CheckStopTradingRound][StopEvent.SKIP_TRADING] is (
