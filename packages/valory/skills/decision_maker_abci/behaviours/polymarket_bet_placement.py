@@ -156,9 +156,9 @@ class PolymarketBetPlacementBehaviour(
             return
 
         if self.is_paper_trading:
-            event = yield from self._record_paper_bet(token_id, outcome, amount)
+            paper_event = yield from self._record_paper_bet(token_id, outcome, amount)
             payload = PolymarketBetPlacementPayload(
-                self.context.agent_address, None, None, False, event=event.value
+                self.context.agent_address, None, None, False, event=paper_event.value
             )
             yield from self.finish_behaviour(payload)
             return
