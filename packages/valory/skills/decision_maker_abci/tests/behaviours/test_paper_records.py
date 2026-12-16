@@ -350,9 +350,7 @@ def test_price_is_the_paid_mechs_rate_when_another_mech_answers(
     assert _predictions(tmp_path)[0]["request"]["price"] == price
 
 
-@pytest.mark.parametrize(
-    ("charged", "price"), [(None, None), (0, 0), (4_000, 4_000)]
-)
+@pytest.mark.parametrize(("charged", "price"), [(None, None), (0, 0), (4_000, 4_000)])
 def test_offchain_price_is_only_what_the_mech_reported(
     tmp_path: Path, charged: Optional[int], price: Optional[int]
 ) -> None:
