@@ -35,11 +35,17 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_bet_placem
     ORDER_CONFIRM_BACKOFFS_S,
     PolymarketBetPlacementBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.behaviours.sampling import (
+    SamplingBehaviour,
+)
 from packages.valory.skills.decision_maker_abci.payloads import (
     PolymarketBetPlacementPayload,
 )
 from packages.valory.skills.decision_maker_abci.states.base import Event
-from packages.valory.skills.market_manager_abci.bets import Bet
+from packages.valory.skills.market_manager_abci.behaviours.base import (
+    MULTI_BETS_FILENAME,
+)
+from packages.valory.skills.market_manager_abci.bets import Bet, QueueStatus
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1978,3 +1984,108 @@ class TestPolymarketBetPlacementLiveToolKey:
         assert behaviour._utilized_tools == {}
         assert payload.utilized_tools is None
 
+
+class TestPaperTradedMarketAfterRestart:
+    """A paper-traded market is held like a placed bet, also after a restart."""
+
+    NOW = 1_700_000_000
+
+    def _market(self) -> Bet:
+        """A Polymarket market open well beyond the safe voting range."""
+        return Bet(
+            id="bet1",
+            market="polymarket",
+            title="Will it rain?",
+            collateralToken="",
+            creator="0xcreator",
+            fee=0,
+            openingTimestamp=self.NOW + 5 * 86_400,
+            outcomeSlotCount=2,
+            outcomeTokenAmounts=[10, 20],
+            outcomeTokenMarginalPrices=[0.4, 0.6],
+            outcomes=["Yes", "No"],
+            scaledLiquidityMeasure=5.0,
+            condition_id="0xc1",
+            queue_status=QueueStatus.TO_PROCESS,
+        )
+
+    def _book_paper_trade(self, store_path, bet: Bet) -> None:  # type: ignore[no-untyped-def]
+        """Book ``bet`` as the paper path does, storing the bets under ``store_path``."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.store_path = store_path
+        behaviour.context.state.chatui_config.trading_strategy = "kelly_criterion"
+        behaviour.bets = [bet]
+        behaviour.multi_bets_filepath = store_path / MULTI_BETS_FILENAME
+        bet.strategy_vote = 0
+        cls = type(behaviour)
+        with (
+            patch.object(
+                cls, "sampled_bet", new_callable=PropertyMock, return_value=bet
+            ),
+            patch.object(
+                cls,
+                "synced_timestamp",
+                new_callable=PropertyMock,
+                return_value=self.NOW,
+            ),
+            patch.object(
+                cls,
+                "synchronized_data",
+                new_callable=PropertyMock,
+                return_value=MagicMock(bet_amount=PAPER_SIZE),
+            ),
+        ):
+            behaviour.update_bet_transaction_information(record_ledger=False)
+
+    def _restarted_sampler(self, store_path):  # type: ignore[no-untyped-def]
+        """A fresh sampling behaviour that read the bets back from ``store_path``."""
+        sampler = object.__new__(SamplingBehaviour)  # type: ignore[no-untyped-def]
+        sampler.should_rebet = False
+        sampler.__dict__["_context"] = MagicMock()
+        sampler.context.params = MagicMock(
+            store_path=store_path,
+            is_running_on_polymarket=True,
+            use_multi_bets_mode=False,
+            sample_bets_closing_days=60,
+            opening_margin=100,
+            safe_voting_range=100,
+        )
+        sampler.multi_bets_filepath = store_path / MULTI_BETS_FILENAME
+        sampler.bets_filepath = store_path / "bets.json"
+        sampler.read_bets()
+        return sampler
+
+    def test_paper_traded_market_is_not_sampled_again_after_a_restart(  # type: ignore[no-untyped-def]
+        self, tmp_path
+    ) -> None:
+        """After the paper booking, the stored market holds the investment and is not processable."""
+        self._book_paper_trade(tmp_path, self._market())
+
+        sampler = self._restarted_sampler(tmp_path)
+        (bet,) = sampler.bets
+        cls = type(sampler)
+        with (
+            patch.object(
+                cls, "kpi_is_met", new_callable=PropertyMock, return_value=False
+            ),
+            patch.object(
+                cls,
+                "review_bets_for_selling",
+                new_callable=PropertyMock,
+                return_value=False,
+            ),
+        ):
+            processable = sampler.processable_bet(
+                bet,
+                now=self.NOW,
+                multi_bets_active=sampler.params.use_multi_bets_mode,
+            )
+            unbooked = sampler.processable_bet(
+                self._market(),
+                now=self.NOW,
+                multi_bets_active=sampler.params.use_multi_bets_mode,
+            )
+
+        assert (bet.id, bet.invested_amount, bet.n_bets) == ("bet1", PAPER_SIZE, 1)
+        assert processable is False
+        assert unbooked is True
