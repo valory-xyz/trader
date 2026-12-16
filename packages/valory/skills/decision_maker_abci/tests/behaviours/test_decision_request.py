@@ -536,6 +536,12 @@ def _setup_request(
     return behaviour
 
 
+def _sent_context(behaviour: DecisionRequestBehaviour) -> Dict[str, Any]:
+    """The request_context of the request the behaviour prepared."""
+    request: Dict[str, Any] = behaviour.metadata
+    return dict(request["request_context"])
+
+
 def _sent_request(behaviour: DecisionRequestBehaviour) -> MechMetadata:
     """The request as mech_interact reads it back from the consensus payload."""
     (request,) = json.loads(json.dumps([behaviour.metadata], sort_keys=True))
@@ -550,7 +556,7 @@ class TestDecisionRequestTraderVersion:
         """A final tag, an rc tag and the unreleased marker are sent unchanged."""
         behaviour = _setup_request(dict(MARKET_CONTEXT), trader_version=version)
 
-        assert behaviour.metadata["request_context"]["trader_version"] == version
+        assert _sent_context(behaviour)["trader_version"] == version
 
     def test_market_keys_are_unchanged(self) -> None:
         """Only trader_version is added; every market key is as the bet built it."""
@@ -558,7 +564,7 @@ class TestDecisionRequestTraderVersion:
 
         behaviour = _setup_request(market_context)
 
-        sent = dict(behaviour.metadata["request_context"])
+        sent = _sent_context(behaviour)
         assert sent.pop("trader_version") == TRADER_VERSION
         assert sent == MARKET_CONTEXT
         assert market_context == MARKET_CONTEXT
@@ -577,9 +583,7 @@ class TestDecisionRequestTraderVersion:
         """A paper-trading agent's request carries the version as in live mode."""
         behaviour = _setup_request(dict(MARKET_CONTEXT), paper_trading=True)
 
-        assert behaviour.metadata["request_context"]["trader_version"] == (
-            TRADER_VERSION
-        )
+        assert _sent_context(behaviour)["trader_version"] == TRADER_VERSION
 
     def test_offchain_payload_holds_the_version(self) -> None:
         """The off-chain ipfs_data mech_interact builds carries trader_version."""
