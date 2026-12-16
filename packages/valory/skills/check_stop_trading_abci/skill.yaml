@@ -30,8 +30,8 @@ contracts:
 protocols: []
 skills:
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
-- valory/agent_performance_summary_abci:0.1.0:bafybeignwj2p6hjbbov4invunchsimcaxijzl3ip4qpge7hg2fsop5yrb4
-- valory/chatui_abci:0.1.0:bafybeifqvtqscmfc7i7ni53smfdheltxaxnsxji3sxk77j2z3ct6jg4i7y
+- valory/agent_performance_summary_abci:0.1.0:bafybeibiejntw7e2iy26wmuhh44z7ynaz56fmhh5qbvcjo6akv2srrxry4
+- valory/chatui_abci:0.1.0:bafybeidngxrzkwmpce7kkovpxzyvz2j2kzd7yxse5otvneezmjum36vcvu
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 behaviours:

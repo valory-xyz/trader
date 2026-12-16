@@ -348,7 +348,7 @@ class LeaderboardWindowRank:
         """Reject ranks that contradict ``ranked`` or lie outside ``total_ranked``."""
         total = self.total_ranked
         ranks = (self.rank_by_roi, self.rank_by_pnl)
-        if total is not None and not (is_plain_int(total) and total >= 0):
+        if total is not None and not is_non_negative_int(total):
             valid = False
         elif self.ranked:
             valid = total is not None and all(
@@ -654,7 +654,7 @@ def _is_valid_activity_goal_block(goal: ActivityGoal) -> bool:
     return (
         isinstance(goal.unit, str)
         and isinstance(goal.is_met, bool)
-        and all(is_plain_int(value) and value >= 0 for value in counters)
+        and all(is_non_negative_int(value) for value in counters)
         and (goal.last_met_at is None or is_plain_int(goal.last_met_at))
         and isinstance(goal.no_markets_left, bool)
         and goal.is_met == (goal.progress >= goal.target)
