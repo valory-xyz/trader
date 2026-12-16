@@ -382,7 +382,7 @@ class PolymarketBetPlacementBehaviour(
         trade, skip_reason = yield from self._quote_paper_trade(
             bet, where, token_id, outcome, amount
         )
-        if trade is None:
+        if skip_reason is not None:
             self._record_market_skipped(self.get_active_sampled_bet(), skip_reason)
             return Event.BET_PLACEMENT_IMPOSSIBLE
         if not self._record_paper_prediction(bet, trade, None):
@@ -397,7 +397,7 @@ class PolymarketBetPlacementBehaviour(
 
     def _quote_paper_trade(
         self, bet: Bet, where: str, token_id: str, outcome: str, amount: float
-    ) -> Generator[None, None, Tuple[Optional[PaperTrade], str]]:
+    ) -> Generator[None, None, Tuple[Optional[PaperTrade], Optional[str]]]:
         """Price the bet at its average fill over the book now, without placing it.
 
         :param bet: the sampled bet.
@@ -406,7 +406,7 @@ class PolymarketBetPlacementBehaviour(
         :param outcome: the outcome's name.
         :param amount: the bet, in pUSD.
         :yield: framework yields around the quote and order book requests.
-        :return: the trade to record, or ``None`` with the reason it is skipped.
+        :return: the trade to record and no reason, or ``None`` and the reason it is skipped.
         """
         if bet.condition_id is None:
             self.context.logger.error(f"Paper trade on {where} has no condition id.")
@@ -443,6 +443,7 @@ class PolymarketBetPlacementBehaviour(
             self.context.logger.error(
                 f"Paper trade on {where} has no average fill: its order book could not be read."
             )
+            self.shared_state.orderbook_fetch_failed = True
             return None, SKIP_ORDERBOOK_UNAVAILABLE
         asks = book.get("asks") or []
         fills = fill_from_asks(asks, amount)
@@ -462,7 +463,7 @@ class PolymarketBetPlacementBehaviour(
             best_ask=self.best_ask(asks),
             fills=fills,
         )
-        return trade, ""
+        return trade, None
 
     def _duplicate_order_matched(self, error_msg: str) -> Generator[None, None, bool]:
         """Whether the earlier attempt behind a "Duplicated" answer was matched.

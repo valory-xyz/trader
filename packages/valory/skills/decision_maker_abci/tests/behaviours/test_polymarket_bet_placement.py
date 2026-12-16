@@ -1789,23 +1789,29 @@ class TestPolymarketBetPlacementPaper:
         ],
     )
     def test_bet_placement_paper_book_cannot_fill_skips(self, tmp_path, book) -> None:  # type: ignore[no-untyped-def]
-        """A book whose asks cannot cover the size gives no trade."""
-        behaviour, payload, _ = _run_paper(tmp_path, book=book)
+        """A readable book whose asks cannot cover the size gives no trade, and no outage."""
+        state = MagicMock(last_paper_trade_key=None, orderbook_fetch_failed=False)
+        behaviour, payload, _ = _run_paper(tmp_path, book=book, state=state)
 
         assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
         assert _stored(tmp_path) is None
         behaviour.update_bet_transaction_information.assert_not_called()
+        _, reason = behaviour._record_market_skipped.call_args[0]
+        assert reason == SKIP_ORDER_IMPOSSIBLE
+        assert state.orderbook_fetch_failed is False
 
     def test_bet_placement_paper_unreadable_book_skips_as_unavailable(  # type: ignore[no-untyped-def]
         self, tmp_path
     ) -> None:
-        """A book that cannot be read gives no trade, skipped as an unavailable book."""
-        behaviour, payload, _ = _run_paper(tmp_path, book=None)
+        """A book that cannot be read is skipped as an outage, which keeps the market out of the cooldown."""
+        state = MagicMock(last_paper_trade_key=None, orderbook_fetch_failed=False)
+        behaviour, payload, _ = _run_paper(tmp_path, book=None, state=state)
 
         assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
         assert _stored(tmp_path) is None
         _, reason = behaviour._record_market_skipped.call_args[0]
         assert reason == SKIP_ORDERBOOK_UNAVAILABLE
+        assert state.orderbook_fetch_failed is True
 
     @pytest.mark.parametrize(
         "book, fills",
@@ -2089,7 +2095,7 @@ class TestPaperTradedMarketAfterRestart:
 
     def _restarted_sampler(self, store_path):  # type: ignore[no-untyped-def]
         """A fresh sampling behaviour that read the bets back from ``store_path``."""
-        sampler = object.__new__(SamplingBehaviour)  # type: ignore[no-untyped-def]
+        sampler = object.__new__(SamplingBehaviour)
         sampler.should_rebet = False
         sampler.__dict__["_context"] = MagicMock()
         sampler.context.params = MagicMock(

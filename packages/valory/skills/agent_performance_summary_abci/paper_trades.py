@@ -147,6 +147,15 @@ def _is_amount(value: Any) -> bool:
     return is_non_negative_int(value)
 
 
+def _is_positive_number(value: Any) -> bool:
+    """Return whether ``value`` is a plain number above zero.
+
+    :param value: the value to check.
+    :return: whether it can be a price or a share count.
+    """
+    return _is_number(value) and value > 0
+
+
 def _is_fill(fill: Any) -> bool:
     """Return whether ``fill`` is a book level with a positive price and shares.
 
@@ -156,7 +165,7 @@ def _is_fill(fill: Any) -> bool:
     return (
         isinstance(fill, dict)
         and fill.keys() == PaperFill.__annotations__.keys()
-        and all(_is_number(fill[key]) and fill[key] > 0 for key in fill)
+        and all(map(_is_positive_number, fill.values()))
     )
 
 
@@ -166,7 +175,7 @@ PAPER_TRADE_FIELD_CHECKS: Dict[str, Callable[[Any], bool]] = {
     "side": lambda value: isinstance(value, str),
     "size": _is_amount,
     "fee": _is_amount,
-    "price": lambda value: _is_number(value) and value > 0,
+    "price": _is_positive_number,
     "best_ask": lambda value: value is None or _is_number(value),
     "fills": lambda value: isinstance(value, list)
     and len(value) > 0
