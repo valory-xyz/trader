@@ -239,5 +239,4 @@ run-agent:
 	LATEST_LOG_FILE="./logs/agent_log_latest.log"; \
 	echo "Running agent and logging to $$LOG_FILE"; \
 	uv run aea-helpers run-agent \
-	--name valory/trader \
-	--connection-key 2>&1 | tee $$LOG_FILE $$LATEST_LOG_FILE'
+	--name valory/trader 2>&1 | tee $$LOG_FILE $$LATEST_LOG_FILE'

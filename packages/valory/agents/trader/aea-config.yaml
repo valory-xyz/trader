@@ -89,7 +89,8 @@ required_ledgers:
 - ethereum
 - cosmos
 default_routing: {}
-connection_private_key_paths: {}
+connection_private_key_paths:
+  ethereum: ethereum_private_key.txt
 private_key_paths: {}
 logging_config:
   version: 1

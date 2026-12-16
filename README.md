@@ -199,7 +199,7 @@ This is the day-to-day developer loop. It runs the agent directly out of the wor
    which is a wrapper for:
 
    ```bash
-   uv run aea-helpers run-agent --name valory/trader --connection-key
+   uv run aea-helpers run-agent --name valory/trader
    ```
 
    Logs are tee'd to `./logs/agent_log_latest.log` and a timestamped file in `./logs/`.
