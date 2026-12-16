@@ -42,6 +42,7 @@ from packages.valory.skills.decision_maker_abci.models import (
     REQUIRED_BET_TEMPLATE_KEYS,
     RedeemingProgress,
     SharedState,
+    UNRELEASED_VERSION,
     ZERO_BYTES,
     ZERO_HEX,
     _raise_incorrect_config,
@@ -958,6 +959,11 @@ class TestDecisionMakerParams:
         message = kwargs["skill_context"].logger.warning.call_args[0][0]
         assert "unreleased" in message
         assert f"({type_name}, " in message
+
+    def test_trader_version_contract_values(self) -> None:
+        """The marker and the length cap are the ones the mech-request readers rely on."""
+        assert UNRELEASED_VERSION == "unreleased"
+        assert MAX_TRADER_VERSION_LEN == 64
 
     def test_too_long_trader_version_warning_names_its_length(self) -> None:
         """A rejected long tag is logged cut to the cap, with its real length."""
