@@ -148,6 +148,19 @@ def test_read_paper_store_rejects_a_trade_field_of_the_wrong_type(
                 paper_trade(), resolution={"outcome_prices": [1, 0], "payout": 1}
             )
         ),
+        *(
+            paper_store(
+                paper_prediction(
+                    paper_trade(),
+                    resolution={
+                        "timestamp": timestamp,
+                        "outcome_prices": [1, 0],
+                        "payout": 1,
+                    },
+                )
+            )
+            for timestamp in (str(RESOLVED_AT), True)
+        ),
         paper_store(paper_prediction(paper_trade(), reason="no trade")),
         paper_store(paper_prediction(reason=None)),
         paper_store(paper_prediction(reason=3)),

@@ -313,6 +313,7 @@ def test_no_mech_response_records_an_empty_request(tmp_path: Path) -> None:
             {"delivery_rate": DELIVERY_RATE},
             7_000,
         ),
+        ({"charged_delivery_rate": 0}, {"delivery_rate": DELIVERY_RATE}, 0),
         ({}, {"delivery_rate": DELIVERY_RATE}, DELIVERY_RATE),
         ({}, {"delivery_rate": 0, "legacy_price": 5}, 5),
         ({}, {"payment_type": None, "legacy_price": 5}, 5),
@@ -324,9 +325,12 @@ def test_price_is_what_the_request_was_charged(
     tmp_path: Path, response: Dict[str, Any], synced: Dict[str, Any], price: Any
 ) -> None:
     """The charged rate, else the mech's delivery rate, else a legacy mech's set price."""
-    _skip(tmp_path, _synced([_response(**response)], **synced))
+    _, context = _skip(tmp_path, _synced([_response(**response)], **synced))
 
     assert _predictions(tmp_path)[0]["request"]["price"] == price
+    warnings = [call[0][0] for call in context.logger.warning.call_args_list]
+    unpriced = [w for w in warnings if f"0x{REQUEST_ID:064x}" in w and MECH in w]
+    assert len(unpriced) == (price is None)
 
 
 @pytest.mark.parametrize(
@@ -346,7 +350,9 @@ def test_price_is_the_paid_mechs_rate_when_another_mech_answers(
     assert _predictions(tmp_path)[0]["request"]["price"] == price
 
 
-@pytest.mark.parametrize(("charged", "price"), [(None, None), (4_000, 4_000)])
+@pytest.mark.parametrize(
+    ("charged", "price"), [(None, None), (0, 0), (4_000, 4_000)]
+)
 def test_offchain_price_is_only_what_the_mech_reported(
     tmp_path: Path, charged: Optional[int], price: Optional[int]
 ) -> None:

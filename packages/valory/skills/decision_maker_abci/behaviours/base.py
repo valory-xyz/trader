@@ -724,19 +724,22 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         :param mech: the marketplace entry of the mech the request was paid to.
         :return: the charged delivery rate; off-chain, ``None`` when the mech did not
             report it; on-chain, the mech's delivery rate, else a legacy mech's set
-            price; ``None`` when none is known.
+            price; ``None``, with a warning, when none is known.
         """
         if response is None:
             return None
         if response.charged_delivery_rate is not None:
             return response.charged_delivery_rate
-        if self.params.use_offchain is True:
-            return None
-        if mech is not None and mech.max_delivery_rate > 0:
-            return mech.max_delivery_rate
-        synced = self.synchronized_data
-        if synced.is_mech_price_set and synced.mech_price > 0:
-            return synced.mech_price
+        if self.params.use_offchain is not True:
+            if mech is not None and mech.max_delivery_rate > 0:
+                return mech.max_delivery_rate
+            synced = self.synchronized_data
+            if synced.is_mech_price_set and synced.mech_price > 0:
+                return synced.mech_price
+        self.context.logger.warning(
+            f"No price known for paper request {_paper_request_id(response)} "
+            f"to mech {response.mech_address}; storing null."
+        )
         return None
 
     def _paper_payment_token(self, mech: Optional[MechInfo]) -> Optional[str]:
