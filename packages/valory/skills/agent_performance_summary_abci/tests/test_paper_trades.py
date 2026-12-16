@@ -321,3 +321,15 @@ def test_apply_resolutions_pays_shares_at_the_final_price() -> None:
         None,
         None,
     ]
+
+
+def test_apply_resolutions_never_reads_a_resolved_prediction_s_market() -> None:
+    """A resolved prediction whose market lost its id does not stop the others resolving."""
+    store = paper_store(
+        paper_prediction(paper_trade(), market={"slug": "s"}, resolution=_resolved(7)),
+        paper_prediction(),
+    )
+
+    resolved = apply_resolutions(store, {"m1": [1.0, 0.0]}, RESOLVED_AT)  # type: ignore[arg-type]
+
+    assert resolved == (1, [])
