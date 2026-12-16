@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, TypedDict
 
 from packages.valory.skills.agent_performance_summary_abci.models import (
+    is_non_negative_int,
     is_plain_int,
     write_json_atomically,
 )
@@ -134,7 +135,7 @@ def _is_amount(value: Any) -> bool:
     :param value: the value to check.
     :return: whether it can be charged to the budget.
     """
-    return is_plain_int(value) and value >= 0
+    return is_non_negative_int(value)
 
 
 PAPER_TRADE_FIELD_CHECKS: Dict[str, Callable[[Any], bool]] = {

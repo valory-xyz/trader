@@ -186,8 +186,8 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
-- valory/agent_performance_summary_abci:0.1.0:bafybeiez5bpvrayy4r424p6f5k6scq5pzgsqv6jrueqynvcpunpetypfbe
-- valory/chatui_abci:0.1.0:bafybeihym4flnqkiumgevvn564rphdhkrbouwf57l3ar7z2c7t5fnfvwzi
+- valory/agent_performance_summary_abci:0.1.0:bafybeignwj2p6hjbbov4invunchsimcaxijzl3ip4qpge7hg2fsop5yrb4
+- valory/chatui_abci:0.1.0:bafybeifqvtqscmfc7i7ni53smfdheltxaxnsxji3sxk77j2z3ct6jg4i7y
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 behaviours:

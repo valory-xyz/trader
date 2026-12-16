@@ -960,10 +960,11 @@ class TestAsyncAct:
 FINAL_MARKET = {"closed": True, "outcomePrices": '["1", "0"]'}
 
 
+MIN_BET = 1_000_000
+
+
 class TestComputeStopTradingPaperBudget:
     """Tests for the paper budget gate in _compute_stop_trading."""
-
-    MIN_BET = 1_000_000
 
     def _compute(
         self,
@@ -1215,26 +1216,28 @@ class TestComputeStopTradingPaperBudget:
         assert store_file.read_text() == before
 
 
-MIN = 1_000_000
-
-
 @pytest.mark.parametrize(
     ("strategy", "kwargs", "expected"),
     [
-        ("kelly_criterion", {"n_bets": 2}, 2 * MIN),
-        ("kelly_criterion_no_conf", {"n_bets": 3}, 3 * MIN),
-        ("kelly_criterion", {}, MIN),
-        ("kelly_criterion", {"n_bets": "2"}, MIN),
-        ("kelly_criterion", {"n_bets": 0}, MIN),
-        ("kelly_criterion", {"n_bets": 2, "floor_balance": 500_000}, 2 * MIN + 500_000),
-        ("fixed_bet", {"bet_amount": 3 * MIN, "max_bet": 2 * MIN}, 2 * MIN),
-        ("fixed_bet", {"bet_amount": 3 * MIN}, 3 * MIN),
-        ("fixed_bet", {}, MIN),
-        ("fixed_bet", {"bet_amount": MIN // 2}, MIN),
-        ("fixed_bet", {"bet_amount": 3 * MIN, "floor_balance": -1}, 3 * MIN),
-        ("another_strategy", {"n_bets": 2, "bet_amount": 3 * MIN}, MIN),
-        (None, {"n_bets": 2}, MIN),
-        (MagicMock(), {"n_bets": 2}, MIN),
+        ("kelly_criterion", {"n_bets": 2}, 2 * MIN_BET),
+        ("kelly_criterion_no_conf", {"n_bets": 3}, 3 * MIN_BET),
+        ("kelly_criterion", {}, MIN_BET),
+        ("kelly_criterion", {"n_bets": "2"}, MIN_BET),
+        ("kelly_criterion", {"n_bets": 0}, MIN_BET),
+        (
+            "kelly_criterion",
+            {"n_bets": 2, "floor_balance": 500_000},
+            2 * MIN_BET + 500_000,
+        ),
+        ("fixed_bet", {"bet_amount": 3 * MIN_BET, "max_bet": 2 * MIN_BET}, 2 * MIN_BET),
+        ("fixed_bet", {"bet_amount": 3 * MIN_BET}, 3 * MIN_BET),
+        ("bet_amount_per_threshold", {"bet_amount": 3 * MIN_BET}, 3 * MIN_BET),
+        ("fixed_bet", {}, MIN_BET),
+        ("fixed_bet", {"bet_amount": MIN_BET // 2}, MIN_BET),
+        ("fixed_bet", {"bet_amount": 3 * MIN_BET, "floor_balance": -1}, 3 * MIN_BET),
+        ("another_strategy", {"n_bets": 2, "bet_amount": 3 * MIN_BET}, MIN_BET),
+        (None, {"n_bets": 2}, MIN_BET),
+        (MagicMock(), {"n_bets": 2}, MIN_BET),
     ],
 )
 def test_strategy_min_bankroll(
@@ -1242,6 +1245,6 @@ def test_strategy_min_bankroll(
 ) -> None:
     """Kelly needs n_bets smallest trades, a fixed bet its bet; never less than one smallest trade."""
     assert (
-        strategy_min_bankroll(strategy, {"absolute_min_bet_size": MIN, **kwargs})
+        strategy_min_bankroll(strategy, {"absolute_min_bet_size": MIN_BET, **kwargs})
         == expected
     )

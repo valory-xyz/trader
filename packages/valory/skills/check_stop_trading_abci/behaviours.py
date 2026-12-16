@@ -52,7 +52,7 @@ from packages.valory.skills.agent_performance_summary_abci.graph_tooling.request
 )
 from packages.valory.skills.agent_performance_summary_abci.models import (
     ActivityGoal,
-    is_plain_int,
+    is_non_negative_int,
 )
 from packages.valory.skills.agent_performance_summary_abci.paper_resolutions import (
     resolve_paper_predictions,
@@ -93,7 +93,7 @@ LIVENESS_RATIO_SCALE_FACTOR = 10**18
 REQUIRED_MECH_REQUESTS_SAFETY_MARGIN = 1
 
 
-# Mirrors ``DEFAULT_N_BETS`` in customs/kelly_criterion/kelly_criterion.py.
+# Mirrors the kelly_criterion custom's ``DEFAULT_N_BETS``.
 KELLY_DEFAULT_N_BETS = 1
 KELLY_STRATEGIES = frozenset(
     {
@@ -118,13 +118,13 @@ def _non_negative_int_kwarg(kwargs: Dict[str, Any], key: str, default: int) -> i
     :return: the kwarg's value.
     """
     value = kwargs.get(key, default)
-    return value if is_plain_int(value) and value >= 0 else default
+    return value if is_non_negative_int(value) else default
 
 
 def strategy_min_bankroll(strategy: Any, kwargs: Dict[str, Any]) -> int:
     """Return the bankroll paper mode requires before asking ``strategy`` to size a trade.
 
-    For Kelly this is a cut-off chosen in review, not a limit Kelly enforces: it
+    For Kelly this is a conservative cut-off, not a limit Kelly enforces: it
     can size a trade from less.
 
     :param strategy: the active trading strategy's name.

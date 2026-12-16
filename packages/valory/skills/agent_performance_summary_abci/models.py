@@ -635,6 +635,15 @@ def is_plain_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def is_non_negative_int(value: Any) -> bool:
+    """Return whether ``value`` is a plain int of at least zero.
+
+    :param value: the value to check.
+    :return: whether it is a non-negative plain int.
+    """
+    return is_plain_int(value) and value >= 0
+
+
 def _is_valid_activity_goal_block(goal: ActivityGoal) -> bool:
     """Return whether a block is well-typed and self-consistent.
 
