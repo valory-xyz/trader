@@ -1836,6 +1836,21 @@ class TestPolymarketBetPlacementPaper:
         assert reason == SKIP_ORDERBOOK_UNAVAILABLE
         assert state.orderbook_fetch_failed is True
 
+    def test_bet_placement_paper_unpriced_quote_with_unreadable_book_is_an_outage(  # type: ignore[no-untyped-def]
+        self, tmp_path
+    ) -> None:
+        """A quote left unpriced by a failed book read is an outage, not a market the order cannot be placed on."""
+        state = MagicMock(last_paper_trade_key=None, orderbook_fetch_failed=False)
+        behaviour, payload, _ = _run_paper(
+            tmp_path, quote={"price": None, "fee_usd": None}, book=None, state=state
+        )
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert _stored(tmp_path) is None
+        _, reason = behaviour._record_market_skipped.call_args[0]
+        assert reason == SKIP_ORDERBOOK_UNAVAILABLE
+        assert state.orderbook_fetch_failed is True
+
     @pytest.mark.parametrize(
         "book, fills",
         [

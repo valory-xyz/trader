@@ -1251,6 +1251,8 @@ class TestComputeStopTradingPaperBudget:
         assert result.stop is True
         activity.assert_not_called()
         context.logger.error.assert_called_once()
+        message = context.logger.error.call_args[0][0]
+        assert str(tmp_path / PAPER_TRADES_FILE) in message
         assert (tmp_path / PAPER_TRADES_FILE).read_text() == store
 
     @pytest.mark.parametrize("flag", [False, MagicMock()])

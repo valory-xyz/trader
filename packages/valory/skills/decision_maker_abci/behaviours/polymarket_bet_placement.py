@@ -417,6 +417,15 @@ class PolymarketBetPlacementBehaviour(
             )
             self.shared_state.orderbook_fetch_failed = True
             return SKIP_ORDERBOOK_UNAVAILABLE
+        # Read before the quote is judged: a quote comes back unpriced both when
+        # the book is too thin and when the connection could not read the book.
+        book, _ = yield from self._fetch_orderbook(token_id)
+        if book is None:
+            self.context.logger.error(
+                f"Paper trade on {where} has no average fill: its order book could not be read."
+            )
+            self.shared_state.orderbook_fetch_failed = True
+            return SKIP_ORDERBOOK_UNAVAILABLE
         price = quote.get("price")
         fee_usd = quote.get("fee_usd")
         if price is None or fee_usd is None:
@@ -434,13 +443,6 @@ class PolymarketBetPlacementBehaviour(
             )
             return SKIP_ORDER_IMPOSSIBLE
 
-        book, _ = yield from self._fetch_orderbook(token_id)
-        if book is None:
-            self.context.logger.error(
-                f"Paper trade on {where} has no average fill: its order book could not be read."
-            )
-            self.shared_state.orderbook_fetch_failed = True
-            return SKIP_ORDERBOOK_UNAVAILABLE
         asks = book.get("asks") or []
         fills = fill_from_asks(asks, amount)
         if fills is None:
