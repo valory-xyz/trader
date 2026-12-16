@@ -250,9 +250,16 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
         :param market_ids: the markets sent to the ranking tool.
         :param scores: the valid scores of the markets sent, as the live path uses them.
         """
+        request = self._paper_request(response)
+        key = (self.synchronized_data.period_count, request["id"])
+        if self.shared_state.last_paper_ranking_key == key:
+            self.context.logger.warning(
+                f"Paper ranking of request {key[1]} was already recorded by this period."
+            )
+            return
         record = PaperRanking(
             timestamp=self.synced_timestamp,
-            request=self._paper_request(response),
+            request=request,
             markets=market_ids,
             scores=scores or None,
         )
@@ -260,10 +267,11 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
             record_paper_ranking(self.params.store_path, record)
         except (OSError, ValueError) as e:
             self.context.logger.error(
-                f"Could not write the paper ranking of request "
-                f"{record['request']['id']} in period "
-                f"{self.synchronized_data.period_count}: {e}"
+                f"Could not write the paper ranking of request {key[1]} in period "
+                f"{key[0]}: {e}"
             )
+            return
+        self.shared_state.last_paper_ranking_key = key
 
     def async_act(self) -> Generator:
         """Do the action."""

@@ -1181,6 +1181,32 @@ def test_paper_mode_stores_the_ranking_request(
     assert store["predictions"] == []
 
 
+def test_paper_ranking_is_recorded_once_per_period(tmp_path: Path) -> None:
+    """A ranking round re-run after its write stores the request once; the next period stores it again."""
+    db = _db(
+        mech_tool=RANKING_TOOL,
+        sampled_bet_index=None,
+        mech_responses=json.dumps([{"nonce": "n", "result": None, "requestIds": [5]}]),
+    )
+    behaviour = _behaviour(RankingReceiveBehaviour, _listed(2), db=db)
+    behaviour.context.params.paper_trading = True
+    behaviour.context.params.store_path = tmp_path
+    behaviour.context.state.last_paper_ranking_key = None
+
+    _act(behaviour)
+    _act(behaviour)
+
+    stored = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())["rankings"]
+    assert len(stored) == 1
+    behaviour.context.logger.warning.assert_called()
+    assert behaviour.context.state.last_paper_ranking_key == (0, f"0x{5:064x}")
+
+    behaviour.context.state.last_paper_ranking_key = (1, f"0x{5:064x}")
+    _act(behaviour)
+
+    assert len(json.loads((tmp_path / PAPER_TRADES_FILE).read_text())["rankings"]) == 2
+
+
 def test_paper_ranking_write_failure_is_logged(tmp_path: Path) -> None:
     """A ranking that cannot be stored is logged; the scores are kept anyway."""
     bets = _listed(1)
@@ -1192,6 +1218,7 @@ def test_paper_ranking_write_failure_is_logged(tmp_path: Path) -> None:
     behaviour = _behaviour(RankingReceiveBehaviour, bets, db=db)
     behaviour.context.params.paper_trading = True
     behaviour.context.params.store_path = tmp_path / "missing"
+    behaviour.context.state.last_paper_ranking_key = None
 
     _act(behaviour)
 
@@ -1201,6 +1228,7 @@ def test_paper_ranking_write_failure_is_logged(tmp_path: Path) -> None:
         in behaviour.context.logger.error.call_args[0][0]
     )
     behaviour.store_bets.assert_called_once()
+    assert behaviour.context.state.last_paper_ranking_key is None
 
 
 def test_ranking_outside_paper_mode_stores_nothing(tmp_path: Path) -> None:
