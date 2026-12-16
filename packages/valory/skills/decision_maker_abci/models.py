@@ -99,6 +99,8 @@ L0_END_FIELD = "l0_end"
 L1_END_FIELD = "l1_end"
 YES = "yes"
 NO = "no"
+UNRELEASED_VERSION = "unreleased"
+MAX_TRADER_VERSION_LEN = 64
 
 
 class PromptTemplate(Template):
@@ -480,6 +482,17 @@ def check_prompt_template(bet_prompt_template: PromptTemplate) -> None:
         )
 
 
+def usable_trader_version(value: Any) -> str:
+    """Return the release tag when it is usable, else ``UNRELEASED_VERSION``."""
+    if (
+        isinstance(value, str)
+        and value.strip()
+        and len(value) <= MAX_TRADER_VERSION_LEN
+    ):
+        return value
+    return UNRELEASED_VERSION
+
+
 def _raise_incorrect_config(key: str, values: Any) -> None:
     """Raise a `ValueError` for incorrect configuration of a nested_list workaround."""
     raise ValueError(
@@ -748,6 +761,9 @@ class DecisionMakerParams(
             self.paper_trading: bool = self._ensure("paper_trading", kwargs, bool)
             self.paper_budget: int = self._ensure("paper_budget", kwargs, int)
             self.paper_reinvest: bool = self._ensure("paper_reinvest", kwargs, bool)
+        self.trader_version: str = usable_trader_version(
+            kwargs.pop("trader_version", None)
+        )
         super().__init__(*args, **kwargs)
         # Omen's bet placement has no paper branch, so it would trade for real.
         enforce(

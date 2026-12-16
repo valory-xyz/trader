@@ -168,6 +168,13 @@ class TradingOperation(str, Enum):
     SELL = "sell"
 
 
+def with_trader_version(
+    request_context: Optional[Dict[str, Any]], trader_version: str
+) -> Dict[str, Any]:
+    """Return a copy of request_context with trader_version added."""
+    return {**(request_context or {}), "trader_version": trader_version}
+
+
 def remove_fraction_wei(amount: int, fraction: float) -> int:
     """Removes the given fraction from the given integer amount and returns the value as an integer."""
     if 0 <= fraction <= 1:
