@@ -101,7 +101,7 @@ def test_read_paper_store_rejects_a_prediction_field_of_the_wrong_type(
     tmp_path: Path, field: str
 ) -> None:
     """A stored prediction with any field of the wrong type makes the store malformed."""
-    _write(tmp_path, paper_store(paper_prediction(**{field: WRONG_TYPES[field]})))
+    _write(tmp_path, paper_store(paper_prediction(**{field: WRONG_TYPES[field]})))  # type: ignore[arg-type]
 
     with pytest.raises(ValueError):
         read_paper_store(tmp_path)

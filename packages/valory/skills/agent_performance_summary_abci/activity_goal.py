@@ -74,7 +74,7 @@ def read_trades(store_path: Path) -> List[Dict[str, Any]]:
 
     :param store_path: directory containing the ledger.
     :return: the ledger entries with a usable timestamp.
-    :raises ValueError: if the ledger exists but is not a JSON list.
+    :raises ValueError: if the ledger exists but is not a JSON list.  # noqa: DAR402
     """
     trades = read_json_list(store_path / ACTIVITY_GOAL_TRADES_FILE)
     return [entry for entry in trades if _is_trade_entry(entry)]
