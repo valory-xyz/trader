@@ -34,7 +34,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
 
 # A resolved market's final outcome prices: a win, a loss or a 50-50 split.
 FINAL_PRICES = (0.0, 0.5, 1.0)
-# Market lookups per pass, so a pass fits in the stop gate's round timeout.
+# Market lookups per pass; the rest wait for later cycles.
 MAX_MARKET_LOOKUPS = 5
 
 PolymarketSender = Callable[[Dict[str, Any]], Generator[None, None, Any]]
@@ -44,7 +44,7 @@ def final_outcome_prices(market: Any) -> Optional[List[float]]:
     """Return a Gamma market's final outcome prices, or ``None`` while it is unresolved.
 
     :param market: the market as Gamma returns it.
-    :return: one final price per outcome, each 0, 0.5 or 1.
+    :return: one final price per outcome, each 0, 0.5 or 1, adding up to 1.
     """
     if not isinstance(market, dict) or market.get("closed") is not True:
         return None
@@ -52,7 +52,7 @@ def final_outcome_prices(market: Any) -> Optional[List[float]]:
         prices = [float(price) for price in json.loads(market["outcomePrices"])]
     except (KeyError, TypeError, ValueError):
         return None
-    if not prices or any(price not in FINAL_PRICES for price in prices):
+    if any(price not in FINAL_PRICES for price in prices) or sum(prices) != 1:
         return None
     return prices
 
@@ -61,8 +61,6 @@ def resolve_paper_predictions(
     store_path: Path, send: PolymarketSender, timestamp: int, logger: Logger
 ) -> Generator[None, None, None]:
     """Fill in the resolutions of stored predictions whose markets have resolved.
-
-    A lookup or a write that fails changes nothing, and the cycle goes on.
 
     :param store_path: directory containing the store.
     :param send: sends one request to the Polymarket connection and returns its answer.

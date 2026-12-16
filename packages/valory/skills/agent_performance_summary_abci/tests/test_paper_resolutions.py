@@ -60,7 +60,11 @@ def _stored(tmp_path: Path) -> Dict[str, Any]:
     [
         ({"closed": True, "outcomePrices": '["1", "0"]'}, [1.0, 0.0]),
         ({"closed": True, "outcomePrices": '["0.5", "0.5"]'}, [0.5, 0.5]),
+        ({"closed": True, "outcomePrices": '["0", "1", "0"]'}, [0.0, 1.0, 0.0]),
         ({"closed": True, "outcomePrices": '["0.97", "0.03"]'}, None),
+        ({"closed": True, "outcomePrices": '["0", "0"]'}, None),
+        ({"closed": True, "outcomePrices": '["1", "1"]'}, None),
+        ({"closed": True, "outcomePrices": '["0.5", "1"]'}, None),
         ({"closed": False, "outcomePrices": '["1", "0"]'}, None),
         ({"closed": True, "outcomePrices": "[]"}, None),
         ({"closed": True, "outcomePrices": "oops"}, None),
@@ -70,7 +74,7 @@ def _stored(tmp_path: Path) -> Dict[str, Any]:
     ],
 )
 def test_final_outcome_prices(market: Any, expected: Any) -> None:
-    """Only a closed market with final prices counts as resolved."""
+    """Only a closed market with final prices adding up to 1 counts as resolved."""
     assert final_outcome_prices(market) == expected
 
 
