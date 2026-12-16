@@ -41,10 +41,7 @@ class PaperFill(TypedDict):
 
 
 class PaperTrade(TypedDict):
-    """The trade a prediction led to, as stored. Amounts are in pUSD base units.
-
-    ``price`` is the average fill over ``fills``, the levels walked from the best ask.
-    """
+    """The trade a prediction led to, as stored: amounts in pUSD base units, ``price`` the average over ``fills``."""
 
     token_id: str
     outcome_index: int

@@ -35,6 +35,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
 )
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     PUSD_UNITS,
+    SKIP_ORDERBOOK_UNAVAILABLE,
     SKIP_ORDER_IMPOSSIBLE,
     SKIP_ORDER_NOT_FILLED,
 )
@@ -70,7 +71,7 @@ DUPLICATED_ORDER_ID_RE = re.compile(r"order\s+(0x[0-9a-fA-F]+)\s+is invalid", re
 def fill_from_asks(
     asks: List[Dict[str, Any]], amount: float
 ) -> Optional[List[PaperFill]]:
-    """Walk the asks from the best price until their cost covers ``amount``.
+    """Walk the asks from the best price until their cost covers ``amount``, as Kelly's ``walk_book`` does.
 
     :param asks: the book's asks, each with a ``price`` and a ``size`` in shares.
     :param amount: the spend to fill, in pUSD.
@@ -83,7 +84,7 @@ def fill_from_asks(
         price, shares = float(level["price"]), float(level["size"])
         if price <= 0 or shares <= 0:
             continue
-        if price * shares >= remaining:
+        if price * shares >= remaining or math.isclose(price * shares, remaining):
             fills.append(PaperFill(price=price, shares=remaining / price))
             return fills
         fills.append(PaperFill(price=price, shares=shares))
@@ -378,13 +379,11 @@ class PolymarketBetPlacementBehaviour(
         """
         bet = self.sampled_bet
         where = f"market {bet.id}, token {token_id}"
-        trade = yield from self._quote_paper_trade(
+        trade, skip_reason = yield from self._quote_paper_trade(
             bet, where, token_id, outcome, amount
         )
         if trade is None:
-            self._record_market_skipped(
-                self.get_active_sampled_bet(), SKIP_ORDER_IMPOSSIBLE
-            )
+            self._record_market_skipped(self.get_active_sampled_bet(), skip_reason)
             return Event.BET_PLACEMENT_IMPOSSIBLE
         if not self._record_paper_prediction(bet, trade, None):
             self.context.logger.warning(
@@ -398,7 +397,7 @@ class PolymarketBetPlacementBehaviour(
 
     def _quote_paper_trade(
         self, bet: Bet, where: str, token_id: str, outcome: str, amount: float
-    ) -> Generator[None, None, Optional[PaperTrade]]:
+    ) -> Generator[None, None, Tuple[Optional[PaperTrade], str]]:
         """Price the bet at its average fill over the book now, without placing it.
 
         :param bet: the sampled bet.
@@ -407,18 +406,17 @@ class PolymarketBetPlacementBehaviour(
         :param outcome: the outcome's name.
         :param amount: the bet, in pUSD.
         :yield: framework yields around the quote and order book requests.
-        :return: the trade to record, or ``None`` when it cannot be placed or the
-            book cannot fill it.
+        :return: the trade to record, or ``None`` with the reason it is skipped.
         """
         if bet.condition_id is None:
             self.context.logger.error(f"Paper trade on {where} has no condition id.")
-            return None
+            return None, SKIP_ORDER_IMPOSSIBLE
         if amount < MIN_MARKETABLE_USD:
             self.context.logger.error(
                 f"Paper trade of ${amount:.4f} on {where} is under the CLOB's "
                 f"${MIN_MARKETABLE_USD:.0f} marketable minimum."
             )
-            return None
+            return None, SKIP_ORDER_IMPOSSIBLE
 
         quote = yield from self._send_polymarket_request(
             RequestType.QUOTE_BUY, {"token_id": token_id, "amount": amount}
@@ -429,7 +427,7 @@ class PolymarketBetPlacementBehaviour(
             self.context.logger.error(
                 f"Paper trade on {where} could not be priced for its size: {quote}"
             )
-            return None
+            return None, SKIP_ORDER_IMPOSSIBLE
 
         size = self.investment_amount
         fee = math.ceil(fee_usd * PUSD_UNITS)
@@ -438,18 +436,23 @@ class PolymarketBetPlacementBehaviour(
                 f"Paper trade of {size} plus a {fee} fee on {where} is over the "
                 f"paper budget left ({self.token_balance})."
             )
-            return None
+            return None, SKIP_ORDER_IMPOSSIBLE
 
         book, _ = yield from self._fetch_orderbook(token_id)
-        asks = (book or {}).get("asks") or []
+        if book is None:
+            self.context.logger.error(
+                f"Paper trade on {where} has no average fill: its order book could not be read."
+            )
+            return None, SKIP_ORDERBOOK_UNAVAILABLE
+        asks = book.get("asks") or []
         fills = fill_from_asks(asks, amount)
         if fills is None:
             self.context.logger.error(
                 f"Paper trade of ${amount:.4f} on {where} is more than the book's "
                 f"asks can fill: {asks}"
             )
-            return None
-        return PaperTrade(
+            return None, SKIP_ORDER_IMPOSSIBLE
+        trade = PaperTrade(
             token_id=token_id,
             outcome_index=self.outcome_index,
             side=outcome,
@@ -459,6 +462,7 @@ class PolymarketBetPlacementBehaviour(
             best_ask=self.best_ask(asks),
             fills=fills,
         )
+        return trade, ""
 
     def _duplicate_order_matched(self, error_msg: str) -> Generator[None, None, bool]:
         """Whether the earlier attempt behind a "Duplicated" answer was matched.

@@ -28,6 +28,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PAPER_TRADES_FILE,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
+    SKIP_ORDERBOOK_UNAVAILABLE,
     SKIP_ORDER_IMPOSSIBLE,
     SKIP_ORDER_NOT_FILLED,
 )
@@ -1511,7 +1512,7 @@ class TestPolymarketBetPlacementBehaviour:
 
 PAPER_SIZE = 100_000_000
 QUOTE = {"price": 0.6, "fee_usd": 1.2345671}
-# Listed worst first, as the CLOB lists asks; a 100 pUSD buy takes 60 + 100 + 25 shares.
+# Listed worst first, as the CLOB lists asks.
 BOOK = {
     "asks": [
         {"price": "0.60", "size": "200"},
@@ -1781,7 +1782,6 @@ class TestPolymarketBetPlacementPaper:
     @pytest.mark.parametrize(
         "book",
         [
-            None,
             {"asks": []},
             {"bids": []},
             SHORT_BOOK,
@@ -1789,12 +1789,62 @@ class TestPolymarketBetPlacementPaper:
         ],
     )
     def test_bet_placement_paper_book_cannot_fill_skips(self, tmp_path, book) -> None:  # type: ignore[no-untyped-def]
-        """A book whose asks cannot cover the size, or cannot be read, gives no trade."""
+        """A book whose asks cannot cover the size gives no trade."""
         behaviour, payload, _ = _run_paper(tmp_path, book=book)
 
         assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
         assert _stored(tmp_path) is None
         behaviour.update_bet_transaction_information.assert_not_called()
+
+    def test_bet_placement_paper_unreadable_book_skips_as_unavailable(  # type: ignore[no-untyped-def]
+        self, tmp_path
+    ) -> None:
+        """A book that cannot be read gives no trade, skipped as an unavailable book."""
+        behaviour, payload, _ = _run_paper(tmp_path, book=None)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert _stored(tmp_path) is None
+        _, reason = behaviour._record_market_skipped.call_args[0]
+        assert reason == SKIP_ORDERBOOK_UNAVAILABLE
+
+    @pytest.mark.parametrize(
+        "book, fills",
+        [
+            (
+                {
+                    "asks": [
+                        {"price": "0.5", "size": "0"},
+                        {"price": "0", "size": "50"},
+                        {"price": "0.5", "size": "200"},
+                    ]
+                },
+                [{"price": 0.5, "shares": 200.0}],
+            ),
+            (
+                {
+                    "asks": [
+                        {"price": "0.5", "size": "122"},
+                        {"price": "0.49", "size": "60"},
+                        {"price": "0.16", "size": "60"},
+                    ]
+                },
+                [
+                    {"price": 0.16, "shares": 60.0},
+                    {"price": 0.49, "shares": 60.0},
+                    {"price": 0.5, "shares": pytest.approx(122.0)},
+                ],
+            ),
+        ],
+        ids=["empty_levels_skipped", "book_exactly_as_deep_as_the_size"],
+    )
+    def test_bet_placement_paper_fills_only_levels_with_shares(  # type: ignore[no-untyped-def]
+        self, tmp_path, book, fills
+    ) -> None:
+        """Empty levels are not walked, and a book exactly as deep as the size fills it."""
+        _, payload, _ = _run_paper(tmp_path, book=book)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert _stored(tmp_path)[0]["fills"] == fills
 
     def test_bet_placement_paper_book_exactly_filled_at_one_level(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A size the best ask covers exactly fills at that price, one level."""
