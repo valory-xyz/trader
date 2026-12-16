@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, Generator, List, Optional
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     MALFORMED_RECORD_ERRORS,
+    PAPER_TRADES_FILE,
     apply_resolutions,
     read_paper_store,
     write_paper_store,
@@ -83,7 +84,9 @@ def resolve_paper_predictions(
             if record.get("resolution") is None
         }
     except MALFORMED_RECORD_ERRORS as e:
-        logger.error(f"Paper resolutions: could not read {store_path}: {e!r}")
+        logger.error(
+            f"Paper resolutions: could not read {store_path / PAPER_TRADES_FILE}: {e!r}"
+        )
         return False
     if not unresolved:
         return True
@@ -131,7 +134,9 @@ def resolve_paper_predictions(
     try:
         resolved, unpriced = apply_resolutions(store, final_prices, timestamp)
     except MALFORMED_RECORD_ERRORS as e:
-        logger.error(f"Paper resolutions: could not read {store_path}: {e!r}")
+        logger.error(
+            f"Paper resolutions: could not read {store_path / PAPER_TRADES_FILE}: {e!r}"
+        )
         return False
     for market_id in unpriced:
         logger.warning(
