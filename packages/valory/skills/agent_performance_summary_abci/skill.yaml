@@ -10,7 +10,7 @@ fingerprint:
   achievements_checker/__init__.py: bafybeih7da3glbp2ljghlw4ign2dxotwwkzrrnj4m5yq27zb6osyfutva4
   achievements_checker/base.py: bafybeiegrcxb3d3ivpzm4lsud7kcypphl54yukjuecqlffrkzwdjawrth4
   achievements_checker/bet_payout_checker.py: bafybeigsp2x2j3zkt7mpazotc4mg3ll7ijtr7bmgxcz6wn7rlzqdnmasrm
-  activity_goal.py: bafybeihiwun66ghnbcrbdh4thboza4ao37hklvejrlcfvcmmrvni6eag4u
+  activity_goal.py: bafybeifzuutkevrkk2s74zv3afhaphy3lfwnsfzzoujeqe57txzkss3lpi
   behaviours.py: bafybeicdgbucypb3ldko3cgiu5trq4wqa2pf2gqxatpiify7xca2ii6tbe
   dialogues.py: bafybeignoeakzaf7nmdnsjhnjoga3ks6z424qcwmzkol3kikawhnxf6zju
   feed.py: bafybeicljeuw5uevp3sow2fzfrowm5sq4ur6hviiwu6bofqpw4zn73d6mu
@@ -24,8 +24,8 @@ fingerprint:
   graph_tooling/requests.py: bafybeifokaz7wyuxowe6yaajaad265vgh3ki7oyfh3b7y7m3suxahkhnae
   handlers.py: bafybeic2zwbuhwmeb4usj33yn52ymdujoahw5g6uqo3cwilzapeyucqri4
   models.py: bafybeifjboo6sh5p4ozl2ys6pfetup3h3sb2qphy67xhenlsrugpm245ii
-  paper_resolutions.py: bafybeibk62mnhxcvee4imped7vambzou2h5dou63ocw3wxvhywgs56fyya
-  paper_trades.py: bafybeieq3coh33xtpubr5pze6ivoy3ffoyxlj3pdoojdqbsvn6kvehvxzi
+  paper_resolutions.py: bafybeiefuviqxsvcmyihzlsydlhylzwitrqhreubdfbs3h6u3c53kr6b3i
+  paper_trades.py: bafybeie6uv7pn4ves4u2aacwc7zeo4o4i3lb55b5ag42fk7uiu7s37dlj4
   payloads.py: bafybeigp52f7hcfpzmoinznqt5run3ha4vpsaaoccgvmo5skmze7flupnm
   rounds.py: bafybeien3ggbtbjigfkuzv3yadnusifrg7htnk6ialmwkd3o464oughh6i
   tests/__init__.py: bafybeibrmret5n6j7oz42ahs3hhfgmr46diwtffrccjzs7z4bcj6bcbtqy
@@ -47,8 +47,8 @@ fingerprint:
   tests/test_feed.py: bafybeiaumkgwfwfoadhkmukagzqe4vsadr6usq76xbomkhybefizj2rje4
   tests/test_handlers.py: bafybeifwy6eznnbu3wbgnsytjql4cifhwrx253fi4xj2v6epo7sfk6ihru
   tests/test_models.py: bafybeicdpzcb3qwwwigbxndojhbpaqrjyitglbv6qt4qc3n4vlfqq4lwmu
-  tests/test_paper_resolutions.py: bafybeidwfvzwixx7ycwmxf2zu2mew4ycxhlsjvk5hv3fabrtthq4rkvski
-  tests/test_paper_trades.py: bafybeigcubjv2ncl3qsg4rrg2scwslyuhnjdpgzdw3r6wyigtazv4qksam
+  tests/test_paper_resolutions.py: bafybeiedt26st5a4nncfkn644hwdpwvrnfjudcmjenflrgbwefluv6dsnm
+  tests/test_paper_trades.py: bafybeigshh4coscwkzeayhpohqxmrweco4fa7ndfplihcaawnl3apyuxry
   tests/test_payloads.py: bafybeiet4tbmqjf7h23huifwpephtjtx4jwrcapt2kibmkl2oyeclgiggy
   tests/test_rounds.py: bafybeicrddacjku5s6h5wn3b6up552qchk7avkfputkqeuj7zcwwcb7jou
   tests/test_save_performance_summary.py: bafybeiecy6km36y2fh5oxlkimhjue7ryhlkbfx5i53xks7ta5wzah2vdiu

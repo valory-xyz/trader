@@ -22,7 +22,7 @@ fingerprint:
   tests/test_handlers.py: bafybeia77q4mxf2t4pkf5whbuxlsffj6uibxkhk76h7gjtlhzxw5w3zkee
   tests/test_models.py: bafybeibvkw4a6o6iqfneqk64kqyhzr7ult5yttsv72qx7xdlsgytlhn36u
   tests/test_no_staking_cycle.py: bafybeidgad7rwxpgc4qusmnz5phfyjnnbki653am6vyqc6zvisnl2mydqa
-  tests/test_paper_trading_cycle.py: bafybeielstitwtd2iscv6ew4yzlzwk6q5va2pgi4yqiujufnjkbokfdagm
+  tests/test_paper_trading_cycle.py: bafybeid72sdaq4hohjd3cmymxskfis4fbt7j2aoaisbuzwn2xifkdifgo4
   ui-build/omenstrat/README.md: bafybeiccodprvjsh5ejknb7iixrmfvz7igogs57mbkwmeiyq34m2xw22py
   ui-build/omenstrat/assets/index-DNMr_pWR.js: bafybeidrkrdrelma2gruya4o2e66hr5vkm3xmr5iumrxahxjg7rc4zljfy
   ui-build/omenstrat/favicon.ico: bafybeifxjqwpttoghgfbukdabbbex2etjr2x6j274fckatcttdqiduczzm
@@ -49,14 +49,14 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeig7vuemb4f7sra4gjuzzr2l4anwvoroy6yajzgaepkp5i427rxusa
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeihnjqpgphf7tzqmusoq2fe6al5qj4s2hkkrvfnxd4jaqsqey2ebiu
+- valory/decision_maker_abci:0.1.0:bafybeicorhth7pwopx7lopuchqulk67vkpspsw6gfrdbct7rn34wskt6p4
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeifyyywj3q4niakqgrreli6mm7o4hlsrw6l5fvddyzl5mtxmoe2rzm
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeievszki7h7mfa3qtbw5rq3mjq42eis6hat57d5tmxneiqoidae65a
+- valory/check_stop_trading_abci:0.1.0:bafybeigsyj7spyvvwjtgs2afseqjmbro2l3hc54xmpgkkhgvei23ai3gda
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
-- valory/chatui_abci:0.1.0:bafybeibhs3sgw2lwrbbhj4stywfvtwhlfczwybw3fbmd2nbb4w4dmxnjdm
-- valory/agent_performance_summary_abci:0.1.0:bafybeia7ngiilw5dwwyun6sjuseqe5y7y5hsiemt6rpqt3uoozcbvx7h74
+- valory/chatui_abci:0.1.0:bafybeifgnh2b7fp7fe7q77upbow7v3ppjwoggv7g7lespce5aytgxlxaqy
+- valory/agent_performance_summary_abci:0.1.0:bafybeicqjm66zqyh2xfbmmyucxuogtnukzcalphoz4gmuqv3hwzrngxvzq
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 behaviours:
   main:
