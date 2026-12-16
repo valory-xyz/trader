@@ -93,7 +93,7 @@ LIVENESS_RATIO_SCALE_FACTOR = 10**18
 REQUIRED_MECH_REQUESTS_SAFETY_MARGIN = 1
 
 
-# Mirrors the kelly_criterion custom's ``DEFAULT_N_BETS``.
+# Kelly's ``n_bets`` when the strategies kwargs do not set it.
 KELLY_DEFAULT_N_BETS = 1
 KELLY_STRATEGIES = frozenset(
     {
@@ -124,9 +124,6 @@ def _non_negative_int_kwarg(kwargs: Dict[str, Any], key: str, default: int) -> i
 def strategy_min_bankroll(strategy: Any, kwargs: Dict[str, Any]) -> int:
     """Return the bankroll paper mode requires before asking ``strategy`` to size a trade.
 
-    For Kelly this is a conservative cut-off, not a limit Kelly enforces: it
-    can size a trade from less.
-
     :param strategy: the active trading strategy's name.
     :param kwargs: the strategies kwargs, with the chat UI's bet sizes applied.
     :return: the bankroll, in the collateral's base units.
@@ -134,6 +131,7 @@ def strategy_min_bankroll(strategy: Any, kwargs: Dict[str, Any]) -> int:
     min_bet = kwargs["absolute_min_bet_size"]
     need = min_bet
     if strategy in KELLY_STRATEGIES:
+        # A conservative cut-off: Kelly itself can size a trade from less.
         need = _non_negative_int_kwarg(kwargs, "n_bets", KELLY_DEFAULT_N_BETS) * min_bet
     elif strategy in FIXED_BET_STRATEGIES:
         bet = _non_negative_int_kwarg(kwargs, "bet_amount", min_bet)
@@ -378,13 +376,12 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestM
     def _paper_budget_blocks_trading(self) -> Generator[None, None, bool]:
         """Return whether the paper budget left is below the strategy's minimum bankroll plus the fee bound, or cannot tell.
 
-        Resolutions are filled in first, so with reinvest on a payout can reopen the gate.
-
         :return: whether the cycle must stop before its mech request.
         :yield: framework yields around the Gamma lookups.
         """
         if not is_paper_trading(self.params):
             return False
+        # Resolve first, so a payout returned by reinvesting can reopen the gate.
         yield from resolve_paper_predictions(
             self.params.store_path,
             self.send_polymarket_request,

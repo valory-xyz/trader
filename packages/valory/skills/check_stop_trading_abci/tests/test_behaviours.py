@@ -978,8 +978,9 @@ class TestComputeStopTradingPaperBudget:
         gamma: Optional[Dict[str, Any]] = None,
         chatui: Optional[ChatuiConfig] = None,
         strategies_kwargs: Optional[Dict[str, Any]] = None,
+        staking_state: StakingState = StakingState.UNSTAKED,
     ) -> Tuple[Any, MagicMock, MagicMock]:
-        """Run the gate on an unstaked service whose activity check would trade.
+        """Run the gate on a service whose activity check would trade.
 
         :param tmp_path: the agent's store path.
         :param paper_trading: the paper mode flag as configured.
@@ -989,11 +990,12 @@ class TestComputeStopTradingPaperBudget:
         :param gamma: the Polymarket answers by request type; by default no market is closed.
         :param chatui: the chat UI config; by default Kelly, as configured.
         :param strategies_kwargs: strategies kwargs besides ``absolute_min_bet_size``.
+        :param staking_state: the service's staking state; unstaked by default.
         :return: the gate result, the context and the activity check.
         """
         behaviour = object.__new__(CheckStopTradingBehaviour)
         behaviour._staking_kpi_request_count = 0
-        behaviour._service_staking_state = StakingState.UNSTAKED
+        behaviour._service_staking_state = staking_state
         mock_context = MagicMock()
         mock_context.params.disable_trading = False
         mock_context.params.stop_trading_if_staking_kpi_met = False
@@ -1058,6 +1060,20 @@ class TestComputeStopTradingPaperBudget:
         result, _, activity = self._compute(tmp_path, True, 10_000_000)
 
         assert result.stop is True
+        activity.assert_not_called()
+
+    def test_stop_trading_paper_budget_spent_stops_a_staked_service_too(
+        self, tmp_path: Path
+    ) -> None:
+        """A spent budget stops a staked service's mech requests as well, its activity target unread."""
+        self._spend(tmp_path, 9_000_000, 500_001)
+
+        result, _, activity = self._compute(
+            tmp_path, True, 10_000_000, staking_state=StakingState.STAKED
+        )
+
+        assert result.stop is True
+        assert (result.activity_target_met, result.epoch_start) == (False, None)
         activity.assert_not_called()
 
     @pytest.mark.parametrize("reinvest, stop", [(True, False), (False, True)])
