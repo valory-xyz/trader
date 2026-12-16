@@ -49,8 +49,8 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeieijl4msd6mg3m3emz4hup4yajoxqah6b2aeuywzf2wxpelaxzsvm
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeihfkdyyqilau72eerobsrhllz3spty4mnbch3wxy5i5sil4cwsfrq
+- valory/decision_maker_abci:0.1.0:bafybeicas3xfxoypk6gnxjywitjqn6x7kxuijmo3h6w6bgnm55qeiaotlm
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeidtjjhxjdrmgleljoj5w5upnj5wtjbjlnrhyjqqnfz4xv37xc2pcm
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/check_stop_trading_abci:0.1.0:bafybeih63qpgwzgbfvaco66x7xb5n423sni4bntxulkbftv6lwbshlmjdu
