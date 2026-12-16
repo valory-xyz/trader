@@ -58,7 +58,7 @@ def final_outcome_prices(market: Any) -> Optional[List[float]]:
 
 
 def resolve_paper_predictions(
-    store_path: Path, send: PolymarketSender, logger: Logger
+    store_path: Path, send: PolymarketSender, timestamp: int, logger: Logger
 ) -> Generator[None, None, None]:
     """Fill in the resolutions of stored predictions whose markets have resolved.
 
@@ -66,6 +66,7 @@ def resolve_paper_predictions(
 
     :param store_path: directory containing the store.
     :param send: sends one request to the Polymarket connection and returns its answer.
+    :param timestamp: the synced time of this cycle, stored with each resolution.
     :param logger: where to report a failed lookup or write.
     :yield: framework yields around the Gamma requests.
     """
@@ -115,7 +116,7 @@ def resolve_paper_predictions(
             )
             continue
         final_prices[market_id] = prices
-    resolved, unpriced = apply_resolutions(store, final_prices)
+    resolved, unpriced = apply_resolutions(store, final_prices, timestamp)
     for market_id in unpriced:
         logger.warning(
             f"Paper resolutions: market {market_id}'s final prices miss the traded outcome."

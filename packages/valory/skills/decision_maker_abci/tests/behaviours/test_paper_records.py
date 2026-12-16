@@ -50,6 +50,9 @@ from packages.valory.skills.mech_interact_abci.states.base import (
 PRICE_TOKEN = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
 MECH = "0xmech"
 RESULT = '{"p_yes": 0.7, "p_no": 0.3, "confidence": 0.8, "info_utility": 0.5}'
+# A marketplace request id: ``requestId`` stays 0 and the id is in ``requestIds``.
+REQUEST_ID = 0x2FD8AFCA
+DELIVERY_RATE = 10_000
 
 
 def _bet() -> Bet:
@@ -74,7 +77,11 @@ def _bet() -> Bet:
 def _response(**overrides: Any) -> MechInteractionResponse:
     """A mech response carrying a usable forecast."""
     fields: Dict[str, Any] = dict(
-        requestId=7, result=RESULT, mech_address=MECH, nonce="n"
+        requestId=0,
+        requestIds=[REQUEST_ID],
+        result=RESULT,
+        mech_address=MECH,
+        nonce="n",
     )
     fields.update(overrides)
     return MechInteractionResponse(**fields)
@@ -84,17 +91,24 @@ def _synced(
     responses: List[MechInteractionResponse],
     payment_type: Optional[str] = PaymentType.TOKEN_USDC.value,
     tool: Any = "prediction-online",
-    price: Optional[int] = 10_000,
+    delivery_rate: int = DELIVERY_RATE,
+    legacy_price: Optional[int] = None,
     period: int = 3,
 ) -> MagicMock:
-    """Synchronized data for one prediction."""
+    """Synchronized data for one prediction from a marketplace mech."""
     synced = MagicMock(
         mech_responses=responses,
-        is_mech_price_set=price is not None,
-        mech_price=price,
+        is_mech_price_set=legacy_price is not None,
+        mech_price=legacy_price or 0,
         period_count=period,
         mechs_info=(
-            [MagicMock(address=MECH.upper(), payment_type=payment_type)]
+            [
+                MagicMock(
+                    address=MECH.upper(),
+                    payment_type=payment_type,
+                    max_delivery_rate=delivery_rate,
+                )
+            ]
             if payment_type is not None
             else []
         ),
@@ -180,9 +194,9 @@ def test_skip_records_the_prediction_with_its_reason(tmp_path: Path) -> None:
     (record,) = _predictions(tmp_path)
     assert record["timestamp"] == 99
     assert record["request"] == {
-        "id": 7,
+        "id": hex(REQUEST_ID),
         "tool": "prediction-online",
-        "price": 10_000,
+        "price": DELIVERY_RATE,
         "mech_address": MECH,
         "result": RESULT,
         "payment_token": PRICE_TOKEN,
@@ -264,7 +278,7 @@ def test_payment_token_follows_the_mech_payment_type(
 
 def test_no_mech_response_records_an_empty_request(tmp_path: Path) -> None:
     """Without a mech response the request and forecast are left empty."""
-    _skip(tmp_path, _synced([], price=None, tool=ValueError("unset")))
+    _skip(tmp_path, _synced([], tool=ValueError("unset")))
 
     (record,) = _predictions(tmp_path)
     assert record["request"] == {
@@ -276,6 +290,48 @@ def test_no_mech_response_records_an_empty_request(tmp_path: Path) -> None:
         "payment_token": None,
     }
     assert record["prediction"] is None
+
+
+@pytest.mark.parametrize(
+    ("response", "synced", "price"),
+    [
+        (
+            {"charged_delivery_rate": 7_000},
+            {"delivery_rate": DELIVERY_RATE},
+            7_000,
+        ),
+        ({}, {"delivery_rate": DELIVERY_RATE}, DELIVERY_RATE),
+        ({}, {"delivery_rate": 0, "legacy_price": 5}, 5),
+        ({}, {"payment_type": None, "legacy_price": 5}, 5),
+        ({}, {"delivery_rate": 0, "legacy_price": 0}, None),
+        ({}, {"payment_type": None}, None),
+    ],
+)
+def test_price_is_what_the_request_was_charged(
+    tmp_path: Path, response: Dict[str, Any], synced: Dict[str, Any], price: Any
+) -> None:
+    """The charged rate, else the mech's delivery rate, else a legacy mech's set price."""
+    _skip(tmp_path, _synced([_response(**response)], **synced))
+
+    assert _predictions(tmp_path)[0]["request"]["price"] == price
+
+
+@pytest.mark.parametrize(
+    ("ids", "price_id", "expected"),
+    [
+        ([REQUEST_ID, 9], 0, hex(REQUEST_ID)),
+        (["0xabc"], 0, "0xabc"),
+        ([], 7, "0x7"),
+        ([], 0, None),
+    ],
+)
+def test_request_id_is_the_marketplace_id(
+    tmp_path: Path, ids: List[Any], price_id: int, expected: Optional[str]
+) -> None:
+    """The marketplace id in ``requestIds`` is stored, as hex; a legacy ``requestId`` otherwise."""
+    _skip(tmp_path, _synced([_response(requestIds=ids, requestId=price_id)]))
+
+    assert _predictions(tmp_path)[0]["request"]["id"] == expected
 
 
 @pytest.mark.parametrize(

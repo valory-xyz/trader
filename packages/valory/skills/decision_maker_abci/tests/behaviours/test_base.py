@@ -967,7 +967,7 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
     ) -> None:
         """In paper mode the bankroll is the budget left, payouts in when reinvesting; native is still read."""
         trade = paper_trade(size=100_000_000, fee=1_500_000)
-        resolution = {"outcome_prices": [1.0, 0.0], "payout": 250}
+        resolution = {"timestamp": 1, "outcome_prices": [1.0, 0.0], "payout": 250}
         store = paper_store(paper_prediction(trade, resolution=resolution))
         (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps(store))
         self.behaviour.params.paper_trading = True

@@ -386,7 +386,10 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestM
         if not is_paper_trading(self.params):
             return False
         yield from resolve_paper_predictions(
-            self.params.store_path, self.send_polymarket_request, self.context.logger
+            self.params.store_path,
+            self.send_polymarket_request,
+            self.synced_timestamp,
+            self.context.logger,
         )
         paper_budget = read_paper_budget(
             self.params.store_path,

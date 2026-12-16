@@ -43,6 +43,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     record_paper_ranking,
 )
 from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
+    RESOLVED_AT,
     paper_prediction,
     paper_store,
     paper_trade,
@@ -119,14 +120,33 @@ def test_read_paper_store_rejects_a_trade_field_of_the_wrong_type(
         paper_store(paper_prediction(resolution={"payout": 1})),
         paper_store(
             paper_prediction(
-                paper_trade(), resolution={"outcome_prices": [1, 0], "payout": -1}
+                paper_trade(),
+                resolution={
+                    "timestamp": RESOLVED_AT,
+                    "outcome_prices": [1, 0],
+                    "payout": -1,
+                },
             )
         ),
         paper_store(
-            paper_prediction(resolution={"outcome_prices": [1, 0], "payout": 1})
+            paper_prediction(
+                resolution={
+                    "timestamp": RESOLVED_AT,
+                    "outcome_prices": [1, 0],
+                    "payout": 1,
+                }
+            )
         ),
         paper_store(
-            paper_prediction(paper_trade(), resolution={"outcome_prices": [1, 0]})
+            paper_prediction(
+                paper_trade(),
+                resolution={"timestamp": RESOLVED_AT, "outcome_prices": [1, 0]},
+            )
+        ),
+        paper_store(
+            paper_prediction(
+                paper_trade(), resolution={"outcome_prices": [1, 0], "payout": 1}
+            )
         ),
         paper_store(paper_prediction(paper_trade(), reason="no trade")),
         paper_store(paper_prediction(reason=None)),
@@ -256,7 +276,7 @@ def test_is_paper_reinvesting_needs_exactly_true(params: Any, expected: bool) ->
 
 def _resolved(payout: int) -> Dict[str, Any]:
     """A resolution paying ``payout``."""
-    return {"outcome_prices": [1.0, 0.0], "payout": payout}
+    return {"timestamp": RESOLVED_AT, "outcome_prices": [1.0, 0.0], "payout": payout}
 
 
 @pytest.mark.parametrize(
@@ -275,7 +295,9 @@ def test_read_paper_budget_charges_trades_and_returns_payouts_when_reinvesting(
                 paper_trade(size=40_000_000, fee=0), resolution=_resolved(50)
             ),
             paper_prediction(),
-            paper_prediction(resolution={"outcome_prices": [0.0, 1.0]}),
+            paper_prediction(
+                resolution={"timestamp": RESOLVED_AT, "outcome_prices": [0.0, 1.0]}
+            ),
         ),
     )
     logger = MagicMock()
@@ -319,7 +341,9 @@ def test_resolved_predictions_with_and_without_a_trade_are_read(tmp_path: Path) 
     """A resolved trade carries its payout; a resolved prediction with no trade carries none."""
     store = paper_store(
         paper_prediction(paper_trade(), resolution=_resolved(5)),
-        paper_prediction(resolution={"outcome_prices": [1.0, 0.0]}),
+        paper_prediction(
+            resolution={"timestamp": RESOLVED_AT, "outcome_prices": [1.0, 0.0]}
+        ),
     )
     _write(tmp_path, store)
 
@@ -338,14 +362,14 @@ def test_apply_resolutions_pays_shares_at_the_final_price() -> None:
         paper_prediction(paper_trade(outcome_index=-1)),
     )
 
-    resolved, unpriced = apply_resolutions(store, {"m1": [1.0, 0.0]})  # type: ignore[arg-type]
+    resolved, unpriced = apply_resolutions(store, {"m1": [1.0, 0.0]}, RESOLVED_AT)  # type: ignore[arg-type]
 
     assert (resolved, unpriced) == (3, ["m1", "m1"])
     resolutions = [record["resolution"] for record in store["predictions"]]
     assert resolutions == [
-        {"outcome_prices": [1.0, 0.0], "payout": 100_000_000},
-        {"outcome_prices": [1.0, 0.0], "payout": 0},
-        {"outcome_prices": [1.0, 0.0]},
+        {"timestamp": RESOLVED_AT, "outcome_prices": [1.0, 0.0], "payout": 100_000_000},
+        {"timestamp": RESOLVED_AT, "outcome_prices": [1.0, 0.0], "payout": 0},
+        {"timestamp": RESOLVED_AT, "outcome_prices": [1.0, 0.0]},
         None,
         _resolved(7),
         None,

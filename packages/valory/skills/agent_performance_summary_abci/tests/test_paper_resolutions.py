@@ -35,6 +35,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PAPER_TRADES_FILE,
 )
 from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
+    RESOLVED_AT,
     paper_prediction,
     paper_store,
     paper_trade,
@@ -123,7 +124,7 @@ def test_resolve_paper_predictions_fills_in_resolved_markets(tmp_path: Path) -> 
     )
     logger = MagicMock()
 
-    _run(resolve_paper_predictions(tmp_path, send, logger))
+    _run(resolve_paper_predictions(tmp_path, send, RESOLVED_AT, logger))
 
     assert sent[0]["params"] == {"market_ids": ["m1", "m2", "m3", "m4", "m5"]}
     assert sorted(payload["params"]["slug"] for payload in sent[1:]) == [
@@ -133,7 +134,7 @@ def test_resolve_paper_predictions_fills_in_resolved_markets(tmp_path: Path) -> 
     ]
     resolutions = [record["resolution"] for record in _stored(tmp_path)["predictions"]]
     assert resolutions == [
-        {"outcome_prices": [1.0, 0.0], "payout": 100_000_000},
+        {"timestamp": RESOLVED_AT, "outcome_prices": [1.0, 0.0], "payout": 100_000_000},
         None,
         None,
         None,
@@ -159,7 +160,7 @@ def test_resolve_paper_predictions_caps_the_lookups_per_pass(tmp_path: Path) -> 
         {"check_closed_markets": {"closed_ids": ids}, "fetch_market": FINAL}, sent
     )
 
-    _run(resolve_paper_predictions(tmp_path, send, MagicMock()))
+    _run(resolve_paper_predictions(tmp_path, send, RESOLVED_AT, MagicMock()))
 
     assert len(sent) == 1 + MAX_MARKET_LOOKUPS
     unresolved = [
@@ -170,7 +171,7 @@ def test_resolve_paper_predictions_caps_the_lookups_per_pass(tmp_path: Path) -> 
     assert len(unresolved) == len(ids) - MAX_MARKET_LOOKUPS
 
     for _ in range(len(ids)):
-        _run(resolve_paper_predictions(tmp_path, send, MagicMock()))
+        _run(resolve_paper_predictions(tmp_path, send, RESOLVED_AT, MagicMock()))
 
     assert all(record["resolution"] for record in _stored(tmp_path)["predictions"])
 
@@ -186,7 +187,10 @@ def test_resolve_paper_predictions_failed_check_changes_nothing(
 
     _run(
         resolve_paper_predictions(
-            tmp_path, _sender({"check_closed_markets": answer}, []), logger
+            tmp_path,
+            _sender({"check_closed_markets": answer}, []),
+            RESOLVED_AT,
+            logger,
         )
     )
 
@@ -207,7 +211,7 @@ def test_resolve_paper_predictions_failed_lookup_changes_nothing(
     )
     logger = MagicMock()
 
-    _run(resolve_paper_predictions(tmp_path, send, logger))
+    _run(resolve_paper_predictions(tmp_path, send, RESOLVED_AT, logger))
 
     assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
     assert "lookup of market m1 (will-it-rain) failed" in str(logger.warning.call_args)
@@ -219,7 +223,11 @@ def test_resolve_paper_predictions_failed_lookup_changes_nothing(
     [
         None,
         "{",
-        paper_store(paper_prediction(resolution={"outcome_prices": [1.0, 0.0]})),
+        paper_store(
+            paper_prediction(
+                resolution={"timestamp": RESOLVED_AT, "outcome_prices": [1.0, 0.0]}
+            )
+        ),
     ],
 )
 def test_resolve_paper_predictions_has_nothing_to_ask(
@@ -230,7 +238,9 @@ def test_resolve_paper_predictions_has_nothing_to_ask(
         _write(tmp_path, content)
     sent: List[Dict[str, Any]] = []
 
-    _run(resolve_paper_predictions(tmp_path, _sender({}, sent), MagicMock()))
+    _run(
+        resolve_paper_predictions(tmp_path, _sender({}, sent), RESOLVED_AT, MagicMock())
+    )
 
     assert sent == []
 
@@ -253,6 +263,6 @@ def test_resolve_paper_predictions_failed_write_is_logged(tmp_path: Path) -> Non
             "packages.valory.skills.agent_performance_summary_abci.paper_resolutions.write_paper_store",
             failing_write,
         )
-        _run(resolve_paper_predictions(tmp_path, send, logger))
+        _run(resolve_paper_predictions(tmp_path, send, RESOLVED_AT, logger))
 
     logger.error.assert_called_once()

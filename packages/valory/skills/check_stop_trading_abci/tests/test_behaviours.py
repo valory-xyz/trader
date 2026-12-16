@@ -961,6 +961,8 @@ FINAL_MARKET = {"closed": True, "outcomePrices": '["1", "0"]'}
 
 
 MIN_BET = 1_000_000
+# The synced time of the cycle the gate runs in.
+SYNCED_AT = 1_791_500_000
 
 
 class TestComputeStopTradingPaperBudget:
@@ -1027,6 +1029,12 @@ class TestComputeStopTradingPaperBudget:
                 new_callable=PropertyMock,
                 return_value=False,
             ),
+            patch.object(
+                type(behaviour),
+                "synced_timestamp",
+                new_callable=PropertyMock,
+                return_value=SYNCED_AT,
+            ),
             patch.object(behaviour, "_compute_activity_status", activity),
             patch.object(behaviour, "_prune_unstaked_trades"),
         ):
@@ -1070,7 +1078,9 @@ class TestComputeStopTradingPaperBudget:
         assert result.stop is stop
         assert activity.called is not stop
         stored = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())
-        assert stored["predictions"][0]["resolution"]["payout"] == 22_857_142
+        resolution = stored["predictions"][0]["resolution"]
+        assert resolution["payout"] == 22_857_142
+        assert resolution["timestamp"] == SYNCED_AT
 
     def test_stop_trading_paper_budget_zero(self, tmp_path: Path) -> None:
         """The default budget of 0 stops every cycle."""

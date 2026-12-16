@@ -26,6 +26,8 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
     PaperTrade,
 )
 
+# The synced time of the cycle that found a paper prediction resolved.
+RESOLVED_AT = 1_791_400_000
 SAFE_ADDRESS = "0xSafeAddress"
 SAFE_ADDRESS_LOWER = "0xsafeaddress"
 

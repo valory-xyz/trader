@@ -103,6 +103,7 @@ from packages.valory.skills.mech_interact_abci.payment_types import (
     PaymentType,
 )
 from packages.valory.skills.mech_interact_abci.states.base import (
+    MechInfo,
     MechInteractionResponse,
 )
 from packages.valory.skills.mech_interact_abci.utils import loads_bounded
@@ -677,40 +678,70 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         :param response: the mech's response, or ``None`` when there was none.
         :return: the request's id, tool, price, mech, raw result and payment token.
         """
-        synced = self.synchronized_data
-        mech_address = response.mech_address if response is not None else None
         try:
-            tool: Optional[str] = synced.mech_tool
+            tool: Optional[str] = self.synchronized_data.mech_tool
         except ValueError:
             tool = None
+        mech_address = response.mech_address if response is not None else None
+        mech = self._paper_mech_info(mech_address)
         return {
-            "id": response.requestId if response is not None else None,
+            "id": _paper_request_id(response),
             "tool": tool,
-            "price": synced.mech_price if synced.is_mech_price_set else None,
+            "price": self._paper_price(response, mech),
             "mech_address": mech_address,
             "result": response.result if response is not None else None,
-            "payment_token": self._paper_payment_token(mech_address),
+            "payment_token": self._paper_payment_token(mech),
         }
 
-    def _paper_payment_token(self, mech_address: Optional[str]) -> Optional[str]:
-        """Return the address of the token ``mech_address`` is paid in.
+    def _paper_mech_info(self, mech_address: Optional[str]) -> Optional[MechInfo]:
+        """Return the marketplace entry of the mech at ``mech_address``, if listed.
 
         :param mech_address: the mech that answered.
-        :return: the price token for token payment, the zero address for native
-            payment, else ``None``.
+        :return: its entry in ``mechs_info``, or ``None``.
         """
         if mech_address is None:
             return None
-        payment_type = next(
+        return next(
             (
-                mech.payment_type
+                mech
                 for mech in self.synchronized_data.mechs_info
                 if mech.address.lower() == mech_address.lower()
             ),
             None,
         )
+
+    def _paper_price(
+        self, response: Optional[MechInteractionResponse], mech: Optional[MechInfo]
+    ) -> Optional[int]:
+        """Return what the request was charged, in base units of its payment token.
+
+        :param response: the mech's response, or ``None`` when there was none.
+        :param mech: the answering mech's marketplace entry, if listed.
+        :return: the charged delivery rate, else the mech's delivery rate, else a
+            legacy mech's set price; ``None`` when none is known.
+        """
+        if response is None:
+            return None
+        if response.charged_delivery_rate is not None:
+            return response.charged_delivery_rate
+        if mech is not None and mech.max_delivery_rate > 0:
+            return mech.max_delivery_rate
+        synced = self.synchronized_data
+        if synced.is_mech_price_set and synced.mech_price > 0:
+            return synced.mech_price
+        return None
+
+    def _paper_payment_token(self, mech: Optional[MechInfo]) -> Optional[str]:
+        """Return the address of the token ``mech`` is paid in.
+
+        :param mech: the answering mech's marketplace entry, if listed.
+        :return: the price token for token payment, the zero address for native
+            payment, else ``None``.
+        """
+        if mech is None:
+            return None
         try:
-            asset = PAYMENT_ASSETS[PaymentType(payment_type)]
+            asset = PAYMENT_ASSETS[PaymentType(mech.payment_type)]
         except (KeyError, ValueError):
             return None
         return ZERO_ADDRESS if asset == NATIVE_ASSET else self.params.price_token
@@ -1408,6 +1439,22 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
 
         except Exception as e:
             self.context.logger.warning(f"Could not update bet strategy: {e}")
+
+
+def _paper_request_id(response: Optional[MechInteractionResponse]) -> Optional[str]:
+    """Return the id of the request behind ``response``, as hex.
+
+    The marketplace leaves ``requestId`` at 0 and carries the id in ``requestIds``.
+
+    :param response: the mech's response, or ``None``.
+    :return: the request id, or ``None`` when there is none.
+    """
+    if response is None:
+        return None
+    raw = response.requestIds[0] if response.requestIds else response.requestId
+    if isinstance(raw, int):
+        return hex(raw) if raw else None
+    return str(raw) or None
 
 
 def parse_prediction(result: str) -> PredictionResponse:

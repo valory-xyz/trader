@@ -1155,7 +1155,14 @@ def test_paper_mode_stores_the_ranking_request(
         mech_tool=RANKING_TOOL,
         sampled_bet_index=None,
         mech_responses=json.dumps(
-            [{"nonce": "n", "result": result, "requestId": 5, "mech_address": "0xm"}]
+            [
+                {
+                    "nonce": "n",
+                    "result": result,
+                    "requestIds": [5],
+                    "mech_address": "0xm",
+                }
+            ]
         ),
     )
     behaviour = _behaviour(RankingReceiveBehaviour, bets, db=db)
@@ -1168,7 +1175,7 @@ def test_paper_mode_stores_the_ranking_request(
     (ranking,) = store["rankings"]
     assert ranking["markets"] == ["m0", "m1"]
     assert ranking["scores"] == scores
-    assert ranking["request"]["id"] == 5
+    assert ranking["request"]["id"] == "0x5"
     assert ranking["request"]["tool"] == RANKING_TOOL
     assert ranking["timestamp"] == NOW
     assert store["predictions"] == []
@@ -1180,7 +1187,7 @@ def test_paper_ranking_write_failure_is_logged(tmp_path: Path) -> None:
     db = _db(
         mech_tool=RANKING_TOOL,
         sampled_bet_index=None,
-        mech_responses=json.dumps([{"nonce": "n", "result": None, "requestId": 5}]),
+        mech_responses=json.dumps([{"nonce": "n", "result": None, "requestIds": [5]}]),
     )
     behaviour = _behaviour(RankingReceiveBehaviour, bets, db=db)
     behaviour.context.params.paper_trading = True
@@ -1189,7 +1196,7 @@ def test_paper_ranking_write_failure_is_logged(tmp_path: Path) -> None:
     _act(behaviour)
 
     behaviour.context.logger.error.assert_called_once()
-    assert "request 5 in period 0" in behaviour.context.logger.error.call_args[0][0]
+    assert "request 0x5 in period 0" in behaviour.context.logger.error.call_args[0][0]
     behaviour.store_bets.assert_called_once()
 
 

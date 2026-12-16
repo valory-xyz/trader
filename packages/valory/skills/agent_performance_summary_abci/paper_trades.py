@@ -45,13 +45,14 @@ class PaperTrade(TypedDict):
     best_ask: Optional[float]
 
 
-class _PaperResolutionPrices(TypedDict):
-    """A resolved market's final outcome prices."""
+class _PaperResolutionBase(TypedDict):
+    """When a prediction was found resolved, and its market's final outcome prices."""
 
+    timestamp: int
     outcome_prices: List[float]
 
 
-class PaperResolution(_PaperResolutionPrices, total=False):
+class PaperResolution(_PaperResolutionBase, total=False):
     """A prediction's resolution; ``payout`` is set exactly when it led to a trade."""
 
     payout: int
@@ -170,12 +171,14 @@ def _is_resolution(resolution: Any, traded: bool) -> bool:
 
     :param resolution: the candidate resolution.
     :param traded: whether the prediction led to a trade, so a payout is due.
-    :return: whether it is ``None`` or has outcome prices, and a valid payout exactly when traded.
+    :return: whether it is ``None`` or has a time, outcome prices, and a valid payout
+        exactly when traded.
     """
     if resolution is None:
         return True
     return (
         isinstance(resolution, dict)
+        and is_plain_int(resolution.get("timestamp"))
         and isinstance(resolution.get("outcome_prices"), list)
         and ("payout" in resolution) is traded
         and (not traded or _is_amount(resolution["payout"]))
@@ -328,12 +331,13 @@ def read_paper_budget_left(
 
 
 def apply_resolutions(
-    store: PaperStore, final_prices: Dict[str, List[float]]
+    store: PaperStore, final_prices: Dict[str, List[float]], timestamp: int
 ) -> Tuple[int, List[str]]:
     """Fill in the resolution of every unresolved prediction on a resolved market.
 
     :param store: the store to update in place.
     :param final_prices: final outcome prices by market id.
+    :param timestamp: the synced time of the cycle filling them in.
     :return: how many predictions were resolved, and the markets of the trades left unresolved.
     """
     resolved, unpriced = 0, []
@@ -342,7 +346,7 @@ def apply_resolutions(
         prices = final_prices.get(market_id)
         if record.get("resolution") is not None or prices is None:
             continue
-        resolution = PaperResolution(outcome_prices=prices)
+        resolution = PaperResolution(timestamp=timestamp, outcome_prices=prices)
         trade = record["trade"]
         if trade is not None:
             if not 0 <= trade["outcome_index"] < len(prices):
