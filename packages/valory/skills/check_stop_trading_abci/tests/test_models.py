@@ -87,8 +87,8 @@ class TestCheckStopTradingParamsInit:
                 skill_context=mock_skill_context,
                 mech_contract_address="0xabc",
                 disable_trading=False,
-                paper_trading=False,
-                paper_budget=0,
+                paper_trading=True,
+                paper_budget=10_000_000,
                 paper_reinvest=False,
                 stop_trading_if_staking_kpi_met=True,
                 use_mech_marketplace=False,
@@ -99,8 +99,8 @@ class TestCheckStopTradingParamsInit:
             )
         assert params.mech_contract_address == "0xabc"
         assert params.disable_trading is False
-        assert params.paper_trading is False
-        assert params.paper_budget == 0
+        assert params.paper_trading is True
+        assert params.paper_budget == 10_000_000
         assert params.paper_reinvest is False
         assert params.stop_trading_if_staking_kpi_met is True
         assert params.use_mech_marketplace is False

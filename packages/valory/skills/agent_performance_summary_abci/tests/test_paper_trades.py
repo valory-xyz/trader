@@ -244,6 +244,23 @@ def test_read_paper_budget_charges_trades_and_returns_payouts_when_reinvesting(
     assert str(left) in logger.info.call_args[0][0]
 
 
+def test_read_paper_budget_fee_bound_is_the_largest_fee(tmp_path: Path) -> None:
+    """The fee bound is the largest stored fee, not their sum nor the first one."""
+    _write(
+        tmp_path,
+        paper_store(
+            *(
+                paper_prediction(paper_trade(size=10, fee=fee))
+                for fee in (1_000_000, 3_000_000, 0)
+            )
+        ),
+    )
+
+    budget = read_paper_budget(tmp_path, 10_000_000_000, False, MagicMock())
+
+    assert budget is not None and budget.fee_bound == 3_000_000
+
+
 def test_read_paper_budget_before_the_first_prediction(tmp_path: Path) -> None:
     """With nothing stored the whole budget is left and there is no fee to allow for."""
     assert read_paper_budget(tmp_path, 10_000_000, True, MagicMock()) == PaperBudget(

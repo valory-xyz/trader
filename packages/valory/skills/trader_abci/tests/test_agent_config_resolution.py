@@ -352,6 +352,8 @@ def test_service_http_server_timeout(service: str) -> None:
             5_000_000,
             True,
         ),
+        ({"PAPER_TRADING": "true", "PAPER_BUDGET": "5000000"}, True, 5_000_000, False),
+        ({"PAPER_REINVEST": "true"}, False, 0, True),
     ],
 )
 def test_polymarket_paper_settings_resolve(
