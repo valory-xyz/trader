@@ -48,7 +48,7 @@ fingerprint:
   tests/test_handlers.py: bafybeifwy6eznnbu3wbgnsytjql4cifhwrx253fi4xj2v6epo7sfk6ihru
   tests/test_models.py: bafybeicdpzcb3qwwwigbxndojhbpaqrjyitglbv6qt4qc3n4vlfqq4lwmu
   tests/test_paper_resolutions.py: bafybeidwfvzwixx7ycwmxf2zu2mew4ycxhlsjvk5hv3fabrtthq4rkvski
-  tests/test_paper_trades.py: bafybeiei6ltf4w5jkknn2xasv5fxgiyyrgg227ldecbky7zagmhqubtnbe
+  tests/test_paper_trades.py: bafybeidkfhwnombzv3xwtlurh3zkzc347r2crtie6mvtdnes2duohhcqea
   tests/test_payloads.py: bafybeiet4tbmqjf7h23huifwpephtjtx4jwrcapt2kibmkl2oyeclgiggy
   tests/test_rounds.py: bafybeicrddacjku5s6h5wn3b6up552qchk7avkfputkqeuj7zcwwcb7jou
   tests/test_save_performance_summary.py: bafybeiecy6km36y2fh5oxlkimhjue7ryhlkbfx5i53xks7ta5wzah2vdiu
