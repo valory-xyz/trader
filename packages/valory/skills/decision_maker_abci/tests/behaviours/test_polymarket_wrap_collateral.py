@@ -219,6 +219,24 @@ class TestAsyncAct:
         assert payload.tx_hash is None
         behaviour.set_done.assert_called_once()  # type: ignore[attr-defined]
 
+    def test_paper_trading_sends_no_wrap_tx(self) -> None:
+        """In paper mode no wrap tx is built, however much USDC.e the Safe holds."""
+        behaviour = _make_behaviour(is_polymarket=True)
+        behaviour.__dict__["_params_proxy"].paper_trading = True
+        captured = self._wire(behaviour)
+        behaviour._get_usdc_e_balance = MagicMock(return_value=_return_gen(10**12))  # type: ignore[method-assign]
+        behaviour._get_tx_hash = MagicMock(  # type: ignore[method-assign]
+            side_effect=AssertionError("_get_tx_hash must not be called in paper mode")
+        )
+
+        with self._patch_params(behaviour):
+            _drain(behaviour.async_act())
+
+        assert len(captured) == 1
+        assert captured[0].should_wrap is False
+        assert captured[0].tx_hash is None
+        behaviour._get_usdc_e_balance.assert_not_called()
+
     def test_polymarket_with_tx_hash_sets_should_wrap_true(self) -> None:
         """When _get_tx_hash returns a hash, payload must set should_wrap=True."""
         behaviour = _make_behaviour(is_polymarket=True)

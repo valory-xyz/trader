@@ -21,7 +21,17 @@
 
 import json
 import math
-from typing import Any, Generator, NamedTuple, Optional, Set, Tuple, Type, cast
+from typing import (
+    Any,
+    Dict,
+    Generator,
+    NamedTuple,
+    Optional,
+    Set,
+    Tuple,
+    Type,
+    cast,
+)
 
 from packages.valory.contracts.agent_mech.contract import AgentMech
 from packages.valory.contracts.mech.contract import Mech as MechContract
@@ -34,10 +44,29 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
     is_valid_activity_goal,
     update_activity_goal,
 )
-from packages.valory.skills.agent_performance_summary_abci.models import ActivityGoal
+from packages.valory.skills.agent_performance_summary_abci.graph_tooling.predictions_helper import (
+    FIXED_BET_STRATEGIES,
+    KELLY_STRATEGIES,
+)
+from packages.valory.skills.agent_performance_summary_abci.graph_tooling.requests import (
+    PolymarketRequestMixin,
+)
+from packages.valory.skills.agent_performance_summary_abci.models import (
+    ActivityGoal,
+    is_non_negative_int,
+)
+from packages.valory.skills.agent_performance_summary_abci.paper_resolutions import (
+    resolve_paper_predictions,
+)
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    is_paper_reinvesting,
+    is_paper_trading,
+    read_paper_budget,
+)
 from packages.valory.skills.chatui_abci.models import (
     ACTIVITY_GOAL_FIELD,
     CHATUI_PARAM_STORE,
+    apply_chatui_bet_sizes,
 )
 from packages.valory.skills.check_stop_trading_abci.models import CheckStopTradingParams
 from packages.valory.skills.check_stop_trading_abci.payloads import (
@@ -65,6 +94,40 @@ LIVENESS_RATIO_SCALE_FACTOR = 10**18
 REQUIRED_MECH_REQUESTS_SAFETY_MARGIN = 1
 
 
+# Kelly's ``n_bets`` when the strategies kwargs do not set it.
+KELLY_DEFAULT_N_BETS = 1
+
+
+def _non_negative_int_kwarg(kwargs: Dict[str, Any], key: str, default: int) -> int:
+    """Return a strategies kwarg that must be a non-negative int, else ``default``.
+
+    :param kwargs: the strategies kwargs.
+    :param key: the kwarg to read.
+    :param default: the value when it is missing or not a non-negative int.
+    :return: the kwarg's value.
+    """
+    value = kwargs.get(key, default)
+    return value if is_non_negative_int(value) else default
+
+
+def strategy_min_bankroll(strategy: Any, kwargs: Dict[str, Any]) -> int:
+    """Return the bankroll paper mode requires before asking ``strategy`` to size a trade.
+
+    :param strategy: the active trading strategy's name.
+    :param kwargs: the strategies kwargs, with the chat UI's bet sizes applied.
+    :return: the bankroll, in the collateral's base units.
+    """
+    min_bet = kwargs["absolute_min_bet_size"]
+    need = min_bet
+    if strategy in KELLY_STRATEGIES:
+        # A conservative cut-off: Kelly itself can size a trade from less.
+        need = _non_negative_int_kwarg(kwargs, "n_bets", KELLY_DEFAULT_N_BETS) * min_bet
+    elif strategy in FIXED_BET_STRATEGIES:
+        bet = _non_negative_int_kwarg(kwargs, "bet_amount", min_bet)
+        need = min(bet, _non_negative_int_kwarg(kwargs, "max_bet", bet))
+    return _non_negative_int_kwarg(kwargs, "floor_balance", 0) + max(need, min_bet)
+
+
 class StopTradingResult(NamedTuple):
     """The outcome of a stop-trading evaluation for one cycle.
 
@@ -84,7 +147,7 @@ class StopTradingResult(NamedTuple):
     epoch_start: Optional[int]
 
 
-class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
+class CheckStopTradingBehaviour(StakingInteractBaseBehaviour, PolymarketRequestMixin):
     """A behaviour that checks stop trading conditions."""
 
     matching_round = CheckStopTradingRound
@@ -299,6 +362,46 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
         except (OSError, ValueError) as e:
             self.context.logger.warning(f"Could not prune the trades ledger: {e}")
 
+    def _paper_budget_blocks_trading(self) -> Generator[None, None, bool]:
+        """Return whether the paper budget left is below the strategy's minimum bankroll plus the fee bound, or cannot tell.
+
+        :return: whether the cycle must stop before its mech request.
+        :yield: framework yields around the Gamma lookups.
+        """
+        if not is_paper_trading(self.params):
+            return False
+        # Resolve first, so a payout returned by reinvesting can reopen the gate.
+        store_readable = yield from resolve_paper_predictions(
+            self.params.store_path,
+            self.send_polymarket_connection_request,
+            self.synced_timestamp,
+            self.context.logger,
+        )
+        paper_budget = read_paper_budget(
+            self.params.store_path,
+            self.params.paper_budget,
+            is_paper_reinvesting(self.params),
+            self.context.logger,
+        )
+        if not store_readable or paper_budget is None:
+            return True
+        chatui_config = self.context.state.chatui_config
+        strategy = chatui_config.trading_strategy
+        min_bankroll = strategy_min_bankroll(
+            strategy,
+            apply_chatui_bet_sizes(
+                self.context.params.strategies_kwargs, chatui_config
+            ),
+        )
+        if paper_budget.left < min_bankroll + paper_budget.fee_bound:
+            self.context.logger.info(
+                f"Paper budget left ({paper_budget.left}) is below the minimum "
+                f"bankroll for {strategy} ({min_bankroll}) plus the fee bound "
+                f"({paper_budget.fee_bound}): skipping trading."
+            )
+            return True
+        return False
+
     def _compute_stop_trading(self) -> Generator[None, None, StopTradingResult]:
         """Compute the stop-trading decision and the activity signals for the cycle.
 
@@ -312,7 +415,11 @@ class CheckStopTradingBehaviour(StakingInteractBaseBehaviour):
                 "No mech is configured (mech_contract_address="
                 f"{self.params.mech_contract_address}): skipping trading."
             )
-        if self.params.disable_trading or no_mech:
+        if (
+            self.params.disable_trading
+            or no_mech
+            or (yield from self._paper_budget_blocks_trading())
+        ):
             return StopTradingResult(
                 stop=True,
                 staking_kpi_met=False,

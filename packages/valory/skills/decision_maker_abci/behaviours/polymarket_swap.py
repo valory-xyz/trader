@@ -66,10 +66,14 @@ class PolymarketSwapUsdcBehaviour(DecisionMakerBaseBehaviour):
         """Implement the act."""
         with self.context.benchmark_tool.measure(self.behaviour_id).local():
             agent = self.context.agent_address
-            if not self.params.is_running_on_polymarket:
-                self.context.logger.info(
-                    "[SwapPOLBehaviour] Not running on Polymarket network. Skipping swap."
+            # A paper service places no real trades, so it swaps no POL into trading USDC.
+            if not self.params.is_running_on_polymarket or self.is_paper_trading:
+                reason = (
+                    "Paper trading"
+                    if self.is_paper_trading
+                    else "Not running on Polymarket network"
                 )
+                self.context.logger.info(f"[SwapPOLBehaviour] {reason}. Skipping swap.")
                 payload = PolymarketSwapPayload(
                     sender=agent,
                     tx_submitter=None,

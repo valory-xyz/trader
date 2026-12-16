@@ -46,6 +46,14 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
     read_trades,
 )
 from packages.valory.skills.agent_performance_summary_abci.feed import FEED_FILE
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PAPER_TRADES_FILE,
+)
+from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
+    paper_prediction,
+    paper_store,
+    paper_trade,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     BET_AMOUNT_FIELD,
     DecisionMakerBaseBehaviour,
@@ -919,6 +927,97 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
                 next(gen)
             except StopIteration as e:  # type: ignore[method-assign]
                 assert e.value is False
+
+    def _check_balance_on_chain(self, token: int, wallet: int) -> bool:
+        """Run `check_balance` against a chain reporting ``token`` and ``wallet``."""
+        behaviour = self.behaviour
+        behaviour.benchmarking_mode.enabled = False
+        response_msg = MagicMock()
+        response_msg.performative = ContractApiMessage.Performative.RAW_TRANSACTION
+        response_msg.raw_transaction.body = {"token": token, "wallet": wallet}
+
+        def mock_get_contract_api(*args: Any, **kwargs: Any) -> Generator:
+            """Mock get_contract_api_response."""
+            yield
+            return response_msg  # type: ignore[return-value]
+
+        behaviour.get_contract_api_response = mock_get_contract_api  # type: ignore[assignment, method-assign]
+        with (
+            mock.patch.object(
+                type(behaviour),
+                "collateral_token",
+                new_callable=PropertyMock,
+                return_value=PUSD_POLYGON,
+            ),
+            mock.patch.object(behaviour, "_report_balance"),
+        ):
+            gen = behaviour.check_balance()
+            next(gen)
+            try:
+                next(gen)
+            except StopIteration as e:
+                return e.value
+        raise AssertionError("check_balance did not finish")  # pragma: no cover
+
+    @pytest.mark.parametrize(
+        ("reinvest", "left"), [(False, 9_898_500_000), (True, 9_898_500_000 + 250)]
+    )
+    def test_check_balance_paper_uses_budget_left(
+        self, tmp_path: Path, reinvest: bool, left: int
+    ) -> None:
+        """In paper mode the bankroll is the budget left, payouts in when reinvesting; native is still read."""
+        trade = paper_trade(size=100_000_000, fee=1_500_000)
+        resolution = {"timestamp": 1, "outcome_prices": [1.0, 0.0], "payout": 250}
+        store = paper_store(paper_prediction(trade, resolution=resolution))
+        (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps(store))
+        self.behaviour.params.paper_trading = True
+        self.behaviour.params.paper_reinvest = reinvest
+        self.behaviour.params.paper_budget = 10_000_000_000
+        self.behaviour.params.store_path = tmp_path
+
+        assert self._check_balance_on_chain(token=0, wallet=7) is True
+
+        assert self.behaviour.token_balance == left
+        assert self.behaviour.wallet_balance == 7
+
+    def test_check_balance_paper_store_unreadable(self, tmp_path: Path) -> None:
+        """An unreadable store sizes on no budget and is logged."""
+        (tmp_path / PAPER_TRADES_FILE).write_text("{")
+        self.behaviour.params.paper_trading = True
+        self.behaviour.params.paper_budget = 10_000_000_000
+        self.behaviour.params.store_path = tmp_path
+
+        assert self._check_balance_on_chain(token=5000, wallet=7) is True
+
+        assert self.behaviour.token_balance == 0
+        self.behaviour.context.logger.error.assert_called()
+
+    def test_report_balance_paper_names_the_budget(self) -> None:
+        """In paper mode the collateral figure is logged as the paper budget, not the Safe's."""
+        behaviour = self.behaviour
+        behaviour.benchmarking_mode.enabled = False
+        behaviour.params.paper_trading = True
+        behaviour.wallet_balance = 10**18
+        behaviour.token_balance = 10**6
+        with mock.patch.object(
+            type(behaviour),
+            "collateral_token",
+            new_callable=PropertyMock,
+            return_value=PUSD_POLYGON,
+        ):
+            behaviour._report_balance()
+
+        message = behaviour.context.logger.info.call_args[0][0]
+        assert "Paper budget left: 1.000000 pUSD" in message
+        assert " and " not in message
+
+    def test_paper_flag_mock_params_read_off(self) -> None:
+        """A flag that is a MagicMock reads as off, so the chain balance is used."""
+        self.behaviour.params.paper_trading = MagicMock()
+
+        assert self.behaviour.is_paper_trading is False
+        assert self._check_balance_on_chain(token=5000, wallet=7) is True
+        assert self.behaviour.token_balance == 5000
 
     def test_check_balance_success(self) -> None:
         """Test `check_balance` with a successful response."""
@@ -2968,6 +3067,55 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
 
         # In polymarket mode, bankroll should only be token_balance
         assert captured_kwargs["bankroll"] == 10**18
+
+    @pytest.mark.parametrize("paper_trading", [True, False])
+    def test_get_bet_amount_keeps_the_strategy_call_in_paper_mode(
+        self, paper_trading: bool
+    ) -> None:
+        """In paper mode the strategy's input and output are kept for the paper store."""
+        behaviour = self.behaviour
+        behaviour.download_strategies = lambda: (yield)  # type: ignore[assignment, method-assign]
+        behaviour.wait_for_condition_with_sleep = lambda _: (yield)  # type: ignore[assignment, method-assign, misc]
+        behaviour.params.strategies_kwargs = deepcopy(STRATEGIES_KWARGS)
+        behaviour.params.use_fallback_strategy = False
+        behaviour.params.is_running_on_polymarket = True
+        behaviour.params.paper_trading = paper_trading
+        behaviour.shared_state.chatui_config.trading_strategy = "test_strategy"
+        behaviour.shared_state.chatui_config.max_bet_size = None
+        behaviour.shared_state.chatui_config.fixed_bet_size = None
+        behaviour.shared_state.paper_strategy_call = None
+        behaviour.token_balance = 10**6
+        behaviour.wallet_balance = 0
+        captured_kwargs: Dict[str, Any] = {}
+
+        def mock_execute(*args: Any, **kwargs: Any) -> dict:
+            """Capture kwargs."""
+            captured_kwargs.update(kwargs)
+            return {BET_AMOUNT_FIELD: 100, "info": ["sized"]}
+
+        behaviour.execute_strategy = mock_execute  # type: ignore[method-assign]
+        behaviour.shared_state.strategies_executables = {
+            "test_strategy": ("code", "method"),
+        }
+        with mock.patch.object(
+            type(behaviour),
+            "synchronized_data",
+            new_callable=PropertyMock,
+            return_value=MagicMock(period_count=4),
+        ):
+            for _ in behaviour.get_bet_amount(0.5, 0.5, [100, 100], 10, WXDAI):
+                pass
+
+        call = behaviour.shared_state.paper_strategy_call
+        if not paper_trading:
+            assert call is None
+            return
+        assert call is not None
+        period, strategy_input, strategy_output = call
+        assert period == 4
+        assert strategy_input == json.loads(json.dumps(captured_kwargs))
+        assert strategy_input["bankroll"] == 10**6
+        assert strategy_output == {BET_AMOUNT_FIELD: 100, "info": ["sized"]}
 
     def test_is_usdc_polygon(self) -> None:
         """Test `_is_usdc` for USDC Polygon addresses."""

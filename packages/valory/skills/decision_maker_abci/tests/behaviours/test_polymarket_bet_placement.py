@@ -24,7 +24,11 @@ from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PAPER_TRADES_FILE,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
+    SKIP_ORDERBOOK_UNAVAILABLE,
     SKIP_ORDER_IMPOSSIBLE,
     SKIP_ORDER_NOT_FILLED,
 )
@@ -32,10 +36,18 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_bet_placem
     ORDER_CONFIRM_BACKOFFS_S,
     PolymarketBetPlacementBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.behaviours.sampling import (
+    SamplingBehaviour,
+)
+from packages.valory.skills.decision_maker_abci.models import PaperStrategyCall
 from packages.valory.skills.decision_maker_abci.payloads import (
     PolymarketBetPlacementPayload,
 )
 from packages.valory.skills.decision_maker_abci.states.base import Event
+from packages.valory.skills.market_manager_abci.behaviours.base import (
+    MULTI_BETS_FILENAME,
+)
+from packages.valory.skills.market_manager_abci.bets import Bet, QueueStatus
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -120,6 +132,9 @@ def _run_placement(response, order_lookups=(), cached_orders=None):  # type: ign
             ),
         ),
         patch.object(cls, "get_active_sampled_bet", return_value=bet),
+        patch(
+            "packages.valory.skills.decision_maker_abci.behaviours.base.record_event"
+        ),
     ):
         for _ in behaviour.async_act():
             pass
@@ -1490,3 +1505,666 @@ class TestPolymarketBetPlacementBehaviour:
         assert payload.event == Event.BET_PLACEMENT_DONE.value
         assert looked_up == []
         behaviour.update_bet_transaction_information.assert_called_once_with()
+
+
+# ---------------------------------------------------------------------------
+# Paper mode
+# ---------------------------------------------------------------------------
+
+PAPER_SIZE = 100_000_000
+QUOTE = {"price": 0.6, "fee_usd": 1.2345671}
+# Listed worst first, as the CLOB lists asks.
+BOOK = {
+    "asks": [
+        {"price": "0.60", "size": "200"},
+        {"price": "0.55", "size": "100"},
+        {"price": "0.50", "size": "60"},
+    ]
+}
+SHORT_BOOK = {
+    "asks": [{"price": "0.50", "size": "60"}, {"price": "0.55", "size": "100"}]
+}
+
+
+def _run_paper(  # type: ignore[no-untyped-def]
+    store_path,
+    quote=QUOTE,
+    book=BOOK,
+    budget_left=10_000_000_000,
+    size=PAPER_SIZE,
+    paper_trading=True,
+    tool="tool-a",
+    period=1,
+    policy=None,
+    condition_id="0xc1",
+    state=None,
+    bet_id="bet1",
+    token="tok",
+    real_skip=False,
+):
+    """Run one placement in paper mode against a mocked CLOB.
+
+    :param store_path: where the paper store lives.
+    :param quote: the connection's answer to ``QUOTE_BUY``.
+    :param book: the order book ``_fetch_orderbook`` returns.
+    :param budget_left: the paper budget left, as ``check_balance`` set it.
+    :param size: the bet, in pUSD base units.
+    :param paper_trading: the flag.
+    :param tool: the mech tool key in the synced data.
+    :param period: the period the placement runs in.
+    :param policy: the synced tool policy, when one is set.
+    :param condition_id: the sampled bet's condition id.
+    :param state: the shared state, kept across runs of the same agent.
+    :param bet_id: the sampled bet's id.
+    :param token: the outcome token id.
+    :param real_skip: whether a skip is written as in production instead of mocked.
+    :return: the behaviour, the payload sent and the requests made.
+    """
+    behaviour = _make_behaviour()
+    behaviour.context.state = state or MagicMock(
+        last_paper_trade_key=None, paper_strategy_call=None
+    )
+    behaviour.token_balance = budget_left
+    behaviour.context.params.paper_trading = paper_trading
+    behaviour.context.params.store_path = store_path
+    behaviour.wait_for_condition_with_sleep = lambda condition: _noop_gen()  # type: ignore[method-assign]
+    behaviour._store_utilized_tools = MagicMock()  # type: ignore[method-assign]
+    if not real_skip:
+        behaviour._record_market_skipped = MagicMock()  # type: ignore[method-assign]
+    behaviour.update_bet_transaction_information = MagicMock()  # type: ignore[method-assign]
+    behaviour._store_policy = MagicMock()  # type: ignore[method-assign]
+    requests = []
+
+    def _srr(request_type, params):  # type: ignore[no-untyped-def]
+        requests.append(request_type.value)
+        behaviour.quote_params = params
+        return _return_gen(quote)
+
+    def _place(payload):  # type: ignore[no-untyped-def]
+        requests.append(payload["request_type"])
+        return _return_gen({"status": "matched"})
+
+    behaviour._send_polymarket_request = _srr  # type: ignore[method-assign]
+    behaviour.send_polymarket_connection_request = _place  # type: ignore[method-assign]
+    behaviour._fetch_orderbook = lambda token_id: _return_gen((book, True))  # type: ignore[method-assign]
+    behaviour._resolve_deposit_wallet = MagicMock(return_value=None)  # type: ignore[method-assign]
+    sent = []
+    behaviour.finish_behaviour = lambda payload: (  # type: ignore[method-assign]
+        sent.append(payload) or (yield)  # type: ignore[func-returns-value]
+    )
+    bet = Bet(
+        id=bet_id,
+        market="polymarket",
+        title="Will it rain?",
+        collateralToken="0xtoken",
+        creator="0xcreator",
+        fee=0,
+        openingTimestamp=1,
+        outcomeSlotCount=2,
+        outcomeTokenAmounts=[10, 20],
+        outcomeTokenMarginalPrices=[0.4, 0.6],
+        outcomes=["Yes", "No"],
+        scaledLiquidityMeasure=5.0,
+        condition_id=condition_id,
+        outcome_token_ids={"Yes": token},
+    )
+    cls = type(behaviour)
+    with (
+        patch.object(cls, "sampled_bet", new_callable=PropertyMock, return_value=bet),
+        patch.object(cls, "outcome_index", new_callable=PropertyMock, return_value=0),
+        patch.object(
+            cls, "investment_amount", new_callable=PropertyMock, return_value=size
+        ),
+        patch.object(
+            cls, "synced_timestamp", new_callable=PropertyMock, return_value=1_700
+        ),
+        patch.object(
+            cls,
+            "synchronized_data",
+            new_callable=PropertyMock,
+            return_value=MagicMock(
+                period_count=period,
+                cached_signed_orders={},
+                mech_tool_key=tool,
+                mech_tool="prediction-online",
+                mech_responses=[],
+                mechs_info=[],
+                is_mech_price_set=False,
+                is_policy_set=policy is not None,
+                policy=policy,
+            ),
+        ),
+        patch.object(cls, "get_active_sampled_bet", return_value=bet),
+        patch(
+            "packages.valory.skills.decision_maker_abci.behaviours.base.record_event"
+        ),
+    ):
+        for _ in behaviour.async_act():
+            pass
+    return behaviour, sent[0], requests
+
+
+def _stored(store_path):  # type: ignore[no-untyped-def]
+    """The paper trades stored, or ``None`` when the store was never written."""
+    file_path = store_path / PAPER_TRADES_FILE
+    if not file_path.exists():
+        return None
+    predictions = json.loads(file_path.read_text())["predictions"]
+    return [record["trade"] for record in predictions if record["trade"] is not None]
+
+
+class TestPolymarketBetPlacementPaper:
+    """Tests for the paper branch of the order step."""
+
+    def test_bet_placement_paper_records_trade(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """The trade is stored with every field, never sent, and ends in MOCK_TX."""
+        behaviour, payload, requests = _run_paper(tmp_path)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert requests == ["quote_buy"]
+        assert behaviour.quote_params == {"token_id": "tok", "amount": 100.0}
+        assert _stored(tmp_path) == [
+            {
+                "token_id": "tok",
+                "outcome_index": 0,
+                "side": "Yes",
+                "size": PAPER_SIZE,
+                "fee": 1_234_568,
+                "price": pytest.approx(100 / 185),
+                "best_ask": 0.5,
+                "fills": [
+                    {"price": 0.5, "shares": 60.0},
+                    {"price": 0.55, "shares": 100.0},
+                    {"price": 0.6, "shares": pytest.approx(25.0)},
+                ],
+            }
+        ]
+        (record,) = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())[
+            "predictions"
+        ]
+        assert record["market"]["id"] == "bet1"
+        assert record["market"]["condition_id"] == "0xc1"
+        assert record["request"]["tool"] == "prediction-online"
+        assert (record["timestamp"], record["reason"]) == (1_700, None)
+        behaviour.update_bet_transaction_information.assert_called_once_with(
+            record_ledger=False
+        )
+        assert behaviour._utilized_tools == {}
+        assert payload.utilized_tools is None
+        assert payload.policy is None
+        assert payload.cached_signed_orders is None
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            {"quote": {"price": None, "fee_usd": None}},
+            {"budget_left": PAPER_SIZE},
+            {"size": 999_999},
+            {"condition_id": None},
+            {"book": SHORT_BOOK},
+        ],
+    )
+    def test_bet_placement_paper_skip_posts_market_skipped(  # type: ignore[no-untyped-def]
+        self, tmp_path, case
+    ) -> None:
+        """Every paper skip tells the feed, as the live path does."""
+        behaviour, payload, _ = _run_paper(tmp_path, **case)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        behaviour._record_market_skipped.assert_called_once()
+        skipped_bet, reason = behaviour._record_market_skipped.call_args[0]
+        assert skipped_bet.id == "bet1"
+        assert reason == SKIP_ORDER_IMPOSSIBLE
+
+    def test_bet_placement_paper_skip_stores_the_prediction(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """An unpriceable paper bet stores its prediction once, with the reason and the strategy call."""
+        strategy = PaperStrategyCall(3, {"bankroll": 5}, {"bet_amount": PAPER_SIZE})
+        state = MagicMock(
+            last_paper_trade_key=None,
+            last_paper_prediction_key=None,
+            paper_strategy_call=strategy,
+        )
+
+        _, payload, _ = _run_paper(
+            tmp_path,
+            quote={"price": None, "fee_usd": None},
+            period=3,
+            state=state,
+            real_skip=True,
+        )
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        (record,) = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())[
+            "predictions"
+        ]
+        assert (record["trade"], record["reason"]) == (None, SKIP_ORDER_IMPOSSIBLE)
+        assert record["market"]["id"] == "bet1"
+        assert record["strategy_input"] == {"bankroll": 5}
+        assert record["strategy_output"] == {"bet_amount": PAPER_SIZE}
+
+    def test_bet_placement_paper_failed_write_is_not_a_skip(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A trade whose record cannot be written posts no skip: no feed card, no skip record."""
+        state = MagicMock(
+            last_paper_trade_key=None,
+            last_paper_prediction_key=None,
+            paper_strategy_call=None,
+        )
+        failing = MagicMock(side_effect=ValueError("rejected"))
+
+        with patch(
+            "packages.valory.skills.decision_maker_abci.behaviours.base.record_paper_prediction",
+            failing,
+        ):
+            behaviour, payload, _ = _run_paper(tmp_path, state=state)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        failing.assert_called_once()
+        assert failing.call_args[0][1]["trade"] is not None
+        behaviour._record_market_skipped.assert_not_called()
+        behaviour.context.logger.error.assert_called_once()
+
+    def test_bet_placement_paper_trade_posts_no_market_skipped(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A recorded paper trade, or a re-entered round, posts no skip."""
+        state = MagicMock(last_paper_trade_key=None)
+        recorded, _, _ = _run_paper(tmp_path, state=state)
+        reentered, _, _ = _run_paper(tmp_path, state=state)
+
+        recorded._record_market_skipped.assert_not_called()
+        reentered._record_market_skipped.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "quote, reason, outage",
+        [
+            (None, SKIP_ORDERBOOK_UNAVAILABLE, True),
+            ({"price": None, "fee_usd": None}, SKIP_ORDER_IMPOSSIBLE, False),
+            ({"price": 0.4, "fee_usd": None}, SKIP_ORDER_IMPOSSIBLE, False),
+        ],
+    )
+    def test_bet_placement_paper_unpriceable_skips(self, tmp_path, quote, reason, outage) -> None:  # type: ignore[no-untyped-def]
+        """A size the book cannot price is skipped, a failed quote as an outage: nothing stored or charged."""
+        state = MagicMock(last_paper_trade_key=None, orderbook_fetch_failed=False)
+        behaviour, payload, _ = _run_paper(tmp_path, quote=quote, state=state)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert _stored(tmp_path) is None
+        behaviour.update_bet_transaction_information.assert_not_called()
+        assert behaviour._record_market_skipped.call_args[0][1] == reason
+        assert state.orderbook_fetch_failed is outage
+
+    def test_bet_placement_paper_budget_below_the_bet_is_insufficient_balance(  # type: ignore[no-untyped-def]
+        self, tmp_path
+    ) -> None:
+        """Budget left under the bet, with nothing recorded yet, takes the live path's balance check."""
+        behaviour, payload, requests = _run_paper(tmp_path, budget_left=PAPER_SIZE - 1)
+
+        assert payload.event == Event.INSUFFICIENT_BALANCE.value
+        assert requests == []
+        assert _stored(tmp_path) is None
+        behaviour._record_market_skipped.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "book",
+        [
+            {"asks": []},
+            {"bids": []},
+            SHORT_BOOK,
+            {"asks": [{"price": "0", "size": "1000"}, {"price": "0.5", "size": "0"}]},
+        ],
+    )
+    def test_bet_placement_paper_book_cannot_fill_skips(self, tmp_path, book) -> None:  # type: ignore[no-untyped-def]
+        """A readable book whose asks cannot cover the size gives no trade, and no outage."""
+        state = MagicMock(last_paper_trade_key=None, orderbook_fetch_failed=False)
+        behaviour, payload, _ = _run_paper(tmp_path, book=book, state=state)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert _stored(tmp_path) is None
+        behaviour.update_bet_transaction_information.assert_not_called()
+        _, reason = behaviour._record_market_skipped.call_args[0]
+        assert reason == SKIP_ORDER_IMPOSSIBLE
+        assert state.orderbook_fetch_failed is False
+
+    def test_bet_placement_paper_unreadable_book_skips_as_unavailable(  # type: ignore[no-untyped-def]
+        self, tmp_path
+    ) -> None:
+        """A book that cannot be read is skipped as an outage, which keeps the market out of the cooldown."""
+        state = MagicMock(last_paper_trade_key=None, orderbook_fetch_failed=False)
+        behaviour, payload, _ = _run_paper(tmp_path, book=None, state=state)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert _stored(tmp_path) is None
+        _, reason = behaviour._record_market_skipped.call_args[0]
+        assert reason == SKIP_ORDERBOOK_UNAVAILABLE
+        assert state.orderbook_fetch_failed is True
+
+    @pytest.mark.parametrize(
+        "book, fills",
+        [
+            (
+                {
+                    "asks": [
+                        {"price": "0.5", "size": "0"},
+                        {"price": "0", "size": "50"},
+                        {"price": "0.5", "size": "200"},
+                    ]
+                },
+                [{"price": 0.5, "shares": 200.0}],
+            ),
+            (
+                {
+                    "asks": [
+                        {"price": "0.5", "size": "122"},
+                        {"price": "0.49", "size": "60"},
+                        {"price": "0.16", "size": "60"},
+                    ]
+                },
+                [
+                    {"price": 0.16, "shares": 60.0},
+                    {"price": 0.49, "shares": 60.0},
+                    {"price": 0.5, "shares": pytest.approx(122.0)},
+                ],
+            ),
+        ],
+        ids=["empty_levels_skipped", "book_exactly_as_deep_as_the_size"],
+    )
+    def test_bet_placement_paper_fills_only_levels_with_shares(  # type: ignore[no-untyped-def]
+        self, tmp_path, book, fills
+    ) -> None:
+        """Empty levels are not walked, and a book exactly as deep as the size fills it."""
+        _, payload, _ = _run_paper(tmp_path, book=book)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert _stored(tmp_path)[0]["fills"] == fills
+
+    def test_bet_placement_paper_book_exactly_filled_at_one_level(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A size the best ask covers exactly fills at that price, one level."""
+        book = {
+            "asks": [{"price": "0.8", "size": "1"}, {"price": "0.5", "size": "200"}]
+        }
+
+        _run_paper(tmp_path, book=book)
+
+        (trade,) = _stored(tmp_path)
+        assert (trade["price"], trade["fills"]) == (
+            0.5,
+            [{"price": 0.5, "shares": 200.0}],
+        )
+
+    def test_bet_placement_paper_write_failure_not_placed(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """An unwritable store leaves the trade unplaced and the market unmarked."""
+        behaviour, payload, _ = _run_paper(tmp_path / "missing")
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        behaviour.update_bet_transaction_information.assert_not_called()
+        behaviour.context.logger.error.assert_called_once()
+
+    def test_bet_placement_paper_malformed_store_not_overwritten(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A store that cannot be read is left as it is and nothing is charged."""
+        (tmp_path / PAPER_TRADES_FILE).write_text("{")
+
+        behaviour, payload, _ = _run_paper(tmp_path)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert (tmp_path / PAPER_TRADES_FILE).read_text() == "{"
+        behaviour.update_bet_transaction_information.assert_not_called()
+
+    def test_bet_placement_paper_over_budget_skips(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Size plus fee over the budget left is skipped, never shrunk."""
+        _, payload, _ = _run_paper(tmp_path, budget_left=PAPER_SIZE + 1_234_567)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert _stored(tmp_path) is None
+
+    def test_bet_placement_paper_budget_exactly_covers(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Size plus fee equal to the budget left is recorded."""
+        _, payload, _ = _run_paper(tmp_path, budget_left=PAPER_SIZE + 1_234_568)
+
+        assert payload.event == Event.MOCK_TX.value
+
+    def test_bet_placement_paper_under_clob_minimum_skips(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A trade under the CLOB's marketable minimum is skipped before any quote."""
+        _, payload, requests = _run_paper(tmp_path, size=999_999)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert requests == []
+        assert _stored(tmp_path) is None
+
+    def test_bet_placement_paper_reentered_round_records_once(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A round re-entered after its trade was recorded neither records nor charges it again."""
+        state = MagicMock(last_paper_trade_key=None)
+        _run_paper(tmp_path, state=state)
+
+        behaviour, payload, requests = _run_paper(tmp_path, state=state)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert requests == []
+        assert len(_stored(tmp_path)) == 1
+        behaviour.update_bet_transaction_information.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "second_run",
+        [{"period": 2}, {"bet_id": "bet2"}],
+    )
+    def test_bet_placement_paper_other_placement_records(  # type: ignore[no-untyped-def]
+        self, tmp_path, second_run
+    ) -> None:
+        """A later period or another market is a new prediction and trade."""
+        state = MagicMock(last_paper_trade_key=None)
+        _run_paper(tmp_path, state=state)
+
+        _, payload, requests = _run_paper(tmp_path, state=state, **second_run)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert requests == ["quote_buy"]
+        assert len(_stored(tmp_path)) == 2
+
+    def test_bet_placement_paper_other_outcome_same_prediction_not_recorded(  # type: ignore[no-untyped-def]
+        self, tmp_path
+    ) -> None:
+        """Another outcome on the same market in the same period is the same prediction: not stored again."""
+        state = MagicMock(last_paper_trade_key=None, last_paper_prediction_key=None)
+        _run_paper(tmp_path, state=state)
+
+        _, payload, _ = _run_paper(tmp_path, state=state, token="tok2")
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert len(_stored(tmp_path)) == 1
+
+    def test_bet_placement_paper_reentry_after_budget_spent_is_mock_tx(  # type: ignore[no-untyped-def]
+        self, tmp_path
+    ) -> None:
+        """A re-entered round still ends in MOCK_TX once its trade used the budget up."""
+        state = MagicMock(last_paper_trade_key=None)
+        _run_paper(tmp_path, state=state)
+
+        behaviour, payload, requests = _run_paper(
+            tmp_path, state=state, budget_left=PAPER_SIZE - 1
+        )
+
+        assert payload.event == Event.MOCK_TX.value
+        assert requests == []
+        assert len(_stored(tmp_path)) == 1
+        behaviour._record_market_skipped.assert_not_called()
+
+    def test_bet_placement_paper_same_period_after_restart_records(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A restarted agent reusing a period number still records its new trade."""
+        _run_paper(tmp_path)
+
+        _, payload, _ = _run_paper(tmp_path)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert len(_stored(tmp_path)) == 2
+
+    def test_bet_placement_paper_failed_write_is_retried(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A trade that could not be written is recorded when the round runs again."""
+        state = MagicMock(last_paper_trade_key=None)
+        _, failed, _ = _run_paper(tmp_path / "missing", state=state)
+
+        _, retried, _ = _run_paper(tmp_path, state=state)
+
+        assert failed.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert retried.event == Event.MOCK_TX.value
+        assert len(_stored(tmp_path)) == 1
+
+    def test_bet_placement_paper_without_condition_id_skips(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A bet with no condition id is skipped before any quote."""
+        _, payload, requests = _run_paper(tmp_path, condition_id=None)
+
+        assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
+        assert requests == []
+        assert _stored(tmp_path) is None
+
+    def test_bet_placement_paper_leaves_policy_untouched(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """With a policy set, a paper trade neither counts the tool nor stores the policy."""
+        policy = MagicMock()
+
+        behaviour, payload, _ = _run_paper(tmp_path, policy=policy)
+
+        assert payload.event == Event.MOCK_TX.value
+        policy.tool_used.assert_not_called()
+        behaviour._store_policy.assert_not_called()
+        assert payload.policy is None
+
+    def test_bet_placement_paper_at_clob_minimum_records(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A trade of exactly the CLOB's marketable minimum is recorded."""
+        _, payload, _ = _run_paper(tmp_path, size=1_000_000)
+
+        assert payload.event == Event.MOCK_TX.value
+        assert [trade["size"] for trade in _stored(tmp_path)] == [1_000_000]
+
+    @pytest.mark.parametrize("flag", [False, MagicMock()])
+    def test_paper_flag_off_takes_live_paths(self, tmp_path, flag) -> None:  # type: ignore[no-untyped-def]
+        """With the flag off, or a MagicMock flag, the order is sent and nothing stored."""
+        _, payload, requests = _run_paper(tmp_path, paper_trading=flag)
+
+        assert requests == ["place_bet"]
+        assert payload.event == Event.BET_PLACEMENT_DONE.value
+        assert _stored(tmp_path) is None
+
+    def test_paper_flag_off_leaves_store(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Turning the flag off leaves the store as it is; turning it on continues it."""
+        _run_paper(tmp_path)
+        before = (tmp_path / PAPER_TRADES_FILE).read_text()
+
+        _run_paper(tmp_path, paper_trading=False)
+        assert (tmp_path / PAPER_TRADES_FILE).read_text() == before
+
+        _run_paper(tmp_path)
+        assert len(_stored(tmp_path)) == 2
+
+
+class TestPolymarketBetPlacementLiveToolKey:
+    """Tests for the live order step's tool bookkeeping."""
+
+    def test_live_fill_without_a_tool_key_records_no_tool(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A live fill with no mech tool key leaves utilized_tools as it was."""
+        behaviour, payload, _ = _run_paper(tmp_path, paper_trading=False, tool=None)
+
+        assert payload.event == Event.BET_PLACEMENT_DONE.value
+        assert behaviour._utilized_tools == {}
+        assert payload.utilized_tools is None
+
+
+class TestPaperTradedMarketAfterRestart:
+    """A paper-traded market is held like a placed bet, also after a restart."""
+
+    NOW = 1_700_000_000
+
+    def _market(self) -> Bet:
+        """A Polymarket market open well beyond the safe voting range."""
+        return Bet(
+            id="bet1",
+            market="polymarket",
+            title="Will it rain?",
+            collateralToken="",
+            creator="0xcreator",
+            fee=0,
+            openingTimestamp=self.NOW + 5 * 86_400,
+            outcomeSlotCount=2,
+            outcomeTokenAmounts=[10, 20],
+            outcomeTokenMarginalPrices=[0.4, 0.6],
+            outcomes=["Yes", "No"],
+            scaledLiquidityMeasure=5.0,
+            condition_id="0xc1",
+            queue_status=QueueStatus.TO_PROCESS,
+        )
+
+    def _book_paper_trade(self, store_path, bet: Bet) -> None:  # type: ignore[no-untyped-def]
+        """Book ``bet`` as the paper path does, storing the bets under ``store_path``."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.store_path = store_path
+        behaviour.context.state.chatui_config.trading_strategy = "kelly_criterion"
+        behaviour.bets = [bet]
+        behaviour.multi_bets_filepath = store_path / MULTI_BETS_FILENAME
+        bet.strategy_vote = 0
+        cls = type(behaviour)
+        with (
+            patch.object(
+                cls, "sampled_bet", new_callable=PropertyMock, return_value=bet
+            ),
+            patch.object(
+                cls,
+                "synced_timestamp",
+                new_callable=PropertyMock,
+                return_value=self.NOW,
+            ),
+            patch.object(
+                cls,
+                "synchronized_data",
+                new_callable=PropertyMock,
+                return_value=MagicMock(bet_amount=PAPER_SIZE),
+            ),
+        ):
+            behaviour.update_bet_transaction_information(record_ledger=False)
+
+    def _restarted_sampler(self, store_path):  # type: ignore[no-untyped-def]
+        """A fresh sampling behaviour that read the bets back from ``store_path``."""
+        sampler = object.__new__(SamplingBehaviour)
+        sampler.should_rebet = False
+        sampler.__dict__["_context"] = MagicMock()
+        sampler.context.params = MagicMock(
+            store_path=store_path,
+            is_running_on_polymarket=True,
+            use_multi_bets_mode=False,
+            sample_bets_closing_days=60,
+            opening_margin=100,
+            safe_voting_range=100,
+        )
+        sampler.multi_bets_filepath = store_path / MULTI_BETS_FILENAME
+        sampler.bets_filepath = store_path / "bets.json"
+        sampler.read_bets()
+        return sampler
+
+    def test_paper_traded_market_is_not_sampled_again_after_a_restart(  # type: ignore[no-untyped-def]
+        self, tmp_path
+    ) -> None:
+        """After the paper booking, the stored market holds the investment and is not processable."""
+        self._book_paper_trade(tmp_path, self._market())
+
+        sampler = self._restarted_sampler(tmp_path)
+        (bet,) = sampler.bets
+        cls = type(sampler)
+        with (
+            patch.object(
+                cls, "kpi_is_met", new_callable=PropertyMock, return_value=False
+            ),
+            patch.object(
+                cls,
+                "review_bets_for_selling",
+                new_callable=PropertyMock,
+                return_value=False,
+            ),
+        ):
+            processable = sampler.processable_bet(
+                bet,
+                now=self.NOW,
+                multi_bets_active=sampler.params.use_multi_bets_mode,
+            )
+            unbooked = sampler.processable_bet(
+                self._market(),
+                now=self.NOW,
+                multi_bets_active=sampler.params.use_multi_bets_mode,
+            )
+
+        assert (bet.id, bet.invested_amount, bet.n_bets) == ("bet1", PAPER_SIZE, 1)
+        assert processable is False
+        assert unbooked is True

@@ -12,7 +12,7 @@ fingerprint:
   README.md: bafybeia367zzdwndvlhw27rvnwodytjo3ms7gbc3q7mhrrjqjgfasnk47i
   __init__.py: bafybeih4hqutxbtqml3dqbs3qivms5atletbpsqsiigzgzmoashwx6c3g4
   behaviours/__init__.py: bafybeih6ddz2ocvm6x6ytvlbcz6oi4snb5ee5xh5h65nq4w2qf7fd7zfky
-  behaviours/base.py: bafybeiedt65pljzzke6nmotmdpegxvyvtziosrnf5zpwkildnyqaqw2jba
+  behaviours/base.py: bafybeicrryebs3vsfu455ef33htafpop4tgkawnz6c6kqdncqulm4wenqa
   behaviours/bet_placement.py: bafybeifp26kvhjyaufv5pjspx2ngz7oz7ksiwzqvsaukieqd7uwolgzrii
   behaviours/blacklisting.py: bafybeih7tw2omtkmjrjxaqa4rwics46xvwzfmmelo7pgmqr4okpytjbmiq
   behaviours/check_benchmarking.py: bafybeiao2lyj7apezkqrpgsyzb3dwvrdgsrgtprf6iuhsmlsufvxfl5bci
@@ -21,25 +21,25 @@ fingerprint:
   behaviours/handle_failed_tx.py: bafybeic7nenqq2ll4mrvq5k7fcpdraz42dlmrf53ya7vggxqta3dindobu
   behaviours/omen_withdraw.py: bafybeig4tpxbf54hyfsdeyqeg4auerpulfwfbukfbyj6cspg7haisrppk4
   behaviours/omen_withdrawal_store.py: bafybeie3b6pyz5akthcbfoeds3blbs5asupl3fwqdnqdtn3jpxekzvjywe
-  behaviours/polymarket_bet_placement.py: bafybeifrjavrzaemjn4jy6x4womoca4twh2j2aii66zfeuxgo5szbpihwq
+  behaviours/polymarket_bet_placement.py: bafybeihq4efimpmxsqxrcqxhthmvfesfuay4yhlb54zfmyxll6h7t5mjki
   behaviours/polymarket_deposit_wallet.py: bafybeidskx6zvwptrkvdilyi7fqkdg5otu6p3gdsvw6ulxy67hyenvl5ru
   behaviours/polymarket_post_set_approval.py: bafybeiglxfjk3n66mzz2u2szsgjfotgt7vn2rhrkgktbp7s5nfgpqcfnnq
   behaviours/polymarket_reedem.py: bafybeiemauywsgund7hapcflg4vndjuu6kiupuivhwdxrfoih7p2mlcpoi
   behaviours/polymarket_set_approval.py: bafybeicczlugecln65fhhkspk7d7tq4dyxnkefpb3pys3ladytns74v6ye
-  behaviours/polymarket_swap.py: bafybeidpqanrirj7dlkha7bbabezg4pxo2p6dxpkwix4j4i7ulwfdhyet4
+  behaviours/polymarket_swap.py: bafybeihgheivoe63cm6sbk5uitzdsxzovmhwu4vybjjftmhe72xznbapsy
   behaviours/polymarket_sweep.py: bafybeigvjyr6wbyujkext6hzwfi74wqajhy4vd6vb4zczvmrn6jlpbl7oi
-  behaviours/polymarket_top_up.py: bafybeickqwafgljxzrgf5nj7dxrbwupwz5vmhoapfvp2mmupj3qioawkfq
+  behaviours/polymarket_top_up.py: bafybeihdk36j5xfplgqeg4l6gcbwejome7724blhni7nmi4lgs73kuzifi
   behaviours/polymarket_withdraw.py: bafybeif4tdgehkhjaok4rtcfxvxoh444bhprzxo2ly56gk2ls2w7a7jnxy
   behaviours/polymarket_withdraw_top_up.py: bafybeick5rt5nprkz6l5qqnxmcxyph4towjcko35tya5kw3g7dudcpg2i4
-  behaviours/polymarket_wrap_collateral.py: bafybeicyolkipi4nmhxeativei23nxz7ylyeda5uraelh4ig5hzl3tyshi
+  behaviours/polymarket_wrap_collateral.py: bafybeiexeptvdtnn3lsbsiiji2i77rju5xvpcq2q5sazx6fdzkqagt6tli
   behaviours/post_bet_update.py: bafybeiaxdti7zndoufk6d5laaiygkvckdypjqyasjptlzsru6tljm4vlz4
   behaviours/post_omen_withdraw.py: bafybeiapjfflxwarqhhzp3zbiqw2sb4cdsxxzz4pp3r67exvz3tpkk7r2i
   behaviours/randomness.py: bafybeiaoj3awyyg2onhpsdsn3dyczs23gr4smuzqcbw3e5ocljwxswjkce
-  behaviours/ranking.py: bafybeicnzhm2oy74udgze4fngxxbmr3u7w5tsscee426w6nxvzo5flg7sm
+  behaviours/ranking.py: bafybeicztrv7h2idijd3rzflsxw3sltr6wuu4xahpdod7crwy63bze2nii
   behaviours/redeem_router.py: bafybeibgo4kmgqgbyc6twx6toxammpgvkjhhddg2e3ezogwvvgazib27nu
   behaviours/reedem.py: bafybeihaqmcry2qy776cqvl2qunw2zafdgs5wpaudrog5jgoeuxzdbmfsm
   behaviours/round_behaviour.py: bafybeiaf7tmcpywo7myeskrozkvvg5mtdabip5uz4lvymf3wyrrdpjpjou
-  behaviours/sampling.py: bafybeidbstioivfo2gzc3sug5q6ro5gn737uxelweh5bommauudrtpkdem
+  behaviours/sampling.py: bafybeiewqhn2runfjicdkerv56j3vavpzgtq5cgu3jntyxs2lllwdhwbqu
   behaviours/sell_outcome_tokens.py: bafybeih6xtmqtuasnm63b5u3qau6ssj7dvvgvmwmepll6ydwo3aqc7tzv4
   behaviours/storage_manager.py: bafybeiae2set26ivtpqdyfpmximdgubmsdyw3vmgwkig3ihdam2zkdbt7m
   behaviours/tool_selection.py: bafybeidpklb4qnjgus27jozbbbze32fvpoxybeg6jdtwcs7m3sm3sbpvq4
@@ -48,7 +48,7 @@ fingerprint:
   handlers.py: bafybeificxuzivwb5nxcunjzampluwkxnxhmrjjjmadooq2lf4brr36h7a
   io_/__init__.py: bafybeifxgmmwjqzezzn3e6keh2bfo4cyo7y5dq2ept3stfmgglbrzfl5rq
   io_/loader.py: bafybeidxedelj7gmprur3oriwdinxjnutroxttt5ltnhi6uglhxfawzgmq
-  models.py: bafybeigt5svl2qrrczor734ellno5qjxqgcz6rx7tgi5heq4qumyd4dl7u
+  models.py: bafybeicqq26eciaqtim6yccxkwvnybeoakq43lwbpqle3v7yk5mxdtw6ue
   payloads.py: bafybeie4knecscknqwmm2hneiwtqojgacssfi25sslzrfht7qpjzmhiory
   policy.py: bafybeigiczejrlln5jnumrjsowbzq5ibcavox56mfsyf2dfv7hvfdjow6i
   redeem_info.py: bafybeihssy2mx3z5pcxpkyt3y265futflpihd3boa5l6qkwrjvyjtee4f4
@@ -58,7 +58,7 @@ fingerprint:
   states/base.py: bafybeigomtzldjklwhlb7jemgsyaceqawnf5mail56sncm4vngbyx6err4
   states/bet_placement.py: bafybeigxqet2qc7ocnkglhdylx63z5puiolwcl2g4vfksfdf6qoxveej4a
   states/blacklisting.py: bafybeic4y6m5uyf25qzsdbjcwrfjil3tj77lr7wxjdhwtps7p2hzxw53fm
-  states/check_benchmarking.py: bafybeigt5egvtnbv2kvgpveydwm33bo4hqbjuzx2l4hhixdenureum4y6i
+  states/check_benchmarking.py: bafybeihjsuddifma2gltmxp67rjlyfwyt3zpdikocx4t5yagnfud2wqlnu
   states/decision_receive.py: bafybeidmhna3ncc7opqbfpefonddg4t7ar6muklhr5y6jwtgmxi3pde2by
   states/decision_request.py: bafybeiarv3r5j7cfvxmudki2llbdl2pvf24p5mvsva6bdgrylnwdyag5xy
   states/final_states.py: bafybeih4xsuuubksgx5zsc276gt5t3vtfeu2257nfuzdwqllmbstk4yf2a
@@ -89,7 +89,7 @@ fingerprint:
   tests/behaviours/data/.gitkeep: bafybeiekl43sjsyqfgl6y27ve5ydo4svcngrptgtffblokmspfezroxvvi
   tests/behaviours/dummy_strategy/__init__.py: bafybeiep5w5yckjzy724v63qd5cmzfn3uxytmnizynomxggfobbysfcttq
   tests/behaviours/dummy_strategy/dummy_strategy.py: bafybeih6fpzt2674zd43dpmncnxkm4wnzqe5zpty5a2upqsf5qcooasiwm
-  tests/behaviours/test_base.py: bafybeifaukmepwxutmb7q2cp3kavjueeo7ap7xmqy6z5xbmru6nmltzr6e
+  tests/behaviours/test_base.py: bafybeihn5jwkl3groxiugsf7ludgeg6aceebky3vcvub3i4uys2zmmgzbm
   tests/behaviours/test_bet_placement.py: bafybeiajpmr5atpu4ymcjhplag6ibger7pnepnfmxy77ardllnv5meg3cy
   tests/behaviours/test_blacklisting.py: bafybeifozr5xl6x5f2nt3iazhaadfrh5qkxrtwypok2shcjizpxdyqvkzu
   tests/behaviours/test_check_benchmarking.py: bafybeihfdlrjliykbuwfqsv3snkgzge3jfug3dezp7uan5qooufoevtbnq
@@ -97,23 +97,24 @@ fingerprint:
   tests/behaviours/test_decision_request.py: bafybeiacd7ji65apfapxongatdljsne6kl3q3sgmzgkgihtevgz5hfppky
   tests/behaviours/test_handle_failed_tx.py: bafybeibejwondwq5cbewtrobgpopydfroz7pk7uf456wumofdo4ehmbgba
   tests/behaviours/test_omen_withdrawal_store.py: bafybeideljsqwfekjexwrq3mq36fv7gh4qonsuuh22k3frypt7fvifrqz4
-  tests/behaviours/test_polymarket_bet_placement.py: bafybeifa2tcqbt7iymr7gt5myofzjocoj5wfpciurqsyj2sxc35mlypgce
+  tests/behaviours/test_paper_records.py: bafybeiax3rs7o2ksgmpvi3fswoshlryhq664yqz2j2in4ufxmhgarb7voy
+  tests/behaviours/test_polymarket_bet_placement.py: bafybeihpd34iiak5yowznj6h2dudx7cgryadanrl437kp4y4bzlbf3iwjq
   tests/behaviours/test_polymarket_dw_behaviours_extra.py: bafybeihgndegqjnrnrbpm767jfm6facokhrb5dncpzqlwqcodyjdelnvoi
   tests/behaviours/test_polymarket_post_set_approval.py: bafybeiaotjhqbay62hz4rxk2glqsqvooxdhyyskibupsimzskusmx2omau
   tests/behaviours/test_polymarket_redeem_accuracy.py: bafybeiek363wvv3tmijumamfydej42m2i3qyr35jgdmrhedqeepkypq24e
   tests/behaviours/test_polymarket_reedem.py: bafybeibhqnhoxero42lol4ojwkbya3ffcwzyszn3gijy2ntssctc6ok2zm
   tests/behaviours/test_polymarket_set_approval.py: bafybeid6sxvdfjrxai5sk7tgshcfdxbqyn6obmjxpogfj4y5jxhnxcolfy
   tests/behaviours/test_polymarket_set_approval_dw.py: bafybeihs4lklkfzqqvtjr52kjfoao36u5fr4ykq4x6ks3cw2re2thual5a
-  tests/behaviours/test_polymarket_swap.py: bafybeievcm767mxtgrd6tygehfqhvslomcuxgpivampiwhnubpa2jw4hca
+  tests/behaviours/test_polymarket_swap.py: bafybeibdvsy6zwdx63tlxaqim4ijeasag6xgwymcky5bh3dfwsnf42dlpq
   tests/behaviours/test_polymarket_sweep.py: bafybeiht6nqyfc2aistpybbcx4qyx2ffh4b4nlimuvje2blmulfk7lqk5u
-  tests/behaviours/test_polymarket_top_up.py: bafybeidm652rdgyn2uikiohh3jsal32rxr6szp26xzckjerupub4bbve6a
+  tests/behaviours/test_polymarket_top_up.py: bafybeibufg34hvelpfwfqcmudcsz3hjr4h7znaonojmvmm7lqlhovbssba
   tests/behaviours/test_polymarket_withdraw_dw.py: bafybeielswxtnvacjphpocc2zizbwsklarx4ioudwtnti6hmktpj4l4ad4
   tests/behaviours/test_polymarket_withdraw_top_up.py: bafybeifmmdel3cxtzl44rtmtsz6d6fp6vgpcdwiwezspcy63vk6neczztu
-  tests/behaviours/test_polymarket_wrap_collateral.py: bafybeigeekby762zs4ru72ylnlnyibaa7pg6642xxscr7rq63rya4g5xiu
+  tests/behaviours/test_polymarket_wrap_collateral.py: bafybeifklfwo6nk5h4b6f27w22lmfgpyqlzm4kzddiwy5pmws5qhsvityi
   tests/behaviours/test_post_bet_update.py: bafybeicwbwvoyhpjqbgxh5lxj3rt5ygit5z3bso3yafydlc36zam2mksvm
   tests/behaviours/test_redeem_router.py: bafybeifttfb4ik5hpyc6rivp6gcseih3dtcnw2437u4j2teshfr6tejlvm
   tests/behaviours/test_reedem.py: bafybeicjvucd4hgc6ybvdqmxoi7p7qp7ldij7jrxq6gwi2bguiyeao46ha
-  tests/behaviours/test_sampling.py: bafybeid34inpi7fgnsjidl42b4xgyzpsytmruo5h4q2fhiigx2wfekfmgu
+  tests/behaviours/test_sampling.py: bafybeiggexbhvq6rgjfptunvs535acfrevmmasxpuilccjfmozinwvd4oe
   tests/behaviours/test_sell_outcome_tokens.py: bafybeiej3ci4irissz45kk5ooy4notxcjl2dtbxioljqlzqtwex3elrqqq
   tests/behaviours/test_storage_manager.py: bafybeiaa5tdbelghizurtdkybcu36bfw4ekxwyogoibb7mcdlemf4mussa
   tests/behaviours/test_tool_selection.py: bafybeiah73gs56p3pgaozurdkf5x7jqzghigoauigmiwjja46lpk7d3ivq
@@ -123,7 +124,7 @@ fingerprint:
   tests/states/test_base.py: bafybeifzz3go7g5kcm6ijzgfio75rkiqrwj7w3kchz6p4q3nq7ld55w4ue
   tests/states/test_bet_placement.py: bafybeiaf3ehkmjk3354y7o7xi6a3tyscnepmza456izgpiw24asmge337y
   tests/states/test_blacklising.py: bafybeiaixxhpmyo5si2j7re6e6ir7sjglgqgaeptphng4hsiukpa4sqci4
-  tests/states/test_check_benchmarking.py: bafybeid4rq4njarqjjqygzd5qjupicto33wvosn7k7tlvemgxsucyi2deq
+  tests/states/test_check_benchmarking.py: bafybeidf2s3ai2eqgrob4mp2r4rhdku3pttat5id25w3jjeveh5xf53xgm
   tests/states/test_decision_receive.py: bafybeiehwj3oasmtcxfzdrcynvez7lachkl22iprsdn3fmhu27iimhnkna
   tests/states/test_decision_request.py: bafybeif256wkwe53vuwteyxk5dd56x4v65wrvrrtvnptf5rsln2g3opizy
   tests/states/test_final_states.py: bafybeiewgfqu5kti2i4ukhpf73sxlkudrckhttixifffge47dgdrzmwlgu
@@ -139,12 +140,12 @@ fingerprint:
   tests/states/test_tool_selection.py: bafybeihnpzdd5sidmehijgxof36rohjy6qv4vu7qnvzdzbnl4tzzcc5ge4
   tests/test_dialogues.py: bafybeibulo64tgfrq4e5qbcqnmifrlehkqciwuavublints353zaj2mlpa
   tests/test_handlers.py: bafybeifdxflx66ao5cpni23jfbbbfiakfjc32j5dpskh5jmnrn4tygir2y
-  tests/test_models.py: bafybeidcdgckvpc64k63omxkimvmy4doysdypqmfazxjymn3a4w775x7ri
+  tests/test_models.py: bafybeihvlop2huxad7nppfwesjsaoajyo2js3tf7vvcyyxjozkcxdkchxy
   tests/test_payloads.py: bafybeidovwxgmkyibdopfrexerbleecgnwujqm7o6g3ic5fg4zqdx2k7pq
   tests/test_policy.py: bafybeifyj2laqzsiwbadje5xlaa5okyurgaodhpmjdc2vd3q6qsscvw3by
   tests/test_polymarket_dw_payloads.py: bafybeibiwz3rv2g46nbp4r2uofvhb4mvaus6tpejdbgnre2ry3e24dij2m
   tests/test_polymarket_states.py: bafybeiej5zbm4cmc3vplrdldqdfsd3iacwklhyqzcoxg57lexw5wkasu2u
-  tests/test_ranking.py: bafybeieuye3ave2t47x5dqktqo3aviptuylt64rufl5tjim2d332knh44i
+  tests/test_ranking.py: bafybeid3bbnizqcipu7hptjqbmrz6cnu2dtd47uavsrvcetxnajydgfozq
   tests/test_redeem_info.py: bafybeibbxfbqehoidiqza2e62ch57wvb573zvq2sp6zclcho4nwqor4wra
   tests/test_rounds.py: bafybeih3vltq6l6mvdi5ospwebc6fpppfscdjjkzrjazciq3xr5hofk5kq
   tests/test_score_gated_tags.py: bafybeielv22mt3epe5isbjml7kknye36tw4cifm6xb776m7pzww5mcl72i
@@ -161,7 +162,7 @@ fingerprint:
 fingerprint_ignore_patterns: []
 connections:
 - valory/http_server:0.22.0:bafybeihs6dufyaa5l4uorplzx3wiyna5qlq2x43tmyl3yonkl265vspdle
-- valory/polymarket_client:0.1.0:bafybeiajfdzdrf7ki4msh5kt2czbsxla3lbsler3ae3lvvp6br6yxttkeu
+- valory/polymarket_client:0.1.0:bafybeiagz7lalkr3422wb2nnfwuktahpwuvcoywzl4cmisxwebhyycemoe
 contracts:
 - valory/gnosis_safe:0.1.0:bafybeifv2ajl76hvtpdtcv2alkislkqr5t7jcyspd5cimmnkfhnyemeux4
 - valory/market_maker:0.1.0:bafybeiafcmwayleooa4hoteuyavggz4qjmlj55tzx6xapcmgwb2e5f7f7i
@@ -181,12 +182,12 @@ protocols:
 - valory/srr:0.1.0:bafybeibfs6osw7guctdpollf4iwt4vhd6yk7ai34tqk5djuxtgowjwdjb4
 skills:
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
-- valory/market_manager_abci:0.1.0:bafybeigofutmfhbw4yzrpruyv5pbqd4lki4ymp3bfglhurybl3ukgohjxu
+- valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
-- valory/agent_performance_summary_abci:0.1.0:bafybeih7zzfsszbe6574qchfrtwzogleohian53eqikahgi3cef45qipyu
-- valory/chatui_abci:0.1.0:bafybeig2zyla57q7m7dtd56hvho5jhbtsw5k4l5gps7pcyffld2iqqqfty
+- valory/agent_performance_summary_abci:0.1.0:bafybeicl5zawuuvzeudxyliav5jhses4jqf4jxkkasopb5bn5xlvu4vf7i
+- valory/chatui_abci:0.1.0:bafybeic7zaoe4ji53fowgjdmxw6ulippz77po26wctmjitzer4kwix6zme
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 behaviours:
@@ -447,6 +448,9 @@ models:
       enable_market_ranking: false
       ranking_min_score: 0.5
       disable_trading: false
+      paper_trading: false
+      paper_budget: 0
+      paper_reinvest: false
     class_name: DecisionMakerParams
   acc_info_fields:
     args:

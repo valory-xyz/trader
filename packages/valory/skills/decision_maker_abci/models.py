@@ -30,6 +30,7 @@ from typing import (
     Dict,
     FrozenSet,
     List,
+    NamedTuple,
     Optional,
     Set,
     Tuple,
@@ -229,6 +230,14 @@ class RedeemingProgress:
         return history_hashes, addresses, bonds, answers
 
 
+class PaperStrategyCall(NamedTuple):
+    """A sizing call's period, input kwargs and result, as the paper store keeps them."""
+
+    period: int
+    kwargs: Dict[str, Any]
+    results: Dict[str, Any]
+
+
 class SharedState(ChatUISharedState, MechInteractSharedState):
     """Keep the current shared state of the skill."""
 
@@ -256,6 +265,15 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         # Withdrawal mode lasts until a restart, re-running the sweep each
         # cycle; only its first result is the withdrawal the user asked for.
         self.positions_sold_recorded: bool = False
+        # Keys of the last paper trade (period_count, bet id, token id), prediction
+        # (period_count, bet id) and ranking (period_count, request id) this run
+        # recorded, so a re-entered round records none twice. In memory: the period
+        # count restarts with the agent but the store does not.
+        self.last_paper_trade_key: Optional[Tuple[int, str, str]] = None
+        self.last_paper_prediction_key: Optional[Tuple[int, str]] = None
+        self.last_paper_ranking_key: Optional[Tuple[int, Optional[str]]] = None
+        # The last sizing call, for the paper store.
+        self.paper_strategy_call: Optional[PaperStrategyCall] = None
         self.strategy_to_filehash: Dict[str, str] = {}
         self.strategies_executables: Dict[str, Tuple[str, str]] = {}
         self.in_flight_req: bool = False
@@ -726,7 +744,16 @@ class DecisionMakerParams(
         # `CheckStopTradingParams` pops the same key first when both are composed
         if not hasattr(self, "disable_trading"):
             self.disable_trading: bool = self._ensure("disable_trading", kwargs, bool)
+        if not hasattr(self, "paper_trading"):
+            self.paper_trading: bool = self._ensure("paper_trading", kwargs, bool)
+            self.paper_budget: int = self._ensure("paper_budget", kwargs, int)
+            self.paper_reinvest: bool = self._ensure("paper_reinvest", kwargs, bool)
         super().__init__(*args, **kwargs)
+        # Omen's bet placement has no paper branch, so it would trade for real.
+        enforce(
+            not self.paper_trading or self.is_running_on_polymarket,
+            "'paper_trading' is only supported when running on Polymarket",
+        )
 
     @property
     def prompt_template(self) -> PromptTemplate:

@@ -12,16 +12,17 @@ fingerprint:
   composition.py: bafybeif55w3gwxbfavc2qaym3leggsldu4sxdex7qk6v34u2mz6v2kkx74
   dialogues.py: bafybeifoywfxhnowfy2ofkltizyhuiuv3tgqakwjzm7vj4y4gb2ozhjpey
   fsm_specification.yaml: bafybeibgxhekduqvbe77xtmpq2aurjpmmanzthhjz7t25y4tpbfa4lpw24
-  handlers.py: bafybeicxlt2n6oufo6r4fbn7n5xvquxwrklcvwwx7s7jxciococyrkqos4
+  handlers.py: bafybeicyoz7kcth3q7xduqyhhkpbjro6poi3ndzfjzlkaoykbsgvwou34e
   models.py: bafybeigk75uqmbpmzkhd5dwkqvzyglbyhh2sxkiavcn2p4aaif3ofbt5om
   tests/__init__.py: bafybeiadatapyjh3e7ucg2ehz77oms3ihrbutwb2cs2tkjehy54utwvuyi
-  tests/test_agent_config_resolution.py: bafybeihvyonth3jtnquyj2s2vgtvtmy35dxfnh6uaohol4qxaspdt2bqsu
+  tests/test_agent_config_resolution.py: bafybeicsbmgpi2rt4wkd6sn6awrwa2slonvgxm4menjiaa7dqpz2zgsmwy
   tests/test_behaviours.py: bafybeicovtjruufnh2yd5lhfvc6pgcletuyj2s3jaz5sz55wsdo2w22xle
   tests/test_composition.py: bafybeideosqnfkaxdgvxzewm42u4wk3g54xhs4cuamb6tj2tg3x3u5sdh4
   tests/test_dialogues.py: bafybeibatogwoj6ieapcbiwonij6vskhogc65vfv53tyauqzeyiwmnd2im
-  tests/test_handlers.py: bafybeibw56qiyvi62n56sa5sagtkjjuwykyldjkrzv76z3mdkvcthuhsee
+  tests/test_handlers.py: bafybeia77q4mxf2t4pkf5whbuxlsffj6uibxkhk76h7gjtlhzxw5w3zkee
   tests/test_models.py: bafybeibvkw4a6o6iqfneqk64kqyhzr7ult5yttsv72qx7xdlsgytlhn36u
-  tests/test_no_staking_cycle.py: bafybeiavcqb2g2axfjuw5ucykf3qotvy2fzjnmqpqjdpetjeqaj4scmjpa
+  tests/test_no_staking_cycle.py: bafybeidgad7rwxpgc4qusmnz5phfyjnnbki653am6vyqc6zvisnl2mydqa
+  tests/test_paper_trading_cycle.py: bafybeibb7t44hbn24viocrbmmlzwtmxlmepj3fmh2bf5puztehm2lixyau
   ui-build/omenstrat/README.md: bafybeiccodprvjsh5ejknb7iixrmfvz7igogs57mbkwmeiyq34m2xw22py
   ui-build/omenstrat/assets/index-DNMr_pWR.js: bafybeidrkrdrelma2gruya4o2e66hr5vkm3xmr5iumrxahxjg7rc4zljfy
   ui-build/omenstrat/favicon.ico: bafybeifxjqwpttoghgfbukdabbbex2etjr2x6j274fckatcttdqiduczzm
@@ -47,15 +48,15 @@ skills:
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
-- valory/market_manager_abci:0.1.0:bafybeigofutmfhbw4yzrpruyv5pbqd4lki4ymp3bfglhurybl3ukgohjxu
-- valory/decision_maker_abci:0.1.0:bafybeiaxbhkncpugxr5cgcbblnwfia4plglz3c4szqcmjw3hatfpv6bgfa
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeic5cl5uguhbqxo3f6akuxxsjm7lgatgshjxqu5b7tkr2k55jzwbsa
+- valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
+- valory/decision_maker_abci:0.1.0:bafybeifct4n7mwgy6ye5hfnuskpvefuexphdhvuysjworwpty34q7rpuau
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeibjfiireganv2i5glggsdwou3crnc7bxnurwlfincnig7fmgekeim
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeiadadq6kdqiigjylhqlsskfi6wfqirq2ys4m7slsliykn6ijo4yg4
+- valory/check_stop_trading_abci:0.1.0:bafybeigcqua4e2q7hg7woscepke6agj3t6aqv72xfqy73ugpbbuljouztq
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
-- valory/chatui_abci:0.1.0:bafybeig2zyla57q7m7dtd56hvho5jhbtsw5k4l5gps7pcyffld2iqqqfty
-- valory/agent_performance_summary_abci:0.1.0:bafybeih7zzfsszbe6574qchfrtwzogleohian53eqikahgi3cef45qipyu
+- valory/chatui_abci:0.1.0:bafybeic7zaoe4ji53fowgjdmxw6ulippz77po26wctmjitzer4kwix6zme
+- valory/agent_performance_summary_abci:0.1.0:bafybeicl5zawuuvzeudxyliav5jhses4jqf4jxkkasopb5bn5xlvu4vf7i
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 behaviours:
   main:
@@ -262,6 +263,9 @@ models:
       staking_contract_address: '0x2Ef503950Be67a98746F484DA0bBAdA339DF3326'
       staking_interaction_sleep_time: 5
       disable_trading: false
+      paper_trading: false
+      paper_budget: 0
+      paper_reinvest: false
       stop_trading_if_staking_kpi_met: true
       activity_target: 8
       default_activity_goal: 8

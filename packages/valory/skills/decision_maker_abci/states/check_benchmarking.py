@@ -29,6 +29,9 @@ from packages.valory.skills.abstract_round_abci.base import (
     VotingRound,
     get_name,
 )
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    is_paper_trading,
+)
 from packages.valory.skills.decision_maker_abci.payloads import VotingPayload
 from packages.valory.skills.decision_maker_abci.states.base import (
     Event,
@@ -58,6 +61,11 @@ class CheckBenchmarkingModeRound(VotingRound):
     def end_block(self) -> Optional[Tuple[BaseSynchronizedData, Enum]]:
         """Process the end of the block."""
         if self.context.params.is_running_on_polymarket:
+            # A paper service trades through no DepositWallet, so it needs no approvals.
+            if is_paper_trading(self.context.params):
+                self.context.logger.info("Paper trading: skipping approval round.")
+                return self.synchronized_data, Event.BENCHMARKING_DISABLED
+
             # Check if allowances are already set
             allowances_path = Path(self.context.params.store_path) / "polymarket.json"
 

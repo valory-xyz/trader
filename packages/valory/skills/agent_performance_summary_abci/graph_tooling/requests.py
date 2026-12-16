@@ -149,6 +149,39 @@ def to_content(query: str, variables: Dict) -> bytes:
     return encoded_query
 
 
+class PolymarketRequestMixin(BaseBehaviour, ABC):
+    """Send requests to the Polymarket connection from a behaviour."""
+
+    def send_polymarket_connection_request(
+        self, payload_data: Dict[str, Any]
+    ) -> Generator[None, None, Any]:
+        """Send a request to the Polymarket connection and wait for the answer.
+
+        :param payload_data: The payload data to send to the connection
+        :return: The response from the connection
+        :yield: None
+        """
+        self.context.logger.info(f"Sending Polymarket request: {payload_data}")
+        srr_dialogues = cast(SrrDialogues, self.context.srr_dialogues)
+        srr_message, srr_dialogue = srr_dialogues.create(
+            counterparty=str(POLYMARKET_CLIENT_CONNECTION_PUBLIC_ID),
+            performative=SrrMessage.Performative.REQUEST,
+            payload=json.dumps(payload_data),
+        )
+
+        srr_message = cast(SrrMessage, srr_message)
+        srr_dialogue = cast(SrrDialogue, srr_dialogue)
+
+        self.context.outbox.put_message(message=srr_message)
+        request_nonce = self._get_request_nonce_from_dialogue(srr_dialogue)  # type: ignore
+        cast(Requests, self.context.requests).request_id_to_callback[
+            request_nonce
+        ] = self.get_callback_request()
+        response = yield from self.wait_for_message()
+
+        return json.loads(response.payload)  # type: ignore
+
+
 class FetchStatus(Enum):
     """The status of a fetch operation."""
 
@@ -158,7 +191,7 @@ class FetchStatus(Enum):
     NONE = auto()
 
 
-class APTQueryingBehaviour(BaseBehaviour, ABC):
+class APTQueryingBehaviour(PolymarketRequestMixin, ABC):
     """Abstract behaviour that implements subgraph querying functionality."""
 
     def __init__(self, **kwargs: Any) -> None:
@@ -172,40 +205,6 @@ class APTQueryingBehaviour(BaseBehaviour, ABC):
     def params(self) -> AgentPerformanceSummaryParams:
         """Get the params."""
         return cast(AgentPerformanceSummaryParams, self.context.params)
-
-    def send_polymarket_connection_request(
-        self,
-        payload_data: Dict[str, Any],
-    ) -> Generator[None, None, Any]:
-        """Send a request to the Polymarket connection and wait for the response.
-
-        :param payload_data: The payload data to send to the connection
-        :return: The response from the connection
-        :yield: None
-        """
-        self.context.logger.info(f"Sending Polymarket request: {payload_data}")
-
-        srr_dialogues = cast(SrrDialogues, self.context.srr_dialogues)
-        srr_message, srr_dialogue = srr_dialogues.create(
-            counterparty=str(POLYMARKET_CLIENT_CONNECTION_PUBLIC_ID),
-            performative=SrrMessage.Performative.REQUEST,
-            payload=json.dumps(payload_data),
-        )
-
-        srr_message = cast(SrrMessage, srr_message)
-        srr_dialogue = cast(SrrDialogue, srr_dialogue)
-
-        # Send message and wait for response
-        self.context.outbox.put_message(message=srr_message)
-        request_nonce = self._get_request_nonce_from_dialogue(srr_dialogue)  # type: ignore
-        cast(Requests, self.context.requests).request_id_to_callback[
-            request_nonce
-        ] = self.get_callback_request()
-        response = yield from self.wait_for_message()
-
-        response_json = json.loads(response.payload)  # type: ignore
-
-        return response_json
 
     def _handle_response(
         self,

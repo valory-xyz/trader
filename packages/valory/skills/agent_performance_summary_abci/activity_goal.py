@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 
 from packages.valory.skills.agent_performance_summary_abci.models import (
     ActivityGoal,
+    is_non_negative_int,
     is_plain_int,
     read_activity_goal,
     write_json_atomically,
@@ -44,7 +45,7 @@ def is_valid_activity_goal(value: Any) -> bool:
     :param value: the candidate goal.
     :return: whether it is valid.
     """
-    return is_plain_int(value) and value >= 0
+    return is_non_negative_int(value)
 
 
 def effective_activity_goal(stored_goal: Optional[int], default_goal: int) -> int:

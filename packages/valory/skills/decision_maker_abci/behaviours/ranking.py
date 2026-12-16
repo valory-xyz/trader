@@ -25,6 +25,10 @@ from dataclasses import asdict
 from typing import Any, Dict, Generator, List, Optional, Tuple
 from uuid import uuid4
 
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PaperRanking,
+    record_paper_ranking,
+)
 from packages.valory.skills.chatui_abci.tool_keys import tool_names
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     DecisionMakerBaseBehaviour,
@@ -45,7 +49,10 @@ from packages.valory.skills.market_manager_abci.bets import (
     QueueStatus,
 )
 from packages.valory.skills.market_manager_abci.payloads import UpdateBetsPayload
-from packages.valory.skills.mech_interact_abci.states.base import MechMetadata
+from packages.valory.skills.mech_interact_abci.states.base import (
+    MechInteractionResponse,
+    MechMetadata,
+)
 from packages.valory.skills.mech_interact_abci.utils import loads_bounded
 
 RANKING_MAX_MARKETS = 100
@@ -213,7 +220,7 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
         self.read_bets()
         latest = self._latest_ranked_at()
         listed = [bet for bet in self.bets if latest and bet.ranked_at == latest]
-        stored = 0
+        used: Dict[str, float] = {}
         for bet in listed:
             score = scores.get(bet.id)
             if (
@@ -221,14 +228,51 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
                 and not isinstance(score, bool)
                 and 0 <= score <= 1
             ):
-                bet.research_score = float(score)
-                stored += 1
+                bet.research_score = used[bet.id] = float(score)
         self.store_bets()
+        if self.is_paper_trading:
+            self._record_paper_ranking(response, [bet.id for bet in listed], used)
         unscored = sum(bet.research_score is None for bet in listed)
         self.context.logger.info(
-            f"[RANKING] stored={stored} unscored={unscored} "
+            f"[RANKING] stored={len(used)} unscored={unscored} "
             f"answer_entries={len(scores)}"
         )
+
+    def _record_paper_ranking(
+        self,
+        response: Optional[MechInteractionResponse],
+        market_ids: List[str],
+        scores: Dict[str, float],
+    ) -> None:
+        """Write this ranking request to the paper store.
+
+        :param response: the mech's answer, or ``None`` when it was lost.
+        :param market_ids: the markets sent to the ranking tool.
+        :param scores: the valid scores of the markets sent, as the live path uses them.
+        """
+        request = self._paper_request(response)
+        period, request_id = self.synchronized_data.period_count, request["id"]
+        key = (period, request_id)
+        if self.shared_state.last_paper_ranking_key == key:
+            self.context.logger.warning(
+                f"Paper ranking of request {request_id} was already recorded by this period."
+            )
+            return
+        record = PaperRanking(
+            timestamp=self.synced_timestamp,
+            request=request,
+            markets=market_ids,
+            scores=scores or None,
+        )
+        try:
+            record_paper_ranking(self.params.store_path, record)
+        except (OSError, ValueError) as e:
+            self.context.logger.error(
+                f"Could not write the paper ranking of request {request_id} in period "
+                f"{period}: {e}"
+            )
+            return
+        self.shared_state.last_paper_ranking_key = key
 
     def async_act(self) -> Generator:
         """Do the action."""

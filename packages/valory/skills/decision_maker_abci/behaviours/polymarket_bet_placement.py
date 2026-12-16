@@ -20,12 +20,22 @@
 """This module contains the behaviour for sampling a bet."""
 
 import json
+import math
 import re
-from typing import Any, Generator
+from typing import Any, Dict, Generator, List, Optional, Tuple, Union
 
+from packages.valory.connections.polymarket_client.connection import (
+    MIN_MARKETABLE_USD,
+)
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.abstract_round_abci.base import BaseTxPayload
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PaperFill,
+    PaperTrade,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
+    PUSD_UNITS,
+    SKIP_ORDERBOOK_UNAVAILABLE,
     SKIP_ORDER_IMPOSSIBLE,
     SKIP_ORDER_NOT_FILLED,
 )
@@ -43,6 +53,7 @@ from packages.valory.skills.decision_maker_abci.states.base import Event
 from packages.valory.skills.decision_maker_abci.states.polymarket_bet_placement import (
     PolymarketBetPlacementRound,
 )
+from packages.valory.skills.market_manager_abci.bets import Bet
 
 # Prefixes the signed-order cache key so that entries from a prior CLOB version
 # (v1, signed against the retired CTF exchange) naturally orphan after cutover
@@ -55,6 +66,30 @@ ORDER_CONFIRM_BACKOFFS_S = (2.0, 5.0, 10.0, 15.0, 25.0)
 POST_STATUS_MATCHED = "matched"
 # The CLOB's answer to a resent order: "order 0x... is invalid. Duplicated."
 DUPLICATED_ORDER_ID_RE = re.compile(r"order\s+(0x[0-9a-fA-F]+)\s+is invalid", re.I)
+
+
+def fill_from_asks(
+    asks: List[Dict[str, Any]], amount: float
+) -> Optional[List[PaperFill]]:
+    """Walk the asks from the best price until their cost covers ``amount``.
+
+    :param asks: the book's asks, each with a ``price`` and a ``size`` in shares.
+    :param amount: the spend to fill, in pUSD.
+    :return: the levels walked, in order, whose cost adds up to ``amount``;
+        ``None`` when the book cannot cover it.
+    """
+    fills: List[PaperFill] = []
+    remaining = amount
+    for level in sorted(asks, key=lambda ask: float(ask["price"])):
+        price, shares = float(level["price"]), float(level["size"])
+        if price <= 0 or shares <= 0:
+            continue
+        if price * shares >= remaining or math.isclose(price * shares, remaining):
+            fills.append(PaperFill(price=price, shares=remaining / price))
+            return fills
+        fills.append(PaperFill(price=price, shares=shares))
+        remaining -= price * shares
+    return None
 
 
 class PolymarketBetPlacementBehaviour(
@@ -96,6 +131,18 @@ class PolymarketBetPlacementBehaviour(
         # the fee then comes out of that reserve instead of out of the bet.
         amount = self.usdc_to_native(self.investment_amount)
 
+        # Before the balance check: the recorded trade has already spent the budget.
+        if self.is_paper_trading and self._paper_trade_recorded(token_id):
+            payload = PolymarketBetPlacementPayload(
+                self.context.agent_address,
+                None,
+                None,
+                False,
+                event=Event.MOCK_TX.value,
+            )
+            yield from self.finish_behaviour(payload)
+            return
+
         if self.investment_amount > self.token_balance:
             self.context.logger.error("Failed to place bet: insufficient token balance")
             payload = PolymarketBetPlacementPayload(
@@ -104,6 +151,14 @@ class PolymarketBetPlacementBehaviour(
                 None,
                 False,
                 event=Event.INSUFFICIENT_BALANCE.value,
+            )
+            yield from self.finish_behaviour(payload)
+            return
+
+        if self.is_paper_trading:
+            paper_event = yield from self._record_paper_bet(token_id, outcome, amount)
+            payload = PolymarketBetPlacementPayload(
+                self.context.agent_address, None, None, False, event=paper_event.value
             )
             yield from self.finish_behaviour(payload)
             return
@@ -276,6 +331,135 @@ class PolymarketBetPlacementBehaviour(
         )
 
         yield from self.finish_behaviour(payload)
+
+    def _paper_trade_key(self, token_id: str) -> Tuple[int, str, str]:
+        """Return the key of this round's paper trade on ``token_id``.
+
+        :param token_id: the outcome token the order would buy.
+        :return: the trade's key.
+        """
+        return (self.synchronized_data.period_count, self.sampled_bet.id, token_id)
+
+    def _paper_trade_recorded(self, token_id: str) -> bool:
+        """Return whether this round already recorded its paper trade.
+
+        :param token_id: the outcome token the order would buy.
+        :return: whether the trade is recorded.
+        """
+        if self.shared_state.last_paper_trade_key != self._paper_trade_key(token_id):
+            return False
+        self.context.logger.warning(
+            f"Paper trade on token {token_id} was already recorded by this round."
+        )
+        return True
+
+    def _record_paper_bet(
+        self, token_id: str, outcome: str, amount: float
+    ) -> Generator[None, None, Event]:
+        """Record the bet once per period, and mark its market as traded.
+
+        :param token_id: the outcome token the order would buy.
+        :param outcome: the outcome's name.
+        :param amount: the bet, in pUSD.
+        :yield: framework yields around the quote and order book requests.
+        :return: ``MOCK_TX`` once the trade is recorded, else ``BET_PLACEMENT_IMPOSSIBLE``:
+            with a skip posted when the order cannot be placed, and none when only
+            its record could not be written.
+        """
+        bet = self.sampled_bet
+        where = f"market {bet.id}, token {token_id}"
+        quoted = yield from self._quote_paper_trade(
+            bet, where, token_id, outcome, amount
+        )
+        if isinstance(quoted, str):
+            self._record_market_skipped(self.get_active_sampled_bet(), quoted)
+            return Event.BET_PLACEMENT_IMPOSSIBLE
+        trade = quoted
+        if not self._record_paper_prediction(bet, trade):
+            self.context.logger.warning(
+                f"The paper trade {trade} on {where} is not placed."
+            )
+            return Event.BET_PLACEMENT_IMPOSSIBLE
+        self.shared_state.last_paper_trade_key = self._paper_trade_key(token_id)
+        self.context.logger.info(f"Paper trade recorded: {trade}")
+        self.update_bet_transaction_information(record_ledger=False)
+        return Event.MOCK_TX
+
+    def _quote_paper_trade(
+        self, bet: Bet, where: str, token_id: str, outcome: str, amount: float
+    ) -> Generator[None, None, Union[PaperTrade, str]]:
+        """Price the bet at its average fill over the book now, without placing it.
+
+        :param bet: the sampled bet.
+        :param where: the market and token, for the logs.
+        :param token_id: the outcome token the order would buy.
+        :param outcome: the outcome's name.
+        :param amount: the bet, in pUSD.
+        :yield: framework yields around the quote and order book requests.
+        :return: the trade to record, or the reason it is skipped.
+        """
+        if bet.condition_id is None:
+            self.context.logger.error(f"Paper trade on {where} has no condition id.")
+            return SKIP_ORDER_IMPOSSIBLE
+        if amount < MIN_MARKETABLE_USD:
+            self.context.logger.error(
+                f"Paper trade of ${amount:.4f} on {where} is under the CLOB's "
+                f"${MIN_MARKETABLE_USD:.0f} marketable minimum."
+            )
+            return SKIP_ORDER_IMPOSSIBLE
+
+        quote = yield from self._send_polymarket_request(
+            RequestType.QUOTE_BUY, {"token_id": token_id, "amount": amount}
+        )
+        if quote is None:
+            self.context.logger.error(
+                f"Paper trade on {where} could not be quoted: the CLOB request failed."
+            )
+            self.shared_state.orderbook_fetch_failed = True
+            return SKIP_ORDERBOOK_UNAVAILABLE
+        price = quote.get("price")
+        fee_usd = quote.get("fee_usd")
+        if price is None or fee_usd is None:
+            self.context.logger.error(
+                f"Paper trade on {where} could not be priced for its size: {quote}"
+            )
+            return SKIP_ORDER_IMPOSSIBLE
+
+        size = self.investment_amount
+        fee = math.ceil(fee_usd * PUSD_UNITS)
+        if size + fee > self.token_balance:
+            self.context.logger.error(
+                f"Paper trade of {size} plus a {fee} fee on {where} is over the "
+                f"paper budget left ({self.token_balance})."
+            )
+            return SKIP_ORDER_IMPOSSIBLE
+
+        book, _ = yield from self._fetch_orderbook(token_id)
+        if book is None:
+            self.context.logger.error(
+                f"Paper trade on {where} has no average fill: its order book could not be read."
+            )
+            self.shared_state.orderbook_fetch_failed = True
+            return SKIP_ORDERBOOK_UNAVAILABLE
+        asks = book.get("asks") or []
+        fills = fill_from_asks(asks, amount)
+        if fills is None:
+            self.context.logger.error(
+                f"Paper trade of ${amount:.4f} on {where} is more than the book's "
+                f"asks can fill: {asks}"
+            )
+            return SKIP_ORDER_IMPOSSIBLE
+        trade = PaperTrade(
+            token_id=token_id,
+            outcome_index=self.outcome_index,
+            side=outcome,
+            size=size,
+            fee=fee,
+            price=amount / sum(fill["shares"] for fill in fills),
+            best_ask=self.best_ask(asks),
+            fills=fills,
+        )
+        return trade
 
     def _duplicate_order_matched(self, error_msg: str) -> Generator[None, None, bool]:
         """Whether the earlier attempt behind a "Duplicated" answer was matched.

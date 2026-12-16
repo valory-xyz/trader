@@ -23,7 +23,7 @@ import json
 import logging
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Generator, Optional
+from typing import Any, Dict, Generator, Optional, Tuple
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -36,6 +36,14 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
 from packages.valory.skills.agent_performance_summary_abci.models import (
     AGENT_PERFORMANCE_SUMMARY_FILE,
 )
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PAPER_TRADES_FILE,
+)
+from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
+    paper_prediction,
+    paper_store,
+    paper_trade,
+)
 from packages.valory.skills.chatui_abci.handlers import HttpHandler as ChatuiHttpHandler
 from packages.valory.skills.chatui_abci.models import (
     CHATUI_PARAM_STORE,
@@ -45,6 +53,7 @@ from packages.valory.skills.chatui_abci.models import SharedState as ChatuiShare
 from packages.valory.skills.check_stop_trading_abci.behaviours import (
     CheckStopTradingBehaviour,
     StopTradingResult,
+    strategy_min_bankroll,
 )
 from packages.valory.skills.check_stop_trading_abci.models import CheckStopTradingParams
 from packages.valory.skills.check_stop_trading_abci.payloads import (
@@ -945,3 +954,366 @@ class TestAsyncAct:
         assert payload.activity_target == 8
         assert payload.activity_completed == 9
         assert payload.epoch_start == PERIOD_START
+
+
+# A closed market Gamma reports with final prices.
+FINAL_MARKET = {"closed": True, "outcomePrices": '["1", "0"]'}
+
+
+MIN_BET = 1_000_000
+# The synced time of the cycle the gate runs in.
+SYNCED_AT = 1_791_500_000
+
+
+class TestComputeStopTradingPaperBudget:
+    """Tests for the paper budget gate in _compute_stop_trading."""
+
+    def _compute(
+        self,
+        tmp_path: Path,
+        paper_trading: Any,
+        budget: int,
+        min_bet: int = MIN_BET,
+        reinvest: bool = False,
+        gamma: Optional[Dict[str, Any]] = None,
+        chatui: Optional[ChatuiConfig] = None,
+        strategies_kwargs: Optional[Dict[str, Any]] = None,
+        staking_state: StakingState = StakingState.UNSTAKED,
+    ) -> Tuple[Any, MagicMock, MagicMock]:
+        """Run the gate on a service whose activity check would trade.
+
+        :param tmp_path: the agent's store path.
+        :param paper_trading: the paper mode flag as configured.
+        :param budget: the paper budget.
+        :param min_bet: the smallest bet the strategy places.
+        :param reinvest: whether payouts return to the budget.
+        :param gamma: the Polymarket answers by request type; by default no market is closed.
+        :param chatui: the chat UI config; by default Kelly, as configured.
+        :param strategies_kwargs: strategies kwargs besides ``absolute_min_bet_size``.
+        :param staking_state: the service's staking state; unstaked by default.
+        :return: the gate result, the context and the activity check.
+        """
+        behaviour = object.__new__(CheckStopTradingBehaviour)
+        behaviour._staking_kpi_request_count = 0
+        behaviour._service_staking_state = staking_state
+        mock_context = MagicMock()
+        mock_context.params.disable_trading = False
+        mock_context.params.stop_trading_if_staking_kpi_met = False
+        mock_context.params.paper_trading = paper_trading
+        mock_context.params.paper_budget = budget
+        mock_context.params.paper_reinvest = reinvest
+        mock_context.params.store_path = tmp_path
+        mock_context.params.strategies_kwargs = {
+            "absolute_min_bet_size": min_bet,
+            **(strategies_kwargs or {}),
+        }
+        mock_context.state.chatui_config = chatui or ChatuiConfig(
+            trading_strategy="kelly_criterion"
+        )
+        activity = MagicMock(side_effect=_return_gen((False, False, 8, 0)))
+        answers = gamma or {"check_closed_markets": {"closed_ids": []}}
+
+        def _send(_behaviour: Any, payload: Dict[str, Any]) -> Generator:
+            yield
+            return answers[payload["request_type"]]
+
+        with (
+            patch.object(type(behaviour), "send_polymarket_connection_request", _send),
+            patch.object(
+                type(behaviour),
+                "context",
+                new_callable=PropertyMock,
+                return_value=mock_context,
+            ),
+            patch.object(
+                type(behaviour),
+                "_v1_mech_lookup_unanswerable",
+                new_callable=PropertyMock,
+                return_value=False,
+            ),
+            patch.object(
+                type(behaviour),
+                "synced_timestamp",
+                new_callable=PropertyMock,
+                return_value=SYNCED_AT,
+            ),
+            patch.object(behaviour, "_compute_activity_status", activity),
+            patch.object(behaviour, "_prune_unstaked_trades"),
+        ):
+            gen = behaviour._compute_stop_trading()
+            try:
+                while True:
+                    next(gen)
+            except StopIteration as e:
+                return e.value, mock_context, activity
+
+    @staticmethod
+    def _spend(tmp_path: Path, size: int, fee: int) -> None:
+        """Store one paper trade of ``size`` plus ``fee``."""
+        store = paper_store(paper_prediction(paper_trade(size=size, fee=fee)))
+        (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps(store))
+
+    def test_stop_trading_paper_budget_spent(self, tmp_path: Path) -> None:
+        """Below the smallest trade, the cycle stops before any mech request."""
+        self._spend(tmp_path, 9_000_000, 500_001)
+
+        result, _, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is True
+        activity.assert_not_called()
+
+    def test_stop_trading_paper_budget_spent_stops_a_staked_service_too(
+        self, tmp_path: Path
+    ) -> None:
+        """A spent budget stops a staked service's mech requests as well, its activity target unread."""
+        self._spend(tmp_path, 9_000_000, 500_001)
+
+        result, _, activity = self._compute(
+            tmp_path, True, 10_000_000, staking_state=StakingState.STAKED
+        )
+
+        assert result.stop is True
+        assert (result.activity_target_met, result.epoch_start) == (False, None)
+        activity.assert_not_called()
+
+    @pytest.mark.parametrize("reinvest, stop", [(True, False), (False, True)])
+    def test_stop_trading_paper_payout_reopens_the_gate_when_reinvesting(
+        self, tmp_path: Path, reinvest: bool, stop: bool
+    ) -> None:
+        """A trade that resolved as a win lifts the budget left above the line with reinvest on."""
+        self._spend(tmp_path, 9_600_000, 0)
+        gamma = {
+            "check_closed_markets": {"closed_ids": ["m1"]},
+            "fetch_market": FINAL_MARKET,
+        }
+
+        result, _, activity = self._compute(
+            tmp_path, True, 10_000_000, reinvest=reinvest, gamma=gamma
+        )
+
+        assert result.stop is stop
+        assert activity.called is not stop
+        stored = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())
+        resolution = stored["predictions"][0]["resolution"]
+        assert resolution["payout"] == 22_857_142
+        assert resolution["timestamp"] == SYNCED_AT
+
+    def test_stop_trading_paper_budget_zero(self, tmp_path: Path) -> None:
+        """The default budget of 0 stops every cycle."""
+        result, _, activity = self._compute(tmp_path, True, 0)
+
+        assert result.stop is True
+        activity.assert_not_called()
+
+    @pytest.mark.parametrize("left, stop", [(1_499_999, True), (1_500_000, False)])
+    def test_stop_trading_paper_budget_below_min_bet_plus_fee_bound(
+        self, tmp_path: Path, left: int, stop: bool
+    ) -> None:
+        """The cycle stops while the smallest trade plus the largest fee paid cannot fit."""
+        self._spend(tmp_path, 10_000_000 - 500_000 - left, 500_000)
+
+        result, _, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is stop
+        assert activity.called is not stop
+
+    @pytest.mark.parametrize("largest_fee, stop", [(30_000, True), (20_000, False)])
+    def test_stop_trading_paper_budget_of_1_02_usd(
+        self, tmp_path: Path, largest_fee: int, stop: bool
+    ) -> None:
+        """1.02 USD left stops only while the largest stored fee exceeds 0.02 USD."""
+        self._spend(tmp_path, 10_000_000 - 1_020_000 - largest_fee, largest_fee)
+
+        result, _, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is stop
+        assert activity.called is not stop
+
+    def test_paper_budget_at_smallest_trade_trades(self, tmp_path: Path) -> None:
+        """Exactly the smallest trade left still trades."""
+        self._spend(tmp_path, 9_000_000, 0)
+
+        result, _, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is False
+        activity.assert_called_once()
+
+    @pytest.mark.parametrize("left, stop", [(2_099_999, True), (2_100_000, False)])
+    def test_paper_budget_below_kelly_n_bets_min_bets_stops(
+        self, tmp_path: Path, left: int, stop: bool
+    ) -> None:
+        """Kelly with ``n_bets`` of 2 needs two smallest trades left, plus the fee bound."""
+        self._spend(tmp_path, 10_000_000 - 100_000 - left, 100_000)
+
+        result, _, activity = self._compute(
+            tmp_path,
+            True,
+            10_000_000,
+            chatui=ChatuiConfig(trading_strategy="kelly_criterion"),
+            strategies_kwargs={"n_bets": 2},
+        )
+
+        assert result.stop is stop
+        assert activity.called is not stop
+
+    @pytest.mark.parametrize("left, stop", [(2_999_999, True), (3_000_000, False)])
+    def test_paper_budget_below_the_chat_ui_fixed_bet_stops(
+        self, tmp_path: Path, left: int, stop: bool
+    ) -> None:
+        """A fixed bet needs its bet left, as the chat UI sets it."""
+        self._spend(tmp_path, 10_000_000 - left, 0)
+
+        result, _, activity = self._compute(
+            tmp_path,
+            True,
+            10_000_000,
+            chatui=ChatuiConfig(
+                trading_strategy="fixed_bet",
+                fixed_bet_size=3_000_000,
+                max_bet_size=5_000_000,
+            ),
+            strategies_kwargs={"bet_amount": 1_000_000},
+        )
+
+        assert result.stop is stop
+        assert activity.called is not stop
+
+    def test_stop_trading_paper_store_unreadable(self, tmp_path: Path) -> None:
+        """A malformed store stops trading, is logged and is left untouched."""
+        (tmp_path / PAPER_TRADES_FILE).write_text("{")
+
+        result, context, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is True
+        activity.assert_not_called()
+        context.logger.error.assert_called_once()
+        assert (tmp_path / PAPER_TRADES_FILE).read_text() == "{"
+
+    def test_stop_trading_paper_store_unreadable_with_no_min_bet(
+        self, tmp_path: Path
+    ) -> None:
+        """An unreadable store stops trading even when the smallest trade is 0."""
+        (tmp_path / PAPER_TRADES_FILE).write_text("{")
+
+        result, _, activity = self._compute(tmp_path, True, 10_000_000, min_bet=0)
+
+        assert result.stop is True
+        activity.assert_not_called()
+
+    def test_stop_trading_paper_store_cannot_be_opened(self, tmp_path: Path) -> None:
+        """A store that cannot be opened (OSError) stops trading instead of crashing."""
+        (tmp_path / PAPER_TRADES_FILE).mkdir()
+
+        result, context, activity = self._compute(tmp_path, True, 10_000_000)
+
+        assert result.stop is True
+        activity.assert_not_called()
+        context.logger.error.assert_called_once()
+
+    def test_stop_trading_paper_trade_missing_a_field(self, tmp_path: Path) -> None:
+        """A stored trade with no fee stops trading and is logged, instead of crashing."""
+        trade = paper_trade()
+        del trade["fee"]  # type: ignore[misc]
+        store = json.dumps(paper_store(paper_prediction(trade)))
+        (tmp_path / PAPER_TRADES_FILE).write_text(store)
+
+        result, context, activity = self._compute(tmp_path, True, 10_000_000_000)
+
+        assert result.stop is True
+        activity.assert_not_called()
+        context.logger.error.assert_called_once()
+        assert (tmp_path / PAPER_TRADES_FILE).read_text() == store
+
+    @pytest.mark.parametrize(
+        "prediction",
+        [
+            paper_prediction(paper_trade(), market={"slug": "will-it-rain"}),
+            paper_prediction(paper_trade(price=0)),
+        ],
+    )
+    def test_stop_trading_paper_prediction_unresolvable(
+        self, tmp_path: Path, prediction: Any
+    ) -> None:
+        """A prediction the resolution pass cannot read stops trading and is logged, instead of crashing."""
+        store = json.dumps(paper_store(prediction))
+        (tmp_path / PAPER_TRADES_FILE).write_text(store)
+
+        result, context, activity = self._compute(
+            tmp_path,
+            True,
+            10_000_000_000,
+            gamma={
+                "check_closed_markets": {"closed_ids": ["m1"]},
+                "fetch_market": FINAL_MARKET,
+            },
+        )
+
+        assert result.stop is True
+        activity.assert_not_called()
+        context.logger.error.assert_called_once()
+        assert (tmp_path / PAPER_TRADES_FILE).read_text() == store
+
+    @pytest.mark.parametrize("flag", [False, MagicMock()])
+    def test_paper_flag_off_ignores_budget(self, tmp_path: Path, flag: Any) -> None:
+        """With the flag off, or a MagicMock flag, the budget is never consulted."""
+        result, _, activity = self._compute(tmp_path, flag, 0)
+
+        assert result.stop is False
+        activity.assert_called_once()
+        assert not (tmp_path / PAPER_TRADES_FILE).exists()
+
+    @pytest.mark.parametrize("flag", [False, MagicMock()])
+    def test_paper_flag_off_leaves_a_trial_store_unresolved(
+        self, tmp_path: Path, flag: Any
+    ) -> None:
+        """With the flag off, a store left from a trial is never resolved or rewritten."""
+        store_file = tmp_path / PAPER_TRADES_FILE
+        store_file.write_text(json.dumps(paper_store(paper_prediction(paper_trade()))))
+        before = store_file.read_text()
+
+        result, _, _ = self._compute(
+            tmp_path,
+            flag,
+            0,
+            gamma={
+                "check_closed_markets": {"closed_ids": ["m1"]},
+                "fetch_market": FINAL_MARKET,
+            },
+        )
+
+        assert result.stop is False
+        assert store_file.read_text() == before
+
+
+@pytest.mark.parametrize(
+    ("strategy", "kwargs", "expected"),
+    [
+        ("kelly_criterion", {"n_bets": 2}, 2 * MIN_BET),
+        ("kelly_criterion_no_conf", {"n_bets": 3}, 3 * MIN_BET),
+        ("kelly_criterion", {}, MIN_BET),
+        ("kelly_criterion", {"n_bets": "2"}, MIN_BET),
+        ("kelly_criterion", {"n_bets": 0}, MIN_BET),
+        (
+            "kelly_criterion",
+            {"n_bets": 2, "floor_balance": 500_000},
+            2 * MIN_BET + 500_000,
+        ),
+        ("fixed_bet", {"bet_amount": 3 * MIN_BET, "max_bet": 2 * MIN_BET}, 2 * MIN_BET),
+        ("fixed_bet", {"bet_amount": 3 * MIN_BET}, 3 * MIN_BET),
+        ("bet_amount_per_threshold", {"bet_amount": 3 * MIN_BET}, 3 * MIN_BET),
+        ("fixed_bet", {}, MIN_BET),
+        ("fixed_bet", {"bet_amount": MIN_BET // 2}, MIN_BET),
+        ("fixed_bet", {"bet_amount": 3 * MIN_BET, "floor_balance": -1}, 3 * MIN_BET),
+        ("another_strategy", {"n_bets": 2, "bet_amount": 3 * MIN_BET}, MIN_BET),
+        (None, {"n_bets": 2}, MIN_BET),
+        (MagicMock(), {"n_bets": 2}, MIN_BET),
+    ],
+)
+def test_strategy_min_bankroll(
+    strategy: Any, kwargs: Dict[str, Any], expected: int
+) -> None:
+    """Kelly needs n_bets smallest trades, a fixed bet its bet; never less than one smallest trade."""
+    assert (
+        strategy_min_bankroll(strategy, {"absolute_min_bet_size": MIN_BET, **kwargs})
+        == expected
+    )

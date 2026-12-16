@@ -30,6 +30,9 @@ import pytest
 import yaml
 
 from packages.valory.skills.abstract_round_abci.base import AbciAppDB
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PAPER_TRADES_FILE,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.blacklisting import (
     BlacklistingBehaviour,
 )
@@ -1121,3 +1124,126 @@ def test_gate_is_off_in_benchmarking_mode() -> None:
     unscored = [_gated(40)]
     sampler = _behaviour(SamplingBehaviour, unscored, benchmarking=True)
     assert sampler._drop_ungated(unscored, NOW) == unscored
+
+
+@pytest.mark.parametrize(
+    ("result", "scores"),
+    [
+        (json.dumps({"ranking": [{"id": "m0", "score": 0.9}]}), {"m0": 0.9}),
+        (
+            json.dumps(
+                {
+                    "ranking": [
+                        {"id": "m0", "score": 0.9},
+                        {"id": "m1", "score": 1.5},
+                        {"id": "unsent", "score": 0.5},
+                    ]
+                }
+            ),
+            {"m0": 0.9},
+        ),
+        (json.dumps({"ranking": [{"id": "m0", "score": "high"}]}), None),
+        (None, None),
+    ],
+)
+def test_paper_mode_stores_the_ranking_request(
+    tmp_path: Path, result: Optional[str], scores: Optional[Dict[str, float]]
+) -> None:
+    """In paper mode the ranking request is stored with the scores the live path uses, or none."""
+    bets = _listed(2)
+    db = _db(
+        mech_tool=RANKING_TOOL,
+        sampled_bet_index=None,
+        mech_responses=json.dumps(
+            [
+                {
+                    "nonce": "n",
+                    "result": result,
+                    "requestIds": [5],
+                    "mech_address": "0xm",
+                }
+            ]
+        ),
+    )
+    behaviour = _behaviour(RankingReceiveBehaviour, bets, db=db)
+    behaviour.context.params.paper_trading = True
+    behaviour.context.params.store_path = tmp_path
+
+    _act(behaviour)
+
+    store = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())
+    (ranking,) = store["rankings"]
+    assert ranking["markets"] == ["m0", "m1"]
+    assert ranking["scores"] == scores
+    assert ranking["request"]["id"] == f"0x{5:064x}"
+    assert ranking["request"]["tool"] == RANKING_TOOL
+    assert ranking["timestamp"] == NOW
+    assert store["predictions"] == []
+
+
+def test_paper_ranking_is_recorded_once_per_period(tmp_path: Path) -> None:
+    """A ranking round re-run after its write stores the request once; the next period stores it again."""
+    db = _db(
+        mech_tool=RANKING_TOOL,
+        sampled_bet_index=None,
+        mech_responses=json.dumps([{"nonce": "n", "result": None, "requestIds": [5]}]),
+    )
+    behaviour = _behaviour(RankingReceiveBehaviour, _listed(2), db=db)
+    behaviour.context.params.paper_trading = True
+    behaviour.context.params.store_path = tmp_path
+    behaviour.context.state.last_paper_ranking_key = None
+
+    _act(behaviour)
+    _act(behaviour)
+
+    stored = json.loads((tmp_path / PAPER_TRADES_FILE).read_text())["rankings"]
+    assert len(stored) == 1
+    assert (
+        "already recorded by this period"
+        in behaviour.context.logger.warning.call_args[0][0]
+    )
+    assert behaviour.context.state.last_paper_ranking_key == (0, f"0x{5:064x}")
+
+    behaviour.context.state.last_paper_ranking_key = (1, f"0x{5:064x}")
+    _act(behaviour)
+
+    assert len(json.loads((tmp_path / PAPER_TRADES_FILE).read_text())["rankings"]) == 2
+
+
+def test_paper_ranking_write_failure_is_logged(tmp_path: Path) -> None:
+    """A ranking that cannot be stored is logged; the scores are kept anyway."""
+    bets = _listed(1)
+    db = _db(
+        mech_tool=RANKING_TOOL,
+        sampled_bet_index=None,
+        mech_responses=json.dumps([{"nonce": "n", "result": None, "requestIds": [5]}]),
+    )
+    behaviour = _behaviour(RankingReceiveBehaviour, bets, db=db)
+    behaviour.context.params.paper_trading = True
+    behaviour.context.params.store_path = tmp_path / "missing"
+    behaviour.context.state.last_paper_ranking_key = None
+
+    _act(behaviour)
+
+    behaviour.context.logger.error.assert_called_once()
+    assert (
+        f"request 0x{5:064x} in period 0"
+        in behaviour.context.logger.error.call_args[0][0]
+    )
+    behaviour.store_bets.assert_called_once()
+    assert behaviour.context.state.last_paper_ranking_key is None
+
+
+def test_ranking_outside_paper_mode_stores_nothing(tmp_path: Path) -> None:
+    """Without the flag (here a MagicMock) the ranking only updates the market store."""
+    db = _db(
+        mech_tool=RANKING_TOOL,
+        sampled_bet_index=None,
+        mech_responses=json.dumps([{"nonce": "n", "result": None}]),
+    )
+    behaviour = _behaviour(RankingReceiveBehaviour, _listed(2), db=db)
+    behaviour.context.params.store_path = tmp_path
+
+    _act(behaviour)
+
+    assert not (tmp_path / PAPER_TRADES_FILE).exists()
