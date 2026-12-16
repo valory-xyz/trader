@@ -278,7 +278,9 @@ def test_no_mech_response_records_an_empty_request(tmp_path: Path) -> None:
     assert record["prediction"] is None
 
 
-@pytest.mark.parametrize("result", [None, "not json", '{"p_yes": 2}'])
+@pytest.mark.parametrize(
+    "result", [None, "not json", '{"p_yes": 2}', '{"p_yes": 1' + "0" * 400 + "}"]
+)
 def test_unusable_forecast_is_stored_as_none(
     tmp_path: Path, result: Optional[str]
 ) -> None:

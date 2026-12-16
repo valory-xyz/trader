@@ -1413,9 +1413,6 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
 def parse_prediction(result: str) -> PredictionResponse:
     """Parse a mech's answer into the forecast it carries.
 
-    The result is mech-supplied: a malformed one raises ``ValueError``, ``KeyError``
-    or ``TypeError``, which each caller handles.
-
     :param result: the mech's raw result.
     :return: the forecast.
     """
@@ -1458,5 +1455,5 @@ def _paper_prediction(
         return None
     try:
         return dataclasses.asdict(parse_prediction(response.result))
-    except (KeyError, TypeError, ValueError):  # the result is mech-supplied
+    except (KeyError, TypeError, ValueError, OverflowError):  # mech-supplied
         return None

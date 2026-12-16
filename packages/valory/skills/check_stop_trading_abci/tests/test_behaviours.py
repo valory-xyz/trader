@@ -956,6 +956,10 @@ class TestAsyncAct:
         assert payload.epoch_start == PERIOD_START
 
 
+# A closed market Gamma reports with final prices.
+FINAL_MARKET = {"closed": True, "outcomePrices": '["1", "0"]'}
+
+
 class TestComputeStopTradingPaperBudget:
     """Tests for the paper budget gate in _compute_stop_trading."""
 
@@ -1055,7 +1059,7 @@ class TestComputeStopTradingPaperBudget:
         self._spend(tmp_path, 9_600_000, 0)
         gamma = {
             "check_closed_markets": {"closed_ids": ["m1"]},
-            "fetch_market": {"closed": True, "outcomePrices": '["1", "0"]'},
+            "fetch_market": FINAL_MARKET,
         }
 
         result, _, activity = self._compute(
@@ -1196,7 +1200,6 @@ class TestComputeStopTradingPaperBudget:
         store_file = tmp_path / PAPER_TRADES_FILE
         store_file.write_text(json.dumps(paper_store(paper_prediction(paper_trade()))))
         before = store_file.read_text()
-        final = {"closed": True, "outcomePrices": '["1", "0"]'}
 
         result, _, _ = self._compute(
             tmp_path,
@@ -1204,7 +1207,7 @@ class TestComputeStopTradingPaperBudget:
             0,
             gamma={
                 "check_closed_markets": {"closed_ids": ["m1"]},
-                "fetch_market": final,
+                "fetch_market": FINAL_MARKET,
             },
         )
 

@@ -1715,24 +1715,24 @@ class TestPolymarketBetPlacementPaper:
         assert record["strategy_output"] == {"bet_amount": PAPER_SIZE}
 
     def test_bet_placement_paper_failed_write_is_not_a_skip(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """A trade whose record cannot be written posts no skip and stores no skip record."""
+        """A trade whose record cannot be written posts no skip: no feed card, no skip record."""
         state = MagicMock(
             last_paper_trade_key=None,
             last_paper_prediction_key=None,
             paper_strategy_call=None,
         )
-        failing = MagicMock(side_effect=[ValueError("rejected"), None])
+        failing = MagicMock(side_effect=ValueError("rejected"))
 
         with patch(
             "packages.valory.skills.decision_maker_abci.behaviours.base.record_paper_prediction",
             failing,
         ):
-            behaviour, payload, _ = _run_paper(tmp_path, state=state, real_skip=True)
+            behaviour, payload, _ = _run_paper(tmp_path, state=state)
 
         assert payload.event == Event.BET_PLACEMENT_IMPOSSIBLE.value
-        assert failing.call_count == 1
+        failing.assert_called_once()
         assert failing.call_args[0][1]["trade"] is not None
-        assert not (tmp_path / PAPER_TRADES_FILE).exists()
+        behaviour._record_market_skipped.assert_not_called()
         behaviour.context.logger.error.assert_called_once()
 
     def test_bet_placement_paper_trade_posts_no_market_skipped(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
