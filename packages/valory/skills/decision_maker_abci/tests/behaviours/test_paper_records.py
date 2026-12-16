@@ -50,7 +50,7 @@ from packages.valory.skills.mech_interact_abci.states.base import (
 PRICE_TOKEN = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"
 MECH = "0xmech"
 RESULT = '{"p_yes": 0.7, "p_no": 0.3, "confidence": 0.8, "info_utility": 0.5}'
-# A marketplace request id: ``requestId`` stays 0 and the id is in ``requestIds``.
+# A marketplace request id; see ``_paper_request_id``.
 REQUEST_ID = 0x2FD8AFCA
 DELIVERY_RATE = 10_000
 
@@ -367,7 +367,7 @@ def test_offchain_price_is_only_what_the_mech_reported(
 
 
 @pytest.mark.parametrize(
-    ("ids", "price_id", "expected"),
+    ("ids", "legacy_id", "expected"),
     [
         ([REQUEST_ID, 9], 0, f"0x{REQUEST_ID:064x}"),
         (["0xabc"], 0, "0xabc"),
@@ -376,10 +376,10 @@ def test_offchain_price_is_only_what_the_mech_reported(
     ],
 )
 def test_request_id_is_the_marketplace_id(
-    tmp_path: Path, ids: List[Any], price_id: int, expected: Optional[str]
+    tmp_path: Path, ids: List[Any], legacy_id: int, expected: Optional[str]
 ) -> None:
     """The marketplace id in ``requestIds`` is stored as 32-byte hex; a legacy ``requestId`` otherwise."""
-    _skip(tmp_path, _synced([_response(requestIds=ids, requestId=price_id)]))
+    _skip(tmp_path, _synced([_response(requestIds=ids, requestId=legacy_id)]))
 
     assert _predictions(tmp_path)[0]["request"]["id"] == expected
 

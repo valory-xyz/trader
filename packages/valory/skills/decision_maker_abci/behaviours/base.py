@@ -685,8 +685,7 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         mech_address = response.mech_address if response is not None else None
         mech = None
         if response is not None:
-            # The Safe paid the mech the request was sent to, which a marketplace
-            # failover can make differ from the one that answered.
+            # Price the mech the Safe paid; a marketplace failover can answer from another.
             paid = self._paper_mech_info(self.shared_state.last_called_mech)
             mech = paid or self._paper_mech_info(mech_address)
         return {
@@ -701,7 +700,7 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
     def _paper_mech_info(self, mech_address: Optional[str]) -> Optional[MechInfo]:
         """Return the marketplace entry of the mech at ``mech_address``, if listed.
 
-        :param mech_address: the mech that answered.
+        :param mech_address: the mech to look up in ``mechs_info``.
         :return: its entry in ``mechs_info``, or ``None``.
         """
         if mech_address is None:

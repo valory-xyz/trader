@@ -229,13 +229,12 @@ class RankingReceiveBehaviour(DecisionMakerBaseBehaviour):
                 and 0 <= score <= 1
             ):
                 bet.research_score = used[bet.id] = float(score)
-        stored = len(used)
         self.store_bets()
         if self.is_paper_trading:
             self._record_paper_ranking(response, [bet.id for bet in listed], used)
         unscored = sum(bet.research_score is None for bet in listed)
         self.context.logger.info(
-            f"[RANKING] stored={stored} unscored={unscored} "
+            f"[RANKING] stored={len(used)} unscored={unscored} "
             f"answer_entries={len(scores)}"
         )
 
