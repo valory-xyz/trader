@@ -764,9 +764,12 @@ class DecisionMakerParams(
         configured_version = kwargs.pop("trader_version", None)
         self.trader_version: str = usable_trader_version(configured_version)
         if configured_version not in (None, self.trader_version):
+            shown = str(configured_version)
             kwargs["skill_context"].logger.warning(
-                f"trader_version {str(configured_version)[:MAX_TRADER_VERSION_LEN]!r} is not a usable "
-                f"release tag; mech requests will carry {self.trader_version!r}."
+                f"trader_version {shown[:MAX_TRADER_VERSION_LEN]!r} "
+                f"({type(configured_version).__name__}, {len(shown)} chars) is not "
+                f"a usable release tag; mech requests will carry "
+                f"{self.trader_version!r}."
             )
         super().__init__(*args, **kwargs)
         # Omen's bet placement has no paper branch, so it would trade for real.

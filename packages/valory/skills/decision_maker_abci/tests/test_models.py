@@ -945,6 +945,17 @@ class TestDecisionMakerParams:
         kwargs["skill_context"].logger.warning.assert_called_once()
         assert "unreleased" in kwargs["skill_context"].logger.warning.call_args[0][0]
 
+    def test_too_long_trader_version_warning_names_its_length(self) -> None:
+        """A rejected long tag is logged cut to the cap, with its real length."""
+        version = "v" + "1" * 64
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["trader_version"] = version
+        self._init_on_venue(kwargs, on_polymarket=True)
+        message = kwargs["skill_context"].logger.warning.call_args[0][0]
+        assert repr(version[:64]) in message
+        assert repr(version) not in message
+        assert "65 chars" in message
+
     @pytest.mark.parametrize("version", ["v0.43.1", None])
     def test_usable_or_missing_trader_version_logs_no_warning(
         self, version: Optional[str]
