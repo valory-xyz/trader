@@ -355,6 +355,15 @@ def test_ranking_request_carries_only_the_trader_version_as_context() -> None:
     assert request["extra_attributes"] is None
 
 
+def test_ranking_request_without_a_version_has_no_context() -> None:
+    """Without a version the ranking request sends no request_context, as before."""
+    behaviour = _behaviour(RankingRequestBehaviour, [_bet(i) for i in range(12)])
+    behaviour.context.params.trader_version = None
+
+    (request,) = json.loads(_act(behaviour).mech_requests or "")
+    assert request["request_context"] is None
+
+
 def test_row_3_next_periods_pick_best_score_with_checks_unchanged() -> None:
     """Best score first; held, cooling and book-failed markets as today."""
     bets = _listed(12)

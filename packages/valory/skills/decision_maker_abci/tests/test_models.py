@@ -42,7 +42,6 @@ from packages.valory.skills.decision_maker_abci.models import (
     REQUIRED_BET_TEMPLATE_KEYS,
     RedeemingProgress,
     SharedState,
-    UNRELEASED_VERSION,
     ZERO_BYTES,
     ZERO_HEX,
     _raise_incorrect_config,
@@ -947,22 +946,29 @@ class TestDecisionMakerParams:
         ],
         ids=["empty", "blank", "too-long", "int", "list"],
     )
-    def test_unusable_trader_version_becomes_unreleased(
+    def test_unusable_trader_version_is_none_and_warns(
         self, version: Any, type_name: str
     ) -> None:
-        """Anything that is not a usable tag is sent as the unreleased marker."""
+        """Anything that is not a usable tag reads as no version, with a warning."""
         kwargs = _build_decision_maker_params_kwargs()
         kwargs["trader_version"] = version
         params = self._init_on_venue(kwargs, on_polymarket=True)
-        assert params.trader_version == "unreleased"
+        assert params.trader_version is None
         kwargs["skill_context"].logger.warning.assert_called_once()
         message = kwargs["skill_context"].logger.warning.call_args[0][0]
-        assert "unreleased" in message
+        assert "no trader_version" in message
         assert f"({type_name}, " in message
 
-    def test_trader_version_contract_values(self) -> None:
-        """The marker and the length cap are the ones the mech-request readers rely on."""
-        assert UNRELEASED_VERSION == "unreleased"
+    def test_trader_version_is_sent_stripped(self) -> None:
+        """Spaces around a tag are dropped, and the stripped tag is not warned about."""
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["trader_version"] = " v0.43.1 "
+        params = self._init_on_venue(kwargs, on_polymarket=True)
+        assert params.trader_version == "v0.43.1"
+        kwargs["skill_context"].logger.warning.assert_not_called()
+
+    def test_trader_version_length_cap(self) -> None:
+        """The length cap is the one the scope sets."""
         assert MAX_TRADER_VERSION_LEN == 64
 
     def test_too_long_trader_version_warning_names_its_length(self) -> None:
@@ -986,12 +992,12 @@ class TestDecisionMakerParams:
         self._init_on_venue(kwargs, on_polymarket=True)
         kwargs["skill_context"].logger.warning.assert_not_called()
 
-    def test_missing_trader_version_becomes_unreleased(self) -> None:
-        """A config without the setting runs as an unreleased build."""
+    def test_missing_trader_version_is_none(self) -> None:
+        """A config without the setting reads as no version."""
         kwargs = _build_decision_maker_params_kwargs()
         del kwargs["trader_version"]
         params = self._init_on_venue(kwargs, on_polymarket=True)
-        assert params.trader_version == "unreleased"
+        assert params.trader_version is None
 
     def test_params_allow_omen_with_paper_trading_off(self) -> None:
         """Omen starts as before while the flag is off."""

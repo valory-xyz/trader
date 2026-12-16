@@ -758,9 +758,7 @@ class DecisionMakerParams(
             self.paper_budget: int = self._ensure("paper_budget", kwargs, int)
             self.paper_reinvest: bool = self._ensure("paper_reinvest", kwargs, bool)
         configured_version = kwargs.pop("trader_version", None)
-        self.trader_version: Optional[str] = usable_trader_version(
-            configured_version
-        )
+        self.trader_version: Optional[str] = usable_trader_version(configured_version)
         if configured_version is not None and self.trader_version is None:
             shown = str(configured_version)
             kwargs["skill_context"].logger.warning(

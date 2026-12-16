@@ -3191,6 +3191,15 @@ class TestWithTraderVersion:
 
     def test_no_context_gives_only_the_version(self) -> None:
         """A missing context becomes a context holding only the version."""
-        assert with_trader_version(None, "unreleased") == {
-            "trader_version": "unreleased"
-        }
+        assert with_trader_version(None, "v0.43.1") == {"trader_version": "v0.43.1"}
+
+    @pytest.mark.parametrize("version", [None, ""])
+    def test_no_version_adds_no_key(self, version: Optional[str]) -> None:
+        """Without a version the context is returned as a copy, without the key."""
+        context = {"market_id": "0xabc"}
+
+        result = with_trader_version(context, version)
+
+        assert result == {"market_id": "0xabc"}
+        assert result is not context
+        assert with_trader_version(None, version) is None

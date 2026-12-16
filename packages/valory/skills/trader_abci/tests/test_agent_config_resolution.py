@@ -37,7 +37,7 @@ and assert the result is internally consistent for both deployment flavors.
 import io
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
 import pytest
@@ -377,15 +377,16 @@ def test_polymarket_paper_settings_resolve(
 @pytest.mark.parametrize(
     "env, trader_version",
     [
-        ({}, "unreleased"),
+        ({}, None),
+        ({"AGENT_RELEASE_VERSION": ""}, ""),
         ({"AGENT_RELEASE_VERSION": "v0.43.1"}, "v0.43.1"),
         ({"AGENT_RELEASE_VERSION": "v0.44.0-rc1"}, "v0.44.0-rc1"),
     ],
 )
 def test_trader_version_resolves_from_the_release_env(
-    service: str, env: Dict[str, str], trader_version: str
+    service: str, env: Dict[str, str], trader_version: Optional[str]
 ) -> None:
-    """Both services and the agent config read AGENT_RELEASE_VERSION, unreleased by default.
+    """Both services and the agent config read AGENT_RELEASE_VERSION, null by default.
 
     :param service: the service package name.
     :param env: the environment variables to apply.

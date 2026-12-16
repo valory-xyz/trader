@@ -12,7 +12,7 @@ fingerprint:
   README.md: bafybeia367zzdwndvlhw27rvnwodytjo3ms7gbc3q7mhrrjqjgfasnk47i
   __init__.py: bafybeih4hqutxbtqml3dqbs3qivms5atletbpsqsiigzgzmoashwx6c3g4
   behaviours/__init__.py: bafybeih6ddz2ocvm6x6ytvlbcz6oi4snb5ee5xh5h65nq4w2qf7fd7zfky
-  behaviours/base.py: bafybeiaelxg4zntayzopzdxmwm2qc245hodlvnzgwdrehtciljt6lizdxq
+  behaviours/base.py: bafybeidoaiabfspk5jwppv26qxclmdazoeqtsizwb7zmtgkihg65ywv5ry
   behaviours/bet_placement.py: bafybeifp26kvhjyaufv5pjspx2ngz7oz7ksiwzqvsaukieqd7uwolgzrii
   behaviours/blacklisting.py: bafybeih7tw2omtkmjrjxaqa4rwics46xvwzfmmelo7pgmqr4okpytjbmiq
   behaviours/check_benchmarking.py: bafybeiao2lyj7apezkqrpgsyzb3dwvrdgsrgtprf6iuhsmlsufvxfl5bci
@@ -48,7 +48,7 @@ fingerprint:
   handlers.py: bafybeificxuzivwb5nxcunjzampluwkxnxhmrjjjmadooq2lf4brr36h7a
   io_/__init__.py: bafybeifxgmmwjqzezzn3e6keh2bfo4cyo7y5dq2ept3stfmgglbrzfl5rq
   io_/loader.py: bafybeidxedelj7gmprur3oriwdinxjnutroxttt5ltnhi6uglhxfawzgmq
-  models.py: bafybeigxtbweghbawzrbfkwhomwxxctkwcdsiuoj26fc3dqqrdjdebzjge
+  models.py: bafybeib25didla7wosnb4icbli4wqubrdobs6jds4y7rc3an6jdkfh3shq
   payloads.py: bafybeie4knecscknqwmm2hneiwtqojgacssfi25sslzrfht7qpjzmhiory
   policy.py: bafybeigiczejrlln5jnumrjsowbzq5ibcavox56mfsyf2dfv7hvfdjow6i
   redeem_info.py: bafybeihssy2mx3z5pcxpkyt3y265futflpihd3boa5l6qkwrjvyjtee4f4
@@ -89,12 +89,12 @@ fingerprint:
   tests/behaviours/data/.gitkeep: bafybeiekl43sjsyqfgl6y27ve5ydo4svcngrptgtffblokmspfezroxvvi
   tests/behaviours/dummy_strategy/__init__.py: bafybeiep5w5yckjzy724v63qd5cmzfn3uxytmnizynomxggfobbysfcttq
   tests/behaviours/dummy_strategy/dummy_strategy.py: bafybeih6fpzt2674zd43dpmncnxkm4wnzqe5zpty5a2upqsf5qcooasiwm
-  tests/behaviours/test_base.py: bafybeifvkeqs2dtzdg5pflhy2afl7g3aakbnzagjigwlroy4bcwmlavvte
+  tests/behaviours/test_base.py: bafybeihbilawkauuyxyjmr6r77pqn4wshdvj5r7faks3oqg7aqdrtlyizm
   tests/behaviours/test_bet_placement.py: bafybeiajpmr5atpu4ymcjhplag6ibger7pnepnfmxy77ardllnv5meg3cy
   tests/behaviours/test_blacklisting.py: bafybeifozr5xl6x5f2nt3iazhaadfrh5qkxrtwypok2shcjizpxdyqvkzu
   tests/behaviours/test_check_benchmarking.py: bafybeihfdlrjliykbuwfqsv3snkgzge3jfug3dezp7uan5qooufoevtbnq
   tests/behaviours/test_decision_receive.py: bafybeicpwx3rd7zrfm7h5h2jufjblgs3m4cwwlvmcdukffdyv66ogtlbau
-  tests/behaviours/test_decision_request.py: bafybeiejnwmgxrbal7z4dcxxodtupxkfn7unhg2gdvgivkr5ebgwwzzpnm
+  tests/behaviours/test_decision_request.py: bafybeif4t3avjkc33es6asek7pfvms5gl7pt5bferjlyoz4ysxqlvjtcwq
   tests/behaviours/test_handle_failed_tx.py: bafybeibejwondwq5cbewtrobgpopydfroz7pk7uf456wumofdo4ehmbgba
   tests/behaviours/test_omen_withdrawal_store.py: bafybeideljsqwfekjexwrq3mq36fv7gh4qonsuuh22k3frypt7fvifrqz4
   tests/behaviours/test_paper_records.py: bafybeiax3rs7o2ksgmpvi3fswoshlryhq664yqz2j2in4ufxmhgarb7voy
@@ -140,12 +140,12 @@ fingerprint:
   tests/states/test_tool_selection.py: bafybeihnpzdd5sidmehijgxof36rohjy6qv4vu7qnvzdzbnl4tzzcc5ge4
   tests/test_dialogues.py: bafybeibulo64tgfrq4e5qbcqnmifrlehkqciwuavublints353zaj2mlpa
   tests/test_handlers.py: bafybeifdxflx66ao5cpni23jfbbbfiakfjc32j5dpskh5jmnrn4tygir2y
-  tests/test_models.py: bafybeig64fipnjoc4wuipqdovs7zc6cjqqidessuh2ytgf6lohb3gxyhdm
+  tests/test_models.py: bafybeiawjyjvtfo35zuelywu75fnejy7jdtj6wu3sh4pdobndmxump5die
   tests/test_payloads.py: bafybeidovwxgmkyibdopfrexerbleecgnwujqm7o6g3ic5fg4zqdx2k7pq
   tests/test_policy.py: bafybeifyj2laqzsiwbadje5xlaa5okyurgaodhpmjdc2vd3q6qsscvw3by
   tests/test_polymarket_dw_payloads.py: bafybeibiwz3rv2g46nbp4r2uofvhb4mvaus6tpejdbgnre2ry3e24dij2m
   tests/test_polymarket_states.py: bafybeiej5zbm4cmc3vplrdldqdfsd3iacwklhyqzcoxg57lexw5wkasu2u
-  tests/test_ranking.py: bafybeibt3wytbts4glslqvtml7xqhhevjmw535t7w2oph32akswr2zakxi
+  tests/test_ranking.py: bafybeiap6k46htxf3sm2npenlzcq77oq2rem3kmq3ouxjsrxe63t42cky4
   tests/test_redeem_info.py: bafybeibbxfbqehoidiqza2e62ch57wvb573zvq2sp6zclcho4nwqor4wra
   tests/test_rounds.py: bafybeih3vltq6l6mvdi5ospwebc6fpppfscdjjkzrjazciq3xr5hofk5kq
   tests/test_score_gated_tags.py: bafybeielv22mt3epe5isbjml7kknye36tw4cifm6xb776m7pzww5mcl72i

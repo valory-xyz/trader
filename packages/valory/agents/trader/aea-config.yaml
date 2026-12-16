@@ -70,10 +70,10 @@ skills:
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeicvwbmuhkhdlvnxmxgqz7bdy7nithr4vll6abl7o36jqxjz46tpcm
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeig3hq5yivvqt7wh7kr5aj54xpvbnaurhjuuldchbmng54it67ltj4
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeiaablaj2gsqabsyaacifeutswlpohwnngdbyalt5ytg6e2tinzoee
-- valory/trader_abci:0.1.0:bafybeihfn5nohd7oai4kmfgw2o22kw7uvop5abvpsgmdy23e5rhc7lnp5y
+- valory/decision_maker_abci:0.1.0:bafybeidaqkvekcdse2txdzljtkvmkwxzeuhot2y4xa5b5ucvdm3xccs7nm
+- valory/trader_abci:0.1.0:bafybeihedhtfkmxuriyejaxgzpser5gdtvw6jbs3gd656iqzhml7m25k7y
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/check_stop_trading_abci:0.1.0:bafybeibph3byprakjb2bzopukol7vrdbr6ytqbilmke3phwozjgvi32phy

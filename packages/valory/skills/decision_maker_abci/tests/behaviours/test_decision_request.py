@@ -465,7 +465,7 @@ class TestDecisionRequestBehaviour:
 
 def _setup_request(
     market_context: Optional[Dict[str, Any]],
-    trader_version: str = TRADER_VERSION,
+    trader_version: Optional[str] = TRADER_VERSION,
     **params: Any,
 ) -> DecisionRequestBehaviour:
     """Run setup() over a bet with the given market context and return the behaviour."""
@@ -519,12 +519,24 @@ def _sent_request(behaviour: DecisionRequestBehaviour) -> MechMetadata:
 class TestDecisionRequestTraderVersion:
     """The prediction request carries the trader release."""
 
-    @pytest.mark.parametrize("version", ["v0.43.1", "v0.44.0-rc1", "unreleased"])
+    @pytest.mark.parametrize("version", ["v0.43.1", "v0.44.0-rc1"])
     def test_version_is_carried_as_is(self, version: str) -> None:
-        """A final tag, an rc tag and the unreleased marker are sent unchanged."""
+        """A final tag and an rc tag are sent unchanged."""
         behaviour = _setup_request(dict(MARKET_CONTEXT), trader_version=version)
 
         assert _sent_context(behaviour)["trader_version"] == version
+
+    def test_no_version_sends_the_market_context_as_before(self) -> None:
+        """Without a version the request carries no trader_version key."""
+        behaviour = _setup_request(dict(MARKET_CONTEXT), trader_version=None)
+
+        assert _sent_context(behaviour) == MARKET_CONTEXT
+
+    def test_no_version_and_no_market_context_sends_none(self) -> None:
+        """An unknown platform without a version sends no context, as before."""
+        behaviour = _setup_request(None, trader_version=None)
+
+        assert behaviour.metadata["request_context"] is None
 
     def test_market_keys_are_unchanged(self) -> None:
         """Only trader_version is added; every market key is as the bet built it."""
