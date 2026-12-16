@@ -171,7 +171,7 @@ class TradingOperation(str, Enum):
 def with_trader_version(
     request_context: Optional[Dict[str, Any]], trader_version: Optional[str]
 ) -> Optional[Dict[str, Any]]:
-    """Return a copy of request_context, with trader_version added only when it is not empty."""
+    """Return a copy of request_context with trader_version appended when set; None stays None without one."""
     if not trader_version:
         return None if request_context is None else dict(request_context)
     return {**(request_context or {}), "trader_version": trader_version}

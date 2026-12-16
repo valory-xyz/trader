@@ -959,6 +959,18 @@ class TestDecisionMakerParams:
         assert "no trader_version" in message
         assert f"({type_name}, " in message
 
+    def test_length_cap_applies_to_the_stripped_tag(self) -> None:
+        """A tag at the cap is kept when padded, and one past the cap is rejected."""
+        at_cap = "v" + "1" * (MAX_TRADER_VERSION_LEN - 1)
+        past_cap = "v" + "1" * MAX_TRADER_VERSION_LEN
+        kept = _build_decision_maker_params_kwargs()
+        kept["trader_version"] = f" {at_cap} "
+        rejected = _build_decision_maker_params_kwargs()
+        rejected["trader_version"] = f" {past_cap} "
+
+        assert self._init_on_venue(kept, on_polymarket=True).trader_version == at_cap
+        assert self._init_on_venue(rejected, on_polymarket=True).trader_version is None
+
     def test_trader_version_is_sent_stripped(self) -> None:
         """Spaces around a tag are dropped, and the stripped tag is not warned about."""
         kwargs = _build_decision_maker_params_kwargs()
@@ -968,7 +980,7 @@ class TestDecisionMakerParams:
         kwargs["skill_context"].logger.warning.assert_not_called()
 
     def test_trader_version_length_cap(self) -> None:
-        """The length cap is the one the scope sets."""
+        """The cap the mech-request readers rely on."""
         assert MAX_TRADER_VERSION_LEN == 64
 
     def test_too_long_trader_version_warning_names_its_length(self) -> None:

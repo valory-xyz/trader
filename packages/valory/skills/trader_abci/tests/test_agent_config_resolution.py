@@ -397,6 +397,17 @@ def test_trader_version_resolves_from_the_release_env(
         assert args["trader_version"] == trader_version
 
 
+@pytest.mark.parametrize("skill", ["decision_maker_abci", "trader_abci"])
+def test_skill_trader_version_default_is_null(skill: str) -> None:
+    """A skill loaded without the agent override has no version to send.
+
+    :param skill: the skill package name.
+    """
+    path = _VALORY_DIR / "skills" / skill / "skill.yaml"
+    config, *_ = yaml_load_all(io.StringIO(path.read_text(encoding="utf-8")))
+    assert config["models"]["params"]["args"]["trader_version"] is None
+
+
 def _strategies_kwargs(service: str) -> Dict[str, Any]:
     """Return a service's default ``strategies_kwargs``.
 

@@ -533,7 +533,7 @@ class TestDecisionRequestTraderVersion:
         assert _sent_context(behaviour) == MARKET_CONTEXT
 
     def test_no_version_and_no_market_context_sends_none(self) -> None:
-        """An unknown platform without a version sends no context, as before."""
+        """An unknown platform without a version sends no context."""
         behaviour = _setup_request(None, trader_version=None)
 
         assert behaviour.metadata["request_context"] is None

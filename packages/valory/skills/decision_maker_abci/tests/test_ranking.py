@@ -356,7 +356,7 @@ def test_ranking_request_carries_only_the_trader_version_as_context() -> None:
 
 
 def test_ranking_request_without_a_version_has_no_context() -> None:
-    """Without a version the ranking request sends no request_context, as before."""
+    """Without a version the ranking request sends no request_context."""
     behaviour = _behaviour(RankingRequestBehaviour, [_bet(i) for i in range(12)])
     behaviour.context.params.trader_version = None
 
