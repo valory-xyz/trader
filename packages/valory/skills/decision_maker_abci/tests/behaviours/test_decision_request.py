@@ -42,7 +42,7 @@ from packages.valory.skills.mech_interact_abci.states.base import (
     merge_extra_attributes,
 )
 
-TRADER_VERSION = "v0.43.1"
+AGENT_RELEASE_VERSION = "v0.43.1"
 MARKET_CONTEXT = {
     "market_id": "0xabc",
     "type": "polymarket",
@@ -182,7 +182,7 @@ class TestDecisionRequestBehaviour:
             mock_params.return_value = MagicMock(
                 slot_count=BINARY_N_SLOTS,
                 prompt_template=template,
-                trader_version=TRADER_VERSION,
+                agent_release_version=AGENT_RELEASE_VERSION,
             )
             with patch.object(
                 type(behaviour), "benchmarking_mode", new_callable=PropertyMock
@@ -208,7 +208,7 @@ class TestDecisionRequestBehaviour:
             "market_id": "0xabc",
             "type": "omen",
             "market_prob": 0.4,
-            "trader_version": TRADER_VERSION,
+            "agent_release_version": AGENT_RELEASE_VERSION,
         }
         mock_bet.to_request_context.assert_called_once()
 
@@ -217,7 +217,9 @@ class TestDecisionRequestBehaviour:
         behaviour = _setup_request(None)
 
         assert behaviour._metadata is not None
-        assert behaviour._metadata.request_context == {"trader_version": TRADER_VERSION}
+        assert behaviour._metadata.request_context == {
+            "agent_release_version": AGENT_RELEASE_VERSION
+        }
 
     def test_async_act_with_metadata(self) -> None:
         """async_act should produce a payload with mech_requests when _metadata is set."""
@@ -465,7 +467,7 @@ class TestDecisionRequestBehaviour:
 
 def _setup_request(
     market_context: Optional[Dict[str, Any]],
-    trader_version: Optional[str] = TRADER_VERSION,
+    agent_release_version: Optional[str] = AGENT_RELEASE_VERSION,
     **params: Any,
 ) -> DecisionRequestBehaviour:
     """Run setup() over a bet with the given market context and return the behaviour."""
@@ -480,7 +482,7 @@ def _setup_request(
             return_value=MagicMock(
                 slot_count=BINARY_N_SLOTS,
                 prompt_template=Template("$question $yes $no"),
-                trader_version=trader_version,
+                agent_release_version=agent_release_version,
                 **params,
             ),
         ),
@@ -516,36 +518,36 @@ def _sent_request(behaviour: DecisionRequestBehaviour) -> MechMetadata:
     return MechMetadata(**request)
 
 
-class TestDecisionRequestTraderVersion:
+class TestDecisionRequestAgentReleaseVersion:
     """The prediction request carries the trader release."""
 
     @pytest.mark.parametrize("version", ["v0.43.1", "v0.44.0-rc1"])
     def test_version_is_carried_as_is(self, version: str) -> None:
         """A final tag and an rc tag are sent unchanged."""
-        behaviour = _setup_request(dict(MARKET_CONTEXT), trader_version=version)
+        behaviour = _setup_request(dict(MARKET_CONTEXT), agent_release_version=version)
 
-        assert _sent_context(behaviour)["trader_version"] == version
+        assert _sent_context(behaviour)["agent_release_version"] == version
 
     def test_no_version_sends_the_market_context_as_before(self) -> None:
-        """Without a version the request carries no trader_version key."""
-        behaviour = _setup_request(dict(MARKET_CONTEXT), trader_version=None)
+        """Without a version the request carries no agent_release_version key."""
+        behaviour = _setup_request(dict(MARKET_CONTEXT), agent_release_version=None)
 
         assert _sent_context(behaviour) == MARKET_CONTEXT
 
     def test_no_version_and_no_market_context_sends_none(self) -> None:
         """An unknown platform without a version sends no context."""
-        behaviour = _setup_request(None, trader_version=None)
+        behaviour = _setup_request(None, agent_release_version=None)
 
         assert behaviour.metadata["request_context"] is None
 
     def test_market_keys_are_unchanged(self) -> None:
-        """Only trader_version is added; every market key is as the bet built it."""
+        """Only agent_release_version is added; every market key is as the bet built it."""
         market_context = dict(MARKET_CONTEXT)
 
         behaviour = _setup_request(market_context)
 
         sent = _sent_context(behaviour)
-        assert sent.pop("trader_version") == TRADER_VERSION
+        assert sent.pop("agent_release_version") == AGENT_RELEASE_VERSION
         assert sent == MARKET_CONTEXT
         assert market_context == MARKET_CONTEXT
 
@@ -560,13 +562,15 @@ class TestDecisionRequestTraderVersion:
         assert metadata["extra_attributes"] is None
 
     def test_paper_mode_sends_the_version_too(self) -> None:
-        """Guards against a future paper branch dropping trader_version."""
+        """Guards against a future paper branch dropping agent_release_version."""
         behaviour = _setup_request(dict(MARKET_CONTEXT), paper_trading=True)
 
-        assert _sent_context(behaviour)["trader_version"] == TRADER_VERSION
+        assert (
+            _sent_context(behaviour)["agent_release_version"] == AGENT_RELEASE_VERSION
+        )
 
     def test_offchain_payload_holds_the_version(self) -> None:
-        """The off-chain ipfs_data mech_interact builds carries trader_version."""
+        """The off-chain ipfs_data mech_interact builds carries agent_release_version."""
         request = _sent_request(_setup_request(dict(MARKET_CONTEXT)))
 
         _, _, ipfs_data = build_request_metadata(
@@ -579,10 +583,13 @@ class TestDecisionRequestTraderVersion:
         )
 
         sent = json.loads(ipfs_data)["request_context"]
-        assert sent == {**MARKET_CONTEXT, "trader_version": TRADER_VERSION}
+        assert sent == {
+            **MARKET_CONTEXT,
+            "agent_release_version": AGENT_RELEASE_VERSION,
+        }
 
     def test_onchain_payload_holds_the_version(self) -> None:
-        """The on-chain IPFS metadata mech_interact uploads carries trader_version."""
+        """The on-chain IPFS metadata mech_interact uploads carries agent_release_version."""
         request = _sent_request(_setup_request(dict(MARKET_CONTEXT)))
 
         payload = asdict(request)
@@ -590,5 +597,5 @@ class TestDecisionRequestTraderVersion:
 
         assert payload["request_context"] == {
             **MARKET_CONTEXT,
-            "trader_version": TRADER_VERSION,
+            "agent_release_version": AGENT_RELEASE_VERSION,
         }

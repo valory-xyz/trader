@@ -15,7 +15,7 @@ fingerprint:
   handlers.py: bafybeicyoz7kcth3q7xduqyhhkpbjro6poi3ndzfjzlkaoykbsgvwou34e
   models.py: bafybeigk75uqmbpmzkhd5dwkqvzyglbyhh2sxkiavcn2p4aaif3ofbt5om
   tests/__init__.py: bafybeiadatapyjh3e7ucg2ehz77oms3ihrbutwb2cs2tkjehy54utwvuyi
-  tests/test_agent_config_resolution.py: bafybeiglzuilvr5nbv4jzok3bdn3mmmuhyaxeydq6i3l6ohn7gfmyk6jry
+  tests/test_agent_config_resolution.py: bafybeihweirxj7kzcm7rmc6a77tf3imey27kqgdwlm6gkgomgybhkns2re
   tests/test_behaviours.py: bafybeicovtjruufnh2yd5lhfvc6pgcletuyj2s3jaz5sz55wsdo2w22xle
   tests/test_composition.py: bafybeideosqnfkaxdgvxzewm42u4wk3g54xhs4cuamb6tj2tg3x3u5sdh4
   tests/test_dialogues.py: bafybeibatogwoj6ieapcbiwonij6vskhogc65vfv53tyauqzeyiwmnd2im
@@ -49,8 +49,8 @@ skills:
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeibdqrzfdpamydnkeyexbbtbyxuwzgbamjr5pq3wrns5iq5f7eo2sq
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeia46ts3ln2miuc6ersfy2bky2yc4va6yasvbrrq7sjy3mblnm7fqe
+- valory/decision_maker_abci:0.1.0:bafybeif4vjxeijhtsqmeom6w4nc4r6sgnpwgkknz2xihhn3mfi65nf4rcm
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeieh4eiw6ixcztnngg5drlqly2eqqtxhhreag3uaqmxth4c74magyi
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/check_stop_trading_abci:0.1.0:bafybeibph3byprakjb2bzopukol7vrdbr6ytqbilmke3phwozjgvi32phy
@@ -306,7 +306,7 @@ models:
         offchain_poll_timeout_seconds: 300.0
         offchain_failover_max_retries: 2
       use_offchain: false
-      trader_version: null
+      agent_release_version: null
       offchain_deposit_target_calls: 10
       expected_mech_response_time: 300
       mech_invalid_response: Invalid Response

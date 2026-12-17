@@ -27,7 +27,7 @@ from uuid import uuid4
 
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     DecisionMakerBaseBehaviour,
-    with_trader_version,
+    with_agent_release_version,
 )
 from packages.valory.skills.decision_maker_abci.payloads import DecisionRequestPayload
 from packages.valory.skills.decision_maker_abci.states.decision_request import (
@@ -69,8 +69,8 @@ class DecisionRequestBehaviour(DecisionMakerBaseBehaviour):
         prompt = self.params.prompt_template.substitute(prompt_params)
         tool = self.synchronized_data.mech_tool
         nonce = str(uuid4())
-        request_context = with_trader_version(
-            sampled_bet.to_request_context(), self.params.trader_version
+        request_context = with_agent_release_version(
+            sampled_bet.to_request_context(), self.params.agent_release_version
         )
         self._metadata = MechMetadata(
             prompt, tool, nonce, request_context=request_context

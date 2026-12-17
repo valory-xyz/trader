@@ -99,7 +99,7 @@ L0_END_FIELD = "l0_end"
 L1_END_FIELD = "l1_end"
 YES = "yes"
 NO = "no"
-MAX_TRADER_VERSION_LEN = 64
+MAX_AGENT_RELEASE_VERSION_LEN = 64
 
 
 class PromptTemplate(Template):
@@ -481,12 +481,12 @@ def check_prompt_template(bet_prompt_template: PromptTemplate) -> None:
         )
 
 
-def usable_trader_version(value: Any) -> Optional[str]:
+def usable_agent_release_version(value: Any) -> Optional[str]:
     """Return the stripped release tag when it is usable, else ``None``."""
     if not isinstance(value, str):
         return None
     tag = value.strip()
-    return tag if tag and len(tag) <= MAX_TRADER_VERSION_LEN else None
+    return tag if tag and len(tag) <= MAX_AGENT_RELEASE_VERSION_LEN else None
 
 
 def _raise_incorrect_config(key: str, values: Any) -> None:
@@ -757,14 +757,16 @@ class DecisionMakerParams(
             self.paper_trading: bool = self._ensure("paper_trading", kwargs, bool)
             self.paper_budget: int = self._ensure("paper_budget", kwargs, int)
             self.paper_reinvest: bool = self._ensure("paper_reinvest", kwargs, bool)
-        configured_version = kwargs.pop("trader_version", None)
-        self.trader_version: Optional[str] = usable_trader_version(configured_version)
-        if configured_version is not None and self.trader_version is None:
+        configured_version = kwargs.pop("agent_release_version", None)
+        self.agent_release_version: Optional[str] = usable_agent_release_version(
+            configured_version
+        )
+        if configured_version is not None and self.agent_release_version is None:
             shown = str(configured_version)
             kwargs["skill_context"].logger.warning(
-                f"trader_version {shown[:MAX_TRADER_VERSION_LEN]!r} "
+                f"agent_release_version {shown[:MAX_AGENT_RELEASE_VERSION_LEN]!r} "
                 f"({type(configured_version).__name__}, {len(shown)} chars) is not "
-                "a usable release tag; mech requests will carry no trader_version."
+                "a usable release tag; mech requests will carry no agent_release_version."
             )
         super().__init__(*args, **kwargs)
         # Omen's bet placement has no paper branch, so it would trade for real.

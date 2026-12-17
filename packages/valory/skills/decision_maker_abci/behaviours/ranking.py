@@ -32,7 +32,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
 from packages.valory.skills.chatui_abci.tool_keys import tool_names
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     DecisionMakerBaseBehaviour,
-    with_trader_version,
+    with_agent_release_version,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.sampling import (
     RANKING_MAX_AGE,
@@ -181,8 +181,8 @@ class RankingRequestBehaviour(SamplingBehaviour):
                     prompt,
                     RANKING_TOOL,
                     str(uuid4()),
-                    request_context=with_trader_version(
-                        None, self.params.trader_version
+                    request_context=with_agent_release_version(
+                        None, self.params.agent_release_version
                     ),
                 )
                 self.shared_state.mech_timed_out = False

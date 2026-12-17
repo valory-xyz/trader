@@ -65,7 +65,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.base import (
     USDC_POLYGON,
     WXDAI,
     remove_fraction_wei,
-    with_trader_version,
+    with_agent_release_version,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.blacklisting import (
     BlacklistingBehaviour,
@@ -3176,31 +3176,33 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
             assert e.value == 50
 
 
-class TestWithTraderVersion:
-    """Tests for with_trader_version."""
+class TestWithAgentReleaseVersion:
+    """Tests for with_agent_release_version."""
 
     def test_version_is_the_last_key_and_input_is_not_mutated(self) -> None:
         """The version is appended after the market keys, on a copy."""
         context = {"market_id": "0xabc", "type": "polymarket"}
 
-        result = with_trader_version(context, "v0.43.1")
+        result = with_agent_release_version(context, "v0.43.1")
 
         assert result is not None
-        assert list(result) == ["market_id", "type", "trader_version"]
-        assert result["trader_version"] == "v0.43.1"
+        assert list(result) == ["market_id", "type", "agent_release_version"]
+        assert result["agent_release_version"] == "v0.43.1"
         assert context == {"market_id": "0xabc", "type": "polymarket"}
 
     def test_no_context_gives_only_the_version(self) -> None:
         """A missing context becomes a context holding only the version."""
-        assert with_trader_version(None, "v0.43.1") == {"trader_version": "v0.43.1"}
+        assert with_agent_release_version(None, "v0.43.1") == {
+            "agent_release_version": "v0.43.1"
+        }
 
     @pytest.mark.parametrize("version", [None, ""])
     def test_no_version_adds_no_key(self, version: Optional[str]) -> None:
         """Without a version the context is returned as a copy, without the key."""
         context = {"market_id": "0xabc"}
 
-        result = with_trader_version(context, version)
+        result = with_agent_release_version(context, version)
 
         assert result == {"market_id": "0xabc"}
         assert result is not context
-        assert with_trader_version(None, version) is None
+        assert with_agent_release_version(None, version) is None
