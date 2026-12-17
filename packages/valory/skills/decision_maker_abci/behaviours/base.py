@@ -168,6 +168,15 @@ class TradingOperation(str, Enum):
     SELL = "sell"
 
 
+def with_agent_release_version(
+    request_context: Optional[Dict[str, Any]], agent_release_version: Optional[str]
+) -> Optional[Dict[str, Any]]:
+    """Return a copy of request_context with agent_release_version appended when set; None stays None without one."""
+    if not agent_release_version:
+        return None if request_context is None else dict(request_context)
+    return {**(request_context or {}), "agent_release_version": agent_release_version}
+
+
 def remove_fraction_wei(amount: int, fraction: float) -> int:
     """Removes the given fraction from the given integer amount and returns the value as an integer."""
     if 0 <= fraction <= 1:

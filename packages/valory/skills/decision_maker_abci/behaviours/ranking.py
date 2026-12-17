@@ -32,6 +32,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
 from packages.valory.skills.chatui_abci.tool_keys import tool_names
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     DecisionMakerBaseBehaviour,
+    with_agent_release_version,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.sampling import (
     RANKING_MAX_AGE,
@@ -176,7 +177,14 @@ class RankingRequestBehaviour(SamplingBehaviour):
                     for bet in batch
                 ]
                 prompt = json.dumps({"markets": markets})
-                metadata = MechMetadata(prompt, RANKING_TOOL, str(uuid4()))
+                metadata = MechMetadata(
+                    prompt,
+                    RANKING_TOOL,
+                    str(uuid4()),
+                    request_context=with_agent_release_version(
+                        None, self.params.agent_release_version
+                    ),
+                )
                 self.shared_state.mech_timed_out = False
                 self.context.logger.info(
                     f"[RANKING] requesting a ranking of {len(batch)} markets."

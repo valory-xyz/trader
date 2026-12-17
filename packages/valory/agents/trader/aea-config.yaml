@@ -70,10 +70,10 @@ skills:
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeiccshsfwli2s4g4qrjd7lm7adgfiu243qevaa7fk72qrq6n24gy7e
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeieh4eiw6ixcztnngg5drlqly2eqqtxhhreag3uaqmxth4c74magyi
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeicc5afxb4p3ujlvqakhm22budam4epvqqwlajamymqihadw646hou
-- valory/trader_abci:0.1.0:bafybeigh2hvldwuwxqiujrw3camfaa7zhmfkgue7q4jura5d6sw3xdqyz4
+- valory/decision_maker_abci:0.1.0:bafybeif4vjxeijhtsqmeom6w4nc4r6sgnpwgkknz2xihhn3mfi65nf4rcm
+- valory/trader_abci:0.1.0:bafybeibxil4ki755ccqvnw4rsjq57tsh6zonrjbulb2lxucr7mbxkjfofa
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/check_stop_trading_abci:0.1.0:bafybeibph3byprakjb2bzopukol7vrdbr6ytqbilmke3phwozjgvi32phy
@@ -270,6 +270,7 @@ models:
       policy_store_update_offset: ${int:259200}
       mech_marketplace_config: ${MECH_MARKETPLACE_CONFIG:dict:{"mech_marketplace_address":"0x0000000000000000000000000000000000000000","priority_mech_address":"0x0000000000000000000000000000000000000000","priority_mech_staking_instance_address":"0x0000000000000000000000000000000000000000","priority_mech_service_id":0,"requester_staking_instance_address":"0x0000000000000000000000000000000000000000","response_timeout":300}}
       use_offchain: ${USE_OFFCHAIN:bool:false}
+      agent_release_version: ${AGENT_RELEASE_VERSION:str:null}
       offchain_deposit_target_calls: ${OFFCHAIN_DEPOSIT_TARGET_CALLS:int:10}
       expected_mech_response_time: ${int:300}
       mech_invalid_response: ${str:Invalid Response}

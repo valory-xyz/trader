@@ -36,6 +36,7 @@ from packages.valory.skills.decision_maker_abci.models import (
     BenchmarkingMockData,
     DecisionMakerParams,
     LiquidityInfo,
+    MAX_AGENT_RELEASE_VERSION_LEN,
     MultisendBatch,
     PromptTemplate,
     REQUIRED_BET_TEMPLATE_KEYS,
@@ -798,6 +799,7 @@ def _build_decision_maker_params_kwargs() -> dict:
         "paper_trading": False,
         "paper_budget": 0,
         "paper_reinvest": False,
+        "agent_release_version": "v0.43.1",
     }
 
 
@@ -921,6 +923,99 @@ class TestDecisionMakerParams:
         kwargs["paper_trading"] = True
         with pytest.raises(AEAEnforceError, match="paper_trading"):
             self._init_on_venue(kwargs, on_polymarket=False)
+
+    @pytest.mark.parametrize(
+        "version",
+        ["v0.43.1", "v0.44.0-rc1", "v" + "1" * (MAX_AGENT_RELEASE_VERSION_LEN - 1)],
+    )
+    def test_agent_release_version_read_as_is(self, version: str) -> None:
+        """A usable release tag, final or rc, up to the length cap, is kept."""
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["agent_release_version"] = version
+        params = self._init_on_venue(kwargs, on_polymarket=True)
+        assert params.agent_release_version == version
+
+    @pytest.mark.parametrize(
+        ("version", "type_name"),
+        [
+            ("", "str"),
+            ("   ", "str"),
+            ("v" + "1" * MAX_AGENT_RELEASE_VERSION_LEN, "str"),
+            (43, "int"),
+            (["v0.43.1"], "list"),
+        ],
+        ids=["empty", "blank", "too-long", "int", "list"],
+    )
+    def test_unusable_agent_release_version_is_none_and_warns(
+        self, version: Any, type_name: str
+    ) -> None:
+        """Anything that is not a usable tag reads as no version, with a warning."""
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["agent_release_version"] = version
+        params = self._init_on_venue(kwargs, on_polymarket=True)
+        assert params.agent_release_version is None
+        kwargs["skill_context"].logger.warning.assert_called_once()
+        message = kwargs["skill_context"].logger.warning.call_args[0][0]
+        assert "no agent_release_version" in message
+        assert f"({type_name}, " in message
+
+    def test_length_cap_applies_to_the_stripped_tag(self) -> None:
+        """A tag at the cap is kept when padded, and one past the cap is rejected."""
+        at_cap = "v" + "1" * (MAX_AGENT_RELEASE_VERSION_LEN - 1)
+        past_cap = "v" + "1" * MAX_AGENT_RELEASE_VERSION_LEN
+        kept = _build_decision_maker_params_kwargs()
+        kept["agent_release_version"] = f" {at_cap} "
+        rejected = _build_decision_maker_params_kwargs()
+        rejected["agent_release_version"] = f" {past_cap} "
+
+        assert (
+            self._init_on_venue(kept, on_polymarket=True).agent_release_version
+            == at_cap
+        )
+        assert (
+            self._init_on_venue(rejected, on_polymarket=True).agent_release_version
+            is None
+        )
+
+    def test_agent_release_version_is_sent_stripped(self) -> None:
+        """Spaces around a tag are dropped, and the stripped tag is not warned about."""
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["agent_release_version"] = " v0.43.1 "
+        params = self._init_on_venue(kwargs, on_polymarket=True)
+        assert params.agent_release_version == "v0.43.1"
+        kwargs["skill_context"].logger.warning.assert_not_called()
+
+    def test_agent_release_version_length_cap(self) -> None:
+        """The cap the mech-request readers rely on."""
+        assert MAX_AGENT_RELEASE_VERSION_LEN == 64
+
+    def test_too_long_agent_release_version_warning_names_its_length(self) -> None:
+        """A rejected long tag is logged cut to the cap, with its real length."""
+        version = "v" + "1" * MAX_AGENT_RELEASE_VERSION_LEN
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["agent_release_version"] = version
+        self._init_on_venue(kwargs, on_polymarket=True)
+        message = kwargs["skill_context"].logger.warning.call_args[0][0]
+        assert repr(version[:MAX_AGENT_RELEASE_VERSION_LEN]) in message
+        assert repr(version) not in message
+        assert f"{len(version)} chars" in message
+
+    @pytest.mark.parametrize("version", ["v0.43.1", None])
+    def test_usable_or_missing_agent_release_version_logs_no_warning(
+        self, version: Optional[str]
+    ) -> None:
+        """Only a rejected value is worth a warning."""
+        kwargs = _build_decision_maker_params_kwargs()
+        kwargs["agent_release_version"] = version
+        self._init_on_venue(kwargs, on_polymarket=True)
+        kwargs["skill_context"].logger.warning.assert_not_called()
+
+    def test_missing_agent_release_version_is_none(self) -> None:
+        """A config without the setting reads as no version."""
+        kwargs = _build_decision_maker_params_kwargs()
+        del kwargs["agent_release_version"]
+        params = self._init_on_venue(kwargs, on_polymarket=True)
+        assert params.agent_release_version is None
 
     def test_params_allow_omen_with_paper_trading_off(self) -> None:
         """Omen starts as before while the flag is off."""

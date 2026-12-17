@@ -91,6 +91,7 @@ from packages.valory.skills.market_manager_abci.payloads import UpdateBetsPayloa
 NOW = 1_800_000_000
 DAY = 86400
 COOLDOWN = 3600
+AGENT_RELEASE_VERSION = "v0.43.1"
 LISTED_TOOL = f"valory::{RANKING_TOOL}"
 PREDICTION_TOOL = "valory::prediction-online"
 
@@ -173,6 +174,7 @@ def _behaviour(
     params.polymarket_spread_min = 0.0
     params.polymarket_spread_max = 0.1
     params.orderbook_unavailable_threshold = 5
+    params.agent_release_version = AGENT_RELEASE_VERSION
     # the CLOB answers until a test says otherwise, counted as SharedState does
     state = context.state
     state.orderbook_failures = 0
@@ -340,6 +342,28 @@ def test_row_2_first_period_requests_a_ranking_of_prefiltered_markets() -> None:
         DecisionMakerAbciApp.transition_function[RankingReceiveRound][Event.DONE]
         is FinishedWithoutDecisionRound
     )
+
+
+def test_ranking_request_carries_only_the_agent_release_version_as_context() -> None:
+    """The ranking request's request_context holds the release and nothing else."""
+    payload = _request([_bet(i) for i in range(12)])
+
+    (request,) = json.loads(payload.mech_requests or "")
+    assert request["request_context"] == {
+        "agent_release_version": AGENT_RELEASE_VERSION
+    }
+    assert request["tool"] == RANKING_TOOL
+    assert request["schema_version"] == "2.0"
+    assert request["extra_attributes"] is None
+
+
+def test_ranking_request_without_a_version_has_no_context() -> None:
+    """Without a version the ranking request sends no request_context."""
+    behaviour = _behaviour(RankingRequestBehaviour, [_bet(i) for i in range(12)])
+    behaviour.context.params.agent_release_version = None
+
+    (request,) = json.loads(_act(behaviour).mech_requests or "")
+    assert request["request_context"] is None
 
 
 def test_row_3_next_periods_pick_best_score_with_checks_unchanged() -> None:

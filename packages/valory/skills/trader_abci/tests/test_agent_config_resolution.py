@@ -37,7 +37,7 @@ and assert the result is internally consistent for both deployment flavors.
 import io
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
 import pytest
@@ -371,6 +371,41 @@ def test_polymarket_paper_settings_resolve(
         assert args["paper_trading"] is paper_trading
         assert args["paper_budget"] == paper_budget
         assert args["paper_reinvest"] is paper_reinvest
+
+
+@pytest.mark.parametrize("service", ["polymarket_trader", "trader_pearl"])
+@pytest.mark.parametrize(
+    "env, agent_release_version",
+    [
+        ({}, None),
+        ({"AGENT_RELEASE_VERSION": ""}, ""),
+        ({"AGENT_RELEASE_VERSION": "v0.43.1"}, "v0.43.1"),
+        ({"AGENT_RELEASE_VERSION": "v0.44.0-rc1"}, "v0.44.0-rc1"),
+    ],
+)
+def test_agent_release_version_resolves_from_the_release_env(
+    service: str, env: Dict[str, str], agent_release_version: Optional[str]
+) -> None:
+    """Both services and the agent config read AGENT_RELEASE_VERSION, null by default.
+
+    :param service: the service package name.
+    :param env: the environment variables to apply.
+    :param agent_release_version: the expected resolved version.
+    """
+    for docs in (_resolve_service(service, env), _resolve(env)):
+        args = _override(docs, "trader_abci")["models"]["params"]["args"]
+        assert args["agent_release_version"] == agent_release_version
+
+
+@pytest.mark.parametrize("skill", ["decision_maker_abci", "trader_abci"])
+def test_skill_agent_release_version_default_is_null(skill: str) -> None:
+    """A skill loaded without the agent override has no version to send.
+
+    :param skill: the skill package name.
+    """
+    path = _VALORY_DIR / "skills" / skill / "skill.yaml"
+    config, *_ = yaml_load_all(io.StringIO(path.read_text(encoding="utf-8")))
+    assert config["models"]["params"]["args"]["agent_release_version"] is None
 
 
 def _strategies_kwargs(service: str) -> Dict[str, Any]:
