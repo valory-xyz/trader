@@ -95,7 +95,6 @@ export SAFE_CONTRACT_ADDRESS="YOUR_SAFE_ADDRESS"
 
 ```bash
 export GNOSIS_LEDGER_RPC="https://rpc.gnosischain.com"
-export RPC_URLS='{"gnosis":"https://rpc.gnosischain.com"}'
 
 # Strategy + sizing knobs (see "Strategy configuration" below)
 export TRADING_STRATEGY=kelly_criterion
@@ -117,7 +116,6 @@ export DEFAULT_CHAIN_ID=polygon
 export MECH_ANALYTICS_URL="<analytics URL supplied by deployment operator>"
 
 export POLYGON_LEDGER_RPC="https://polygon.drpc.org"
-export RPC_URLS='{"polygon":"https://polygon.drpc.org"}'
 
 # Strategy + sizing knobs — pUSD (6 decimals), so values are scaled accordingly
 export TRADING_STRATEGY=kelly_criterion
@@ -164,7 +162,7 @@ The v2 collateral is **pUSD** (`0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB`). Th
 | Variable | Description |
 |---|---|
 | `GNOSIS_LEDGER_RPC` / `POLYGON_LEDGER_RPC` | RPC endpoint of the chain the agent runs on. Also flows into the per-skill `ledger` connection. |
-| `RPC_URLS` | Dict of `{chain: url}`. Pearl sets this. For a local run, e.g. `{"polygon":"https://polygon.drpc.org"}` (or the gnosis equivalent). Keep in sync with the per-chain `*_LEDGER_RPC`. `funds_manager` does not read it: its balance / multicall reads take their URL from `GNOSIS_LEDGER_RPC` / `POLYGON_LEDGER_RPC`. |
+| `RPC_URLS` | Dict of `{chain: url}`. Pearl sets this, but this agent does not read it: `funds_manager`'s balance / multicall reads take their URL from `GNOSIS_LEDGER_RPC` / `POLYGON_LEDGER_RPC`. A local run does not need it. |
 | `MECH_ANALYTICS_URL` | Required for Polystrat enriched Marketplace reads even when `USE_MECH_ANALYTICS=false`. |
 | `IS_RUNNING_ON_POLYMARKET` | Master switch between Polystrat (`true`) and Omenstrat (`false`). The service-level YAMLs default this correctly, but **`aea-config.yaml` defaults to `false`** — so any local-dev run that goes through `aea-helpers run-agent` must set this explicitly to run Polystrat. See the Polystrat section above for the full override set. |
 | `ALL_PARTICIPANTS` | List of agent EOAs participating in the service. Single-agent deployments pass a one-element list. |
