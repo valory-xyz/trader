@@ -9,56 +9,60 @@ fingerprint:
   __init__.py: bafybeiguns5ahxytqmaqvnp3tevethdbh2ulru2htsp2rmyhwoxflesaga
   achievements_checker/__init__.py: bafybeih7da3glbp2ljghlw4ign2dxotwwkzrrnj4m5yq27zb6osyfutva4
   achievements_checker/base.py: bafybeiegrcxb3d3ivpzm4lsud7kcypphl54yukjuecqlffrkzwdjawrth4
-  achievements_checker/bet_payout_checker.py: bafybeiahyu3zepvnuk45e6elxso63lfmoxgk3vfpnp6mr4mjsebsr44nqq
-  activity_goal.py: bafybeicojs7j4jsacetzro3qvwd7af6gvgtvfxtpno54tvxlw3zf64k36y
-  behaviours.py: bafybeicwtmeadnowahds43kf67gjspgjkfqnlcul2djf2vsnvpylsrpvcm
+  achievements_checker/bet_payout_checker.py: bafybeigsp2x2j3zkt7mpazotc4mg3ll7ijtr7bmgxcz6wn7rlzqdnmasrm
+  activity_goal.py: bafybeib7ey2lpblp4473xrmpmxzmgsb42mroivnasezoc4ck3mtcef2xme
+  behaviours.py: bafybeicdgbucypb3ldko3cgiu5trq4wqa2pf2gqxatpiify7xca2ii6tbe
   dialogues.py: bafybeignoeakzaf7nmdnsjhnjoga3ks6z424qcwmzkol3kikawhnxf6zju
+  feed.py: bafybeicljeuw5uevp3sow2fzfrowm5sq4ur6hviiwu6bofqpw4zn73d6mu
   fsm_specification.yaml: bafybeibjgjldm26nwmidx75ylvr5q7oe4kthiphvceuerkacxd3chj6vuu
   graph_tooling/__init__.py: bafybeicek36kwi7hlbhxz4ry5j662srevbhfrhx7ocb2ihc77hhil2utqu
   graph_tooling/base_predictions_helper.py: bafybeiddvsa7xqmrlkspdcb4vqsgtncr32fgaoktijpocpyuz65ztaopga
-  graph_tooling/mech_analytics_client.py: bafybeig57mznudueaf5uyygj3b5jux5a54ojsmy3nx3cj4r34q5xlhypyq
-  graph_tooling/polymarket_predictions_helper.py: bafybeichscju77wvmdbz5cf46pa2yefgcgmfbq7dbk3ky4evugp67v76ai
-  graph_tooling/predictions_helper.py: bafybeigsc6np2yjhd6iy63rzm2s2a4qfqaliaak7tslve7vhfp573oukwe
-  graph_tooling/queries.py: bafybeieeh7535eyjgjccqounadfaxqgs3ow5pevkflxpals6yoqhrltfae
-  graph_tooling/requests.py: bafybeieylkqhmxqsmob5ii3isth3zw757uzo2yrhwzevgczieixpgqr6pu
-  handlers.py: bafybeibykcqq5sodpacipkdigldjzp7gxtalk5nl4hjunvats7swdplgli
-  models.py: bafybeianvt3sn7bsdm5ka6ekmhn3pwrdxi3j53zbvmfsrtzwxv3b2qevzm
+  graph_tooling/mech_analytics_client.py: bafybeicmxpsuidcfkt4dwbe6wnrkevp36vbphin23bks75a5myb3g6fqsy
+  graph_tooling/polymarket_predictions_helper.py: bafybeiahquch7ljteaf2zuw7itjctrmgzprpzkjkgt5px5v3zimr7jhnzm
+  graph_tooling/predictions_helper.py: bafybeid3vxazmup3vt2irvq7ytjuiwzhllue6fjtfpb7suf2acuxc4xlsi
+  graph_tooling/queries.py: bafybeid5567jcqokixgktdgpk56bvjosabe72jqqlmv4ypfpercfohi3dq
+  graph_tooling/requests.py: bafybeib52p3irdakoegvuh4zh3ku3siydvhaldf753mnjfttaqccr4ub74
+  handlers.py: bafybeic2zwbuhwmeb4usj33yn52ymdujoahw5g6uqo3cwilzapeyucqri4
+  models.py: bafybeih5lntyovkpygdkhqzju7x6lpypnm4hasa4wkgglkzgf7f6ou6v6q
+  paper_resolutions.py: bafybeihy7dwi6oqjobxr3er75phcbts3us6g4mzskhy5m7bjsay2brtl4u
+  paper_trades.py: bafybeifljidlvzfuqcijxj2wkx2q2mcphmjg5ecuqd3ixfhsrv7z4t46xu
   payloads.py: bafybeigp52f7hcfpzmoinznqt5run3ha4vpsaaoccgvmo5skmze7flupnm
   rounds.py: bafybeien3ggbtbjigfkuzv3yadnusifrg7htnk6ialmwkd3o464oughh6i
   tests/__init__.py: bafybeibrmret5n6j7oz42ahs3hhfgmr46diwtffrccjzs7z4bcj6bcbtqy
   tests/achievements_checker/__init__.py: bafybeihzqumkk6ozznhfkzul6eylxhxuount53x5hdezxfzbmp4wfwamci
   tests/achievements_checker/test_base.py: bafybeia2r3dpvg4p2bl2aw27s5giooesuqcaek2qcpb7eykhzzyn5hzzci
-  tests/achievements_checker/test_bet_payout_checker.py: bafybeiewlas6nbzlpa2hafutbq5nb5jdwvqavlmpjfmye7c36p44u5q7ke
-  tests/constants.py: bafybeidzulw6d6g24fbcfmns4blmew2qqz47yzckmzpbq33s6d433kyc3q
+  tests/achievements_checker/test_bet_payout_checker.py: bafybeih3245aijjby6urqbelznjkjghwydpoxubux4vy2zvyd2sg3i3b3m
+  tests/constants.py: bafybeibmtbeehq3hsddmuzfausp6zxlgq2eksuf2pzxzkysqpvvikufuhq
   tests/graph_tooling/__init__.py: bafybeia4232yl536xzhvnkjblvfbtphtp34t4zylkay4fimm26bgo5tzru
   tests/graph_tooling/test_base_predictions_helper.py: bafybeihcnx5crq5j5nr5p6h5y3vuqgqapdnkcghubehk7fnnyv2vmcpriq
-  tests/graph_tooling/test_mech_analytics_client.py: bafybeia2lrppzaxg7lvndgh555dtsngvsrggvu4vyomxhyzxruiltlawba
-  tests/graph_tooling/test_mech_analytics_flag_branching.py: bafybeifgbyshtaawyvdr4q5zfb2liagrgdk7yssmvdczyjwau7hildqm6e
-  tests/graph_tooling/test_polymarket_predictions_helper.py: bafybeiepfsy2cnv2kpimre33mx7w6spvwdbzfhau6etuelof6g4n3ybbgm
+  tests/graph_tooling/test_mech_analytics_client.py: bafybeifvajae45u4djjkeru3hopegzkpbhu7hjdtyyet2um6kfcvzfwfb4
+  tests/graph_tooling/test_mech_analytics_flag_branching.py: bafybeic3sk54d4o46orvmdfvisopnx7rdf26so3qysptza7efbaqofdnia
+  tests/graph_tooling/test_polymarket_predictions_helper.py: bafybeieaqrcxqkqhaegz3uk5fsu5am3sv6qgufzw2awnwyhwtd6ejjhmoi
   tests/graph_tooling/test_predictions_helper.py: bafybeihigcnqai6ig24k7vq4wjag3nyftjhrlantcuqsalv7r3a4vg7kme
   tests/graph_tooling/test_queries.py: bafybeiegoy6ypyehq5alc3xlfy4moqhuu5iyk2iqadglrdlt24zbzt3rty
-  tests/graph_tooling/test_requests.py: bafybeibz2vpd4rf7akxgw6s2j6k4ltxt23elxr6li6tai6l7pwhzice4xu
-  tests/test_activity_goal.py: bafybeiglwzttcextzha4feipih6galw3h7mowql5ev4vbhsd7dr35vwwbi
-  tests/test_behaviours.py: bafybeidpkjqobx7pnanhtvg3vdfhc7dbe34n6o7nzk3tcyfc5pp7mmfz3m
+  tests/graph_tooling/test_requests.py: bafybeiecmcpht2ogyduj7i4wvxpm6rx4omviiq64wuf7quho7cj6qtt3qi
+  tests/test_activity_goal.py: bafybeihqnapey2eo4ukj57ji27dm4hvj46tyicxds4uv46qyvxilbk6tvu
+  tests/test_behaviours.py: bafybeicpr5u7smmraqs2qzzk4vgkncrtxxeqkd3wth2j3l2etadludsalu
   tests/test_dialogues.py: bafybeigezi53b2jukm5ju6z6zvecfjkjtzxcge3ehnzxryuhpambzknc3y
-  tests/test_handlers.py: bafybeibftkrexgzidwp5imcmkpogweilsxtkoau3324ucmkk6vgnv2c5li
-  tests/test_models.py: bafybeig5xwu2len2fxhvrurvlhzlldggnk7exsr7ezk5qfjbw6gvkdue4y
+  tests/test_feed.py: bafybeiaumkgwfwfoadhkmukagzqe4vsadr6usq76xbomkhybefizj2rje4
+  tests/test_handlers.py: bafybeifwy6eznnbu3wbgnsytjql4cifhwrx253fi4xj2v6epo7sfk6ihru
+  tests/test_models.py: bafybeicdpzcb3qwwwigbxndojhbpaqrjyitglbv6qt4qc3n4vlfqq4lwmu
+  tests/test_paper_resolutions.py: bafybeiczsxmrcswxkk7sjv6wnnqhyirjqgyzqat45wy5oel7mrvsze7uta
+  tests/test_paper_trades.py: bafybeih2cjhflrjkajjziql6bb5xudtdoi3emdmqtqxomxg77k77bp4y2a
   tests/test_payloads.py: bafybeiet4tbmqjf7h23huifwpephtjtx4jwrcapt2kibmkl2oyeclgiggy
   tests/test_rounds.py: bafybeicrddacjku5s6h5wn3b6up552qchk7avkfputkqeuj7zcwwcb7jou
-  tests/test_save_performance_summary.py: bafybeie35h3re7aaoe2ot64n5ahldadlhgw4vmrog7cpgabcjbageufvra
+  tests/test_save_performance_summary.py: bafybeiecy6km36y2fh5oxlkimhjue7ryhlkbfx5i53xks7ta5wzah2vdiu
 fingerprint_ignore_patterns: []
 contracts:
-- valory/erc20:0.1.0:bafybeibpuyikvpmtaraca4lqokf3kf6jlpmafkqm6oixnps3ig23jfbllq
-- valory/mech_prepaid_reader:0.1.0:bafybeiaitnqi4kc2wiltj3k6a3iujxritwkh5w2a2xoff7dosoqy7p3sou
+- valory/erc20:0.1.0:bafybeigafpclygxbid3tbtavpjtz4rxqi4j7uwqlhxbumdm6itzmat6m3m
 protocols:
 - valory/http:1.0.0:bafybeidxkp3vga7t6x2pbt2tpkgyaxa5bgpdgryao54py7w3yxyzr7neoy
 - valory/contract_api:1.0.0:bafybeibld2xb5m7kyluiptkamp4nrt6oeomkohz7a3yppbv2oo7qw2e4la
-- valory/ledger_api:1.0.0:bafybeiecq56phjfws36rgrefw6niyo4ezesloodsfis647mpm5ygqo4ysi
 - valory/srr:0.1.0:bafybeibfs6osw7guctdpollf4iwt4vhd6yk7ai34tqk5djuxtgowjwdjb4
 skills:
-- valory/abstract_round_abci:0.1.0:bafybeifkxnvvgsldkb4rgejsoon2mvrmrnl7asy2nhenwss7hpwg3myflu
+- valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
 connections:
-- valory/polymarket_client:0.1.0:bafybeihm4rw5frtbbocbabsue64j5h3mzhdxnitgcitphx2cn5t5orpfaq
+- valory/polymarket_client:0.1.0:bafybeiagz7lalkr3422wb2nnfwuktahpwuvcoywzl4cmisxwebhyycemoe
 handlers:
   abci:
     args: {}
@@ -118,7 +122,6 @@ models:
       is_agent_performance_summary_enabled: true
       is_running_on_polymarket: false
       is_achievement_checker_enabled: true
-      balance_tracker_address: '0x0000000000000000000000000000000000000000'
       mech_analytics_url: ''
       olas_predict_leaderboard_url: https://predict.olas.network/api/leaderboard/agents
       use_mech_analytics: false
@@ -196,7 +199,7 @@ models:
       error_index: 0
       error_type: dict
       retries: 5
-      url: https://staking-polygon.subgraph.autonolas.tech
+      url: https://subgraph.autonolas.tech/squid/staking-polygon/graphql
     class_name: PolygonStakingSubgraph
   trades_subgraph:
     args:

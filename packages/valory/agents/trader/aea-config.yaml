@@ -11,47 +11,47 @@ fingerprint_ignore_patterns: []
 connections:
 - valory/abci:0.1.0:bafybeiafvaguchnkp2fmhf6gtayc3gpnxkglagghb4ukbqtouni5tveigi
 - valory/http_client:0.23.0:bafybeihel6sg2yayxu7lqygaswdgciaxpqrgsbl5rwx74c6znu5qz2edd4
-- valory/ipfs:0.1.0:bafybeidob3tcdebjbm4ovwqoz4v2egf7nvoui3hu5on4o3apfchr6rpwwa
+- valory/ipfs:0.1.0:bafybeihje5ipbqoasjmqlqf2ei3uqzvxh2qsf5pjq5txlihe2xif7o5gme
 - valory/ledger:0.19.0:bafybeicynh5l5f5f5jpx72qwzis7jvmxk5p4eqltk32uxbj2pgu2x4rqz4
 - valory/p2p_libp2p_client:0.1.0:bafybeielj3jso3wvrarp5n5rq7llpw4vgxybqiyensgjalb5ubfiawwhhu
 - valory/http_server:0.22.0:bafybeihs6dufyaa5l4uorplzx3wiyna5qlq2x43tmyl3yonkl265vspdle
-- valory/genai:0.1.0:bafybeibu5zmkjhtesernme7fow7m4kokfxjhykm6a3huskmuagbf2jkrku
-- valory/x402:0.1.0:bafybeifhxkt7kaxfotnqnr6w4hxfjnjxf3uumr6psz3felj6pe5astyily
-- valory/polymarket_client:0.1.0:bafybeihm4rw5frtbbocbabsue64j5h3mzhdxnitgcitphx2cn5t5orpfaq
+- valory/genai:0.1.0:bafybeic5jpt2szu7alvotkk4hkw4e4xb23psdppvo4auvddpok7axicz6e
+- valory/x402:0.1.0:bafybeiaof4mhiohpod7d4djsub4ecb5qhutfr22vejvoamu3pll2xy4kvu
+- valory/polymarket_client:0.1.0:bafybeiagz7lalkr3422wb2nnfwuktahpwuvcoywzl4cmisxwebhyycemoe
 contracts:
-- valory/gnosis_safe:0.1.0:bafybeiek7zs3r5c4wspwwuvnhunc2ddvccbsuy3xccedbjffju5eywp3ju
-- valory/gnosis_safe_proxy_factory:0.1.0:bafybeigr6ugkp6bxwnbkecktotekcjihabb6eudh3bgcnjfdorwosygile
-- valory/service_registry:0.1.0:bafybeicbfffywnaaehptzasxsdoyguuurpleirsnor5xf7rqk57isjkury
-- valory/market_maker:0.1.0:bafybeiaogkujiilubosloromkikuhltgiiadjvtzw2b5p5hc3klzi4m4nq
-- valory/multisend:0.1.0:bafybeifqtf24h7lhhbairveqmq2klhvbswajmbpoyqj4xrgye7c22pxubi
-- valory/mech:0.1.0:bafybeih45j4v3ooe6jgrg4u3xnqktb6sklwoaf3w2lgcuohut5rjs32kzu
+- valory/gnosis_safe:0.1.0:bafybeifv2ajl76hvtpdtcv2alkislkqr5t7jcyspd5cimmnkfhnyemeux4
+- valory/gnosis_safe_proxy_factory:0.1.0:bafybeifc2udoe3b6svi7gojkt236pftm5jfhpsv2ty6pbosa4wxfiwj7hq
+- valory/service_registry:0.1.0:bafybeicdonzmb3hfltzil27ylfu6tdiiftixbquosfyamzgpkilfoh5fkm
+- valory/market_maker:0.1.0:bafybeiafcmwayleooa4hoteuyavggz4qjmlj55tzx6xapcmgwb2e5f7f7i
+- valory/multisend:0.1.0:bafybeibyx4c6bpkragj5j2augv27til6xrdlnpgyrlttg5dsccxje4yis4
+- valory/mech:0.1.0:bafybeiebw4d65jy66nicbjdkkx5b4ifsj4ocxh6dymv4zvd5h3hxd6enp4
 - valory/conditional_tokens:0.1.0:bafybeifqpw3hnllwy3s2ktcsfup3usgaykh5gbhieyf2wb2s4iwemykn2i
 - valory/realitio:0.1.0:bafybeibfy6dqkwsz4xersouotswcug27awkvtsmjlo3r7b476qgeujn3eu
 - valory/realitio_proxy:0.1.0:bafybeibutej7uzucill5ohb3xxu245vo32kg5vchpqondwdfomixx2psba
-- valory/agent_registry:0.1.0:bafybeia6gfxdfpr4apeqd6s4777d7yf6qya2slu3ccqmwiapxe72ckvsiq
-- valory/service_staking_token:0.1.0:bafybeibb2f7vuflavba4pbcd4kse7grsdtcvvhoilvbeupc2ymspwfkrwy
-- valory/erc20:0.1.0:bafybeibpuyikvpmtaraca4lqokf3kf6jlpmafkqm6oixnps3ig23jfbllq
-- valory/staking_token:0.1.0:bafybeihqnd5ot5w56i37pvzucsfoljhl5oi36ridluvtikzzbczqjztffi
-- valory/mech_activity:0.1.0:bafybeibsvqydfecckfxdd267fo6ebow6skdnub6axt3tuwiye6qo3avna4
-- valory/agent_mech:0.1.0:bafybeidrkuruvewbi7xmi7py26ylgpcslmr5yuyu4tw6o7uekolmsj2zqa
-- valory/relayer:0.1.0:bafybeifrvzmwkumdachm7wuesfdqvz52xsybpnvdlelltm3qowosgd6tp4
-- valory/mech_marketplace_legacy:0.1.0:bafybeicog7f2e6ibrpcsunxqmgx62o4bcf4hdb2tfn5ahebpciile5yr3y
-- valory/mech_mm:0.1.0:bafybeig6gcy2tsh2mpatojiydd7copk3epdkevijyqi2ltmcoyvy6ssc74
-- valory/ierc1155:0.1.0:bafybeifzl3xd3va2otvkda5netav3xbcj7pyxzyhsx2cpfgk4eq5abq3ky
-- valory/nvm_balance_tracker_token:0.1.0:bafybeibh7dcomhz4ytowykbw2opwi3g7ypfc65bxxccdcvz3q7awmtqmle
-- valory/nvm_balance_tracker_native:0.1.0:bafybeieyvmkuwbj3i32yp66hwbx2avsyubufipbwbvufqyv6apoalmfgwy
-- valory/mech_marketplace:0.1.0:bafybeigrcnjaycggulxyx2tsjub4ssjij66d7nfzsavo6gd54hm7beliiu
-- valory/balance_tracker:0.1.0:bafybeiayyxl643qfpw57vopytxgyd6flxxmwassswuxen7myekqaxdxxvi
-- valory/balance_tracker_fixed_price_native:0.1.0:bafybeihyaxqkyw2ulroqlhpfcgkrwtrwkhshn35fdq2ystraezwyco3k4u
-- valory/mech_prepaid_reader:0.1.0:bafybeiaitnqi4kc2wiltj3k6a3iujxritwkh5w2a2xoff7dosoqy7p3sou
-- valory/escrow_payment_condition:0.1.0:bafybeifghaewxrhssktvscpxpvydq3xvjd5rxx37oz54lhzsg2kelmwkai
-- valory/did_registry:0.1.0:bafybeianxf7gjparfype4xesfdep362odimhgriviweluinnexwuglm2ku
-- valory/nft_sales:0.1.0:bafybeidlzxmxpx25zcn5nhi3lb4kvfhfjsaw2dul2hogghshnxzmurfiom
-- valory/lock_payment_condition:0.1.0:bafybeifptcyzgvj2bhsthimb3u2uylw6fgr3qpfij2aocsksbvxqk4syaa
-- valory/agreement_store_manager:0.1.0:bafybeigvyl4plxgsp5cmoeweyywqz5piznys6nbf2rwiwxqsxxoyottydu
-- valory/transfer_nft_condition:0.1.0:bafybeidosats5u2bkt43bcu6crvyp6c5goep2iovjxnbeaxxktxxjpl6sm
-- valory/subscription_provider:0.1.0:bafybeidp2oegn5clyhw5yteiu4zd5idu5f3uhnlmsafzlbj4bxgemoyor4
-- valory/deposit_wallet:0.1.0:bafybeifmw77pznzla6zwq7mfncdzboxmlmm5ffmkvlxlqfg442oypfqjje
+- valory/agent_registry:0.1.0:bafybeiaf5tfymnq6brtn3bzf2eg52uro7fzgkjcbwcypfbvlkghsozsqau
+- valory/service_staking_token:0.1.0:bafybeibj26vmxwru4j7mq6erk6qlzqauonvvcg6cwk4qqph2bgsn6seise
+- valory/erc20:0.1.0:bafybeigafpclygxbid3tbtavpjtz4rxqi4j7uwqlhxbumdm6itzmat6m3m
+- valory/staking_token:0.1.0:bafybeibrhyljtgxdee5g3ancmsdi2t72djwd47nn7pzp5ru3bf7glhg44i
+- valory/mech_activity:0.1.0:bafybeiay42trpayscoticwmrtnahcinjrupie2jt4gbri4g7upepnrcasi
+- valory/agent_mech:0.1.0:bafybeiadbxqpmgndakgnu6wy2ayn2nx2paf6exiqmxo7yrbthbpcuq2bti
+- valory/relayer:0.1.0:bafybeicanhkuh4l2ic5r2rjtgx7bz2fpbmqs4swlv6z3jofsob2ybsbrye
+- valory/mech_marketplace_legacy:0.1.0:bafybeid2blq7fsfwuxrecfjcwmu3ls4yxfrkcpe76un2y4nxaf2fjrfxgq
+- valory/mech_mm:0.1.0:bafybeigp3pjafhqhejjjja4jfv4lk5v6h4hcsmeknctnizm4pcumbk6qse
+- valory/ierc1155:0.1.0:bafybeiftkq3sksnjabnwntb6akm5adnfahss3tswkd5e3yrmnny5os32zu
+- valory/nvm_balance_tracker_token:0.1.0:bafybeieyp3qk52hcdjekmengxyy344q2hngnuvgoikrbaoyhodhu5onslm
+- valory/nvm_balance_tracker_native:0.1.0:bafybeiaaztpgdyscpuqauzgcy65zywbtkuuqwt3cnlrwt5aohiyds37j54
+- valory/mech_marketplace:0.1.0:bafybeidk67435jzze4pyrqjixspubbsb2rvpe7jobnhttxavi3s3upu7ne
+- valory/balance_tracker:0.1.0:bafybeigg5z4wsms2p5c325j7hhognoyacyfb4s7gehm6opwjppeekkkyyi
+- valory/balance_tracker_fixed_price_native:0.1.0:bafybeie2y2wht5eq3lw2ptjtygjpjkxkzayjwjjbut74wsxtb575tlvyd4
+- valory/olas_mech:0.1.0:bafybeicvucufw3i2hni5sz5hwnsszklk36yxf6k34jrclb3x2d6giojchu
+- valory/escrow_payment_condition:0.1.0:bafybeihvatfnl5ttmuqjj5fehv7eblvcl2cqls66foaiwegw3u2qyk2heq
+- valory/did_registry:0.1.0:bafybeig7ppsh7qvutj5ci375inhmh47qujrzhydh4k3hqsppprlvy5vkpy
+- valory/nft_sales:0.1.0:bafybeiejb63z2kvh3gdyosmuc2ubguzpbmabxojwmilv7lumd7iqbzxbpy
+- valory/lock_payment_condition:0.1.0:bafybeifqj2necrxmt4smld2blgh7sm62rlav6kxuxidboxvmgnclteuc7i
+- valory/agreement_store_manager:0.1.0:bafybeicd4xl4wiprm6zokoshylfjbdkoui6ece6zxh645sjmfecm6jb6by
+- valory/transfer_nft_condition:0.1.0:bafybeiagyephkopic6vxkjeooyjrbu7jqgyyvyag5rqcsjpxdigjourzvi
+- valory/subscription_provider:0.1.0:bafybeicy74abpnvu34htjd3stixvotdi7xejzsgdqg5dbbfjn4qmvdonfm
+- valory/deposit_wallet:0.1.0:bafybeiba74oz5wxq3kxtdksngv3qgl4vbynprcimsnriqfk6h5puecbtxq
 protocols:
 - open_aea/signing:1.0.0:bafybeifsjmldwyki3beqyvdt5lzenrg6wyrqaar5plc5rpnvtc4zlentye
 - valory/abci:0.1.0:bafybeiak4pwac3pwjtd7weskxdhkrcopckr32vtazfbuteu6yqjkwarpte
@@ -65,30 +65,32 @@ protocols:
 - valory/srr:0.1.0:bafybeibfs6osw7guctdpollf4iwt4vhd6yk7ai34tqk5djuxtgowjwdjb4
 skills:
 - valory/abstract_abci:0.1.0:bafybeie5et43th2nta76cd3kpm3fmurd7oyzk3qxim76octvt56m6r2poi
-- valory/abstract_round_abci:0.1.0:bafybeifkxnvvgsldkb4rgejsoon2mvrmrnl7asy2nhenwss7hpwg3myflu
-- valory/registration_abci:0.1.0:bafybeif4n2esdjvquomdkwktv7eolepskpo5jlqrfda2abxjqzy2ljsxzi
-- valory/reset_pause_abci:0.1.0:bafybeifrnmlscfiki7wojs6zasppefupd2wkjyq6orhdllfppjud7isrxi
-- valory/termination_abci:0.1.0:bafybeih6sa2ttcvvjk7rcfn7ure2ws23kcfufssb4qmluzcfvednkfpvoi
-- valory/transaction_settlement_abci:0.1.0:bafybeihizaapype5sz7vlosms3nfo6jzfj4ujycuf5uthviq2otvmw6f6m
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeigclz3vuaqgmmk6dm4bytihyzfthgyidec44mv54vctrhwb2pkmuu
-- valory/market_manager_abci:0.1.0:bafybeig2ihbvchi2f5vbgwfysuqtuhgrze3fdvlzezskpkljmh6vtq77hq
-- valory/decision_maker_abci:0.1.0:bafybeidziqbvwchf5du6aauomvq4velhlbxzwh6bvxengoib4iqzsixlra
-- valory/trader_abci:0.1.0:bafybeihrezuu2i7jdrqqx4iblepjpwgtj4hb5ah642hjams7srxlcd4uni
-- valory/staking_abci:0.1.0:bafybeiahipshu7osnipfriqhh6bhnm4pvrfzqg2bim4wgxugbu5czzqxda
-- valory/check_stop_trading_abci:0.1.0:bafybeibp7pw5h4tlsaoxwjgivprbhz5egswtg55bvrxmxwsulsr75x5qkq
-- valory/mech_interact_abci:0.1.0:bafybeif5d45yo2dbnzereymlyrusqc62vmcrtau3iuozufhuonzkc3ldsa
-- valory/chatui_abci:0.1.0:bafybeifs7ezcgroroq3apu4ktldj6jnds4ovqwvsev6q5nqhisntz57yui
-- valory/agent_performance_summary_abci:0.1.0:bafybeih2gasopidtv2cr32rb6akb7yflxktsphl6azfuwmdoxohtuiwnqu
-- valory/funds_manager:0.1.0:bafybeicfw7qjtnlcbw6awsvxdahqu42fxsfsd3wy7mbyhcbls4l5pee3by
+- valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
+- valory/registration_abci:0.1.0:bafybeighv2nsflckd2yn5vbi7r2jquv3przolw6ghqkpklbgby3gtmgohm
+- valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
+- valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
+- valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeid2mmcw6adkedcd5t3oc7rv6vtwqpilwmdzrpd753vbgeu5mus6om
+- valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
+- valory/decision_maker_abci:0.1.0:bafybeibwqszog4m57o7bk7eybo4egn2djn5hg3jlxykgxbvomegl6sud7q
+- valory/trader_abci:0.1.0:bafybeia46sfitv243ljbekwfn7fvxxwgbohnhn5f5jmtofa5cfsuekr3su
+- valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
+- valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
+- valory/check_stop_trading_abci:0.1.0:bafybeibph3byprakjb2bzopukol7vrdbr6ytqbilmke3phwozjgvi32phy
+- valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
+- valory/chatui_abci:0.1.0:bafybeiej72qnl4oug6v3rllo5xzeii3537ecrhgvsuw7sd664guxhyxyyi
+- valory/agent_performance_summary_abci:0.1.0:bafybeibludj5xkvd3sdpyvnooi7t2tl3razmiee3eyjqsz2uznizr3msru
+- valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 customs:
-- valory/kelly_criterion:0.1.0:bafybeicsxj3fzazudzog3yposkyvce7g74csldn3uz7vqqq5fhc2nfe66m
+- valory/kelly_criterion:0.1.0:bafybeihvvzbnmldyaqqhcnhgba7bxc4qr2axvvoexnxc77tr3trtfsahpi
 - valory/fixed_bet:0.1.0:bafybeidahih5c7htr5g5e4nq5wcqfiwse2z6ga27jxsxll7iracehmysim
 default_ledger: ethereum
 required_ledgers:
 - ethereum
 - cosmos
 default_routing: {}
-connection_private_key_paths: {}
+connection_private_key_paths:
+  ethereum: ethereum_private_key.txt
 private_key_paths: {}
 logging_config:
   version: 1
@@ -116,11 +118,11 @@ logging_config:
       propagate: true
 dependencies:
   open-aea-ledger-cosmos:
-    version: ==2.2.9
+    version: ==2.2.10
   open-aea-ledger-ethereum:
-    version: ==2.2.9
+    version: ==2.2.10
   open-aea-test-autonomy:
-    version: ==0.21.26
+    version: ==0.21.31
   typing_extensions:
     version: <=4.15.0,>=3.10.0.2
 skill_exception_policy: stop_and_exit
@@ -204,7 +206,7 @@ models:
       opening_margin: ${int:86400}
       expired_bet_retention: ${EXPIRED_BET_RETENTION:int:2592000}
       languages: ${list:["en_US"]}
-      disabled_polymarket_tags: ${DISABLED_POLYMARKET_TAGS:list:["hide-from-new","rewards-50-4pt5-20","rewards-100-4pt5-100","rewards-automation-50-4pt5-50","finance-rewards-20","denmark","denmark-election","slovenia","slovenia-elections","bulgaria","venezuela","colombia","columbia","colombia-election","bangladesh-election","trump-iran","trump-xi","trade-war","tariffs","tiktok","china","trump-presidency","middle-east","iran","diplomacy-ceasefire","geopolitics","starmer","uap","ufo","aliens","march-3-primaries","primaries","primary-elections","texas-primary","house-primary","republican-primary"]}
+      disabled_polymarket_tags: ${DISABLED_POLYMARKET_TAGS:list:["rewards-50-4pt5-20","rewards-100-4pt5-100","rewards-automation-50-4pt5-50","finance-rewards-20","denmark","denmark-election","slovenia","slovenia-elections","bulgaria","venezuela","colombia","columbia","colombia-election","bangladesh-election","trump-iran","trump-xi","trade-war","tariffs","tiktok","china","trump-presidency","middle-east","iran","diplomacy-ceasefire","geopolitics","starmer","uap","ufo","aliens","march-3-primaries","primaries","primary-elections","texas-primary","house-primary","republican-primary"]}
       average_block_time: ${int:5}
       abt_error_mult: ${int:5}
       the_graph_error_message_key: ${str:message}
@@ -215,12 +217,14 @@ models:
       mech_activity_checker_contract: ${str:0x0000000000000000000000000000000000000000}
       mech_wrapped_native_token_address: ${MECH_WRAPPED_NATIVE_TOKEN_ADDRESS:str:0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d}
       sample_bets_closing_days: ${int:10}
+      declined_market_cooldown: ${int:3600}
+      orderbook_unavailable_threshold: ${int:5}
       polymarket_spread_min: ${float:0.0}
       polymarket_spread_max: ${float:1.0}
       trading_strategy: ${str:kelly_criterion}
       use_fallback_strategy: ${USE_FALLBACK_STRATEGY:bool:true}
       ipfs_address: ${str:https://gateway.autonolas.tech/ipfs/}
-      tools_accuracy_hash: ${TOOLS_ACCURACY_HASH:str:QmR8etyW3TPFadNtNrW54vfnFqmh8vBrMARWV76EmxCZyk}
+      tools_accuracy_hash: ${TOOLS_ACCURACY_HASH:str:QmYyfAn7d8KyL1xzdtDfMCvgGjBBKTRd9KZikKWu5HzYa8}
       prompt_template: ${PROMPT_TEMPLATE:str:With the given question "@{question}"
         and the `yes` option represented by `@{yes}` and the `no` option represented
         by `@{no}`, what are the respective probabilities of `p_yes` and `p_no` occurring?}
@@ -245,6 +249,9 @@ models:
       staking_contract_address: ${STAKING_CONTRACT_ADDRESS:str:0x2Ef503950Be67a98746F484DA0bBAdA339DF3326}
       staking_interaction_sleep_time: ${int:5}
       disable_trading: ${DISABLE_TRADING:bool:false}
+      paper_trading: ${PAPER_TRADING:bool:false}
+      paper_budget: ${PAPER_BUDGET:int:0}
+      paper_reinvest: ${PAPER_REINVEST:bool:false}
       stop_trading_if_staking_kpi_met: ${bool:true}
       activity_target: ${ACTIVITY_TARGET:int:8}
       default_activity_goal: ${DEFAULT_ACTIVITY_GOAL:int:8}
@@ -252,7 +259,7 @@ models:
       refill_check_interval: ${int:10}
       tool_punishment_multiplier: ${int:1}
       contract_timeout: ${float:300.0}
-      file_hash_to_strategies: ${dict:{"bafybeicsxj3fzazudzog3yposkyvce7g74csldn3uz7vqqq5fhc2nfe66m":["kelly_criterion"],"bafybeidahih5c7htr5g5e4nq5wcqfiwse2z6ga27jxsxll7iracehmysim":["fixed_bet"]}}
+      file_hash_to_strategies: ${dict:{"bafybeihvvzbnmldyaqqhcnhgba7bxc4qr2axvvoexnxc77tr3trtfsahpi":["kelly_criterion"],"bafybeidahih5c7htr5g5e4nq5wcqfiwse2z6ga27jxsxll7iracehmysim":["fixed_bet"]}}
       strategies_kwargs: ${STRATEGIES_KWARGS:dict:{"floor_balance":500000000000000000,"default_max_bet_size":2000000000000000000,"absolute_min_bet_size":25000000000000000,"absolute_max_bet_size":2000000000000000000,"n_bets":1,"min_edge":0.03,"min_oracle_prob":0.5,"fee_per_trade":10000000000000000,"grid_points":500}}
       service_endpoint: ${str:https://trader.autonolas.tech/}
       rpc_sleep_time: ${int:10}
@@ -263,6 +270,7 @@ models:
       policy_store_update_offset: ${int:259200}
       mech_marketplace_config: ${MECH_MARKETPLACE_CONFIG:dict:{"mech_marketplace_address":"0x0000000000000000000000000000000000000000","priority_mech_address":"0x0000000000000000000000000000000000000000","priority_mech_staking_instance_address":"0x0000000000000000000000000000000000000000","priority_mech_service_id":0,"requester_staking_instance_address":"0x0000000000000000000000000000000000000000","response_timeout":300}}
       use_offchain: ${USE_OFFCHAIN:bool:false}
+      agent_release_version: ${AGENT_RELEASE_VERSION:str:null}
       offchain_deposit_target_calls: ${OFFCHAIN_DEPOSIT_TARGET_CALLS:int:10}
       expected_mech_response_time: ${int:300}
       mech_invalid_response: ${str:Invalid Response}
@@ -286,11 +294,10 @@ models:
       mech_pre_deposit_floor: ${MECH_PRE_DEPOSIT_FLOOR:int:150000000000000000}
       mech_pre_deposit_target: ${MECH_PRE_DEPOSIT_TARGET:int:500000000000000000}
       mech_pre_deposit_cap: ${MECH_PRE_DEPOSIT_CAP:int:500000000000000000}
-      mech_facilitator_base_url: ${MECH_FACILITATOR_BASE_URL:str:https://x402.olas.autonolas.tech}
+      mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:dict:{"gnosis":"0x0E43bEF3472DB83D7418f76947F64159748B78a7","polygon":"0x7390dD0cDB8ae7d3744B409AB1b9326417Aa11E1"}}
       native_gas_reserve: ${NATIVE_GAS_RESERVE:int:210000000000000000}
       is_agent_performance_summary_enabled: ${IS_AGENT_PERFORMANCE_SUMMARY_ENABLED:bool:true}
       is_achievement_checker_enabled: ${IS_ACHIEVEMENT_CHECKER_ENABLED:bool:true}
-      balance_tracker_address: ${BALANCE_TRACKER_ADDRESS:str:0x0000000000000000000000000000000000000000}
       mech_analytics_url: ${MECH_ANALYTICS_URL:str:null}
       olas_predict_leaderboard_url: ${OLAS_PREDICT_LEADERBOARD_URL:str:https://predict.olas.network/api/leaderboard/agents}
       use_mech_analytics: ${USE_MECH_ANALYTICS:bool:false}
@@ -304,6 +311,9 @@ models:
       polymarket_ctf_exchange_address: ${POLYMARKET_CTF_EXCHANGE:str:0xE111180000d2663C0091e4f400237545B87B996B}
       polymarket_neg_risk_ctf_exchange_address: ${POLYMARKET_NEG_RISK_CTF_EXCHANGE:str:0xe2222d279d744050d28e00520010520000310F59}
       polymarket_neg_risk_adapter_address: ${POLYMARKET_NEG_RISK_ADAPTER:str:0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296}
+      polymarket_exchange_v3_address: ${POLYMARKET_EXCHANGE_V3:str:0xe3333700cA9d93003F00f0F71f8515005F6c00Aa}
+      polymarket_position_manager_address: ${POLYMARKET_POSITION_MANAGER:str:0x006F54F7f9A22e0000CC2AB60031000000ae9fEF}
+      polymarket_router_address: ${POLYMARKET_ROUTER:str:0x12121212006e4CD160D18e3f00711DA5c3372600}
       valid_mechs: ${VALID_MECHS:list:["0xc05e7412439bd7e91730a6880e18d5d5873f632c","0x601024e27f1c67b28209e24272ced8a31fc8151f","0xb3c6319962484602b00d5587e965946890b82101","0xdb78159e9246ec738f51c2c9cb1169b5c0e45fee","0x818df8dcd43d716a7263798c99a2fc8e27010711","0x11c4389bf449991d69f89f941c3e79d5d828f1bc"]}
       mech_marketplace_v1_suitable_tools: ${MECH_MARKETPLACE_V1_SUITABLE_TOOLS:list:["prediction-offline","prediction-offline-sme","prediction-online","prediction-online-sme","prediction-request-reasoning","prediction-request-reasoning-claude"]}
       penalize_mech_time_window: ${int:1800}
@@ -312,7 +322,11 @@ models:
       is_outcome_side_threshold_filter_enabled: ${IS_OUTCOME_SIDE_THRESHOLD_FILTER_ENABLED:bool:false}
       outcome_side_threshold_filter_threshold: ${OUTCOME_SIDE_THRESHOLD_FILTER_THRESHOLD:float:0.8}
       exclude_neg_risk_markets: ${EXCLUDE_NEG_RISK_MARKETS:bool:false}
+      enable_market_ranking: ${ENABLE_MARKET_RANKING:bool:false}
+      ranking_min_score: ${RANKING_MIN_SCORE:float:0.5}
       deliveries_lookback_days: ${int:30}
+      delivery_rate_caps: ${dict:{"native":80000000000000000,"token_usdc":80000}}
+      marketplace_api_url: ${MARKETPLACE_API_URL:str:https://marketplace.olas.network/api/erc8004}
   benchmarking_mode:
     args:
       enabled: ${bool:false}
@@ -470,7 +484,6 @@ models:
       error_type: ${str:dict}
       retries: ${int:5}
       url: ${str:https://api.subgraph.autonolas.tech/api/proxy/marketplace-gnosis}
-      delivery_rate_cap: ${int:10000000000000000}
   polymarket_agents_subgraph:
     args:
       method: ${str:POST}
@@ -559,7 +572,7 @@ type: connection
 config:
   host: ${str:0.0.0.0}
   port: ${int:8716}
-  timeout: ${float:30.0}
+  timeout: ${float:65.0}
   target_skill_id: valory/trader_abci:0.1.0
 ---
 public_id: valory/genai:0.1.0:bafybeicblltx7ha3ulthg7bzfccuqqyjmihhrvfeztlgrlcoxhr7kf6nbq
@@ -570,6 +583,10 @@ config:
   use_x402: ${USE_X402:bool:false}
   use_mech_facilitator: ${USE_MECH_FACILITATOR:bool:false}
   mech_facilitator_base_url: ${MECH_FACILITATOR_BASE_URL:str:https://x402.olas.autonolas.tech}
+  mech_standard_route: ${MECH_STANDARD_ROUTE:bool:true}
+  mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:dict:{"gnosis":"0x0E43bEF3472DB83D7418f76947F64159748B78a7","polygon":"0x7390dD0cDB8ae7d3744B409AB1b9326417Aa11E1"}}
+  mech_facilitator_payment_types: ${MECH_FACILITATOR_PAYMENT_TYPES:dict:{"gnosis":"ba699a34be8fe0e7725e93dcbce1701b0211a8ca61330aaeb8a05bf2ec7abed1","polygon":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}}
+  mech_delivery_rate_limits: ${MECH_CHAT_DELIVERY_RATE_LIMITS:dict:{"gnosis":30000000000000000,"polygon":30000}}
   mech_chain: ${MECH_CHAIN_ID:str:gnosis}
   mech_safe_addresses: ${SAFE_CONTRACT_ADDRESSES:dict:{"gnosis":"0x0000000000000000000000000000000000000000"}}
   mech_max_delivery_rate: ${MECH_MAX_DELIVERY_RATE:int:100000000000000000}
@@ -601,5 +618,7 @@ config:
   ctf_exchange: ${POLYMARKET_CTF_EXCHANGE:str:0xE111180000d2663C0091e4f400237545B87B996B}
   neg_risk_ctf_exchange: ${POLYMARKET_NEG_RISK_CTF_EXCHANGE:str:0xe2222d279d744050d28e00520010520000310F59}
   neg_risk_adapter: ${POLYMARKET_NEG_RISK_ADAPTER:str:0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296}
+  position_manager_address: ${POLYMARKET_POSITION_MANAGER:str:0x006F54F7f9A22e0000CC2AB60031000000ae9fEF}
+  router_address: ${POLYMARKET_ROUTER:str:0x12121212006e4CD160D18e3f00711DA5c3372600}
   polygon_ledger_rpc: ${POLYGON_LEDGER_RPC:str:https://polygon.drpc.org}
   is_running_on_polymarket: ${IS_RUNNING_ON_POLYMARKET:bool:false}

@@ -24,7 +24,7 @@ import re
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -83,6 +83,9 @@ from packages.valory.skills.agent_performance_summary_abci.models import (
     ProfitDataPoint,
     ProfitOverTimeData,
     SharedState,
+)
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PAPER_TRADES_FILE,
 )
 
 # ---------------------------------------------------------------------------
@@ -323,6 +326,7 @@ class TestHttpHandlerSetup:
         assert handler._handle_get_profit_over_time in route_handlers
         assert handler._handle_get_position_details in route_handlers
         assert handler._handle_get_leaderboard in route_handlers
+        assert handler._handle_get_paper_trades in route_handlers
 
     def test_setup_route_regexes_contain_api_paths(self) -> None:
         """Test that route regexes contain expected API paths."""
@@ -340,6 +344,7 @@ class TestHttpHandlerSetup:
             r"\/api\/v1\/agent\/profit-over-time",
             r"\/api\/v1\/agent\/position-details\/",
             r"\/api\/v1\/agent\/leaderboard",
+            r"\/api\/v1\/agent\/paper-trades",
         ]
         for path in api_paths:
             assert any(
@@ -815,6 +820,61 @@ class TestHandleGetAgentDetails:
 # ---------------------------------------------------------------------------
 # Test _handle_get_agent_performance
 # ---------------------------------------------------------------------------
+
+
+class TestHandleGetPaperTrades:
+    """Tests for _handle_get_paper_trades."""
+
+    def _get(
+        self, store_path: Path
+    ) -> Tuple[MagicMock, MagicMock, _TestableHttpHandler]:
+        """Call the handler against ``store_path``; return the ok and error mocks and the handler."""
+        handler = _make_handler(store_path=str(store_path))
+        http_msg = _make_http_msg(url="http://localhost:8080/api/v1/agent/paper-trades")
+        with (
+            patch.object(handler, "_send_ok_response") as ok,
+            patch.object(handler, "_send_internal_server_error_response") as err,
+        ):
+            handler._handle_get_paper_trades(http_msg, _make_http_dialogue())
+        return ok, err, handler
+
+    def test_missing_store_is_an_empty_store(self, tmp_path: Path) -> None:
+        """Before the first record the route answers an empty store."""
+        ok, err, _ = self._get(tmp_path)
+
+        assert ok.call_args[0][2:] == (
+            '{"predictions": [], "rankings": []}',
+            HttpContentType.JSON.header,
+        )
+        err.assert_not_called()
+
+    def test_store_is_served_as_stored(self, tmp_path: Path) -> None:
+        """The file's content is returned unchanged."""
+        content = '[{"market_id": "m1", "size": 100}]'
+        (tmp_path / PAPER_TRADES_FILE).write_text(content)
+
+        ok, _, _ = self._get(tmp_path)
+
+        assert ok.call_args[0][2:] == (content, HttpContentType.JSON.header)
+
+    def test_undecodable_store_is_a_server_error(self, tmp_path: Path) -> None:
+        """A store that is not UTF-8 answers 500 instead of stopping the agent."""
+        (tmp_path / PAPER_TRADES_FILE).write_bytes(b"\xff\xfe[")
+
+        ok, err, _ = self._get(tmp_path)
+
+        ok.assert_not_called()
+        err.assert_called_once()
+
+    def test_unreadable_store_is_a_server_error(self, tmp_path: Path) -> None:
+        """A store that cannot be opened answers 500 and is logged."""
+        (tmp_path / PAPER_TRADES_FILE).mkdir()
+
+        ok, err, handler = self._get(tmp_path)
+
+        ok.assert_not_called()
+        err.assert_called_once()
+        handler.context.logger.error.assert_called_once()  # type: ignore[attr-defined]
 
 
 class TestHandleGetAgentPerformance:

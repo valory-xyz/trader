@@ -21,9 +21,6 @@
 
 from typing import Any, Callable, Dict, Type, Union, cast
 
-from aea.skills.base import SkillContext
-
-from packages.valory.connections.x402.clients.mech import slot_registry
 from packages.valory.skills.abstract_round_abci.models import (
     ApiSpecs,
 )
@@ -61,6 +58,7 @@ from packages.valory.skills.agent_performance_summary_abci.models import (
 from packages.valory.skills.agent_performance_summary_abci.rounds import (
     Event as AgentPerformanceSummaryEvent,
 )
+from packages.valory.skills.agent_topup_abci.rounds import Event as AgentTopUpEvent
 from packages.valory.skills.chatui_abci.rounds import Event as ChatuiEvent
 from packages.valory.skills.check_stop_trading_abci.models import CheckStopTradingParams
 from packages.valory.skills.decision_maker_abci.models import (
@@ -107,9 +105,6 @@ from packages.valory.skills.mech_interact_abci.models import (
 )
 from packages.valory.skills.mech_interact_abci.models import (
     MechsSubgraph as InteractMechsSubgraph,
-)
-from packages.valory.skills.mech_interact_abci.nonce_allocator import (
-    MECH_SLOT_REGISTRY,
 )
 from packages.valory.skills.mech_interact_abci.rounds import Event as MechInteractEvent
 from packages.valory.skills.reset_pause_abci.rounds import Event as ResetPauseEvent
@@ -214,11 +209,14 @@ class TraderParams(
             kwargs.pop("mech_pre_deposit_target", 0)
         )
         self.mech_pre_deposit_cap: int = int(kwargs.pop("mech_pre_deposit_cap", 0))
-        # Where to ask which payment asset the facilitator charges this Safe in.
-        # The same base URL the genai connection sends paid calls to.
-        self.mech_facilitator_base_url: str = str(
-            kwargs.pop("mech_facilitator_base_url", "") or ""
-        )
+        # The facilitator mech per chain, the one the genai connection sends
+        # paid calls to; its on-chain payment type picks the pre-deposit pot.
+        self.mech_facilitator_mech_addresses: Dict[str, str] = {
+            str(chain).lower(): address
+            for chain, address in (
+                kwargs.pop("mech_facilitator_mech_addresses", None) or {}
+            ).items()
+        }
         # Native balance a top-up must leave the EOA. At or above the agent's
         # own refill threshold in ``fund_requirements``, or a deposit drops the
         # EOA under it and the service reports itself low on funds.
@@ -232,13 +230,6 @@ class SharedState(BaseSharedState):
     """Keep the current shared state of the skill."""
 
     abci_app_cls = TraderAbciApp
-
-    def __init__(self, *args: Any, skill_context: SkillContext, **kwargs: Any) -> None:
-        """Initialize the state."""
-        super().__init__(*args, skill_context=skill_context, **kwargs)
-        # Bound here rather than in ``setup``: a paid call can be made
-        # before setup runs, and both routes must share one count by then.
-        skill_context.shared_state[MECH_SLOT_REGISTRY] = slot_registry()
 
     @property
     def params(self) -> TraderParams:
@@ -257,6 +248,7 @@ class SharedState(BaseSharedState):
             ResetPauseEvent,
             ChatuiEvent,
             AgentPerformanceSummaryEvent,
+            AgentTopUpEvent,
         )
         round_timeout = params.round_timeout_seconds
         round_timeout_overrides = {

@@ -38,6 +38,9 @@ from packages.valory.skills.abstract_round_abci.base import (
     VotingRound,
     get_name,
 )
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    is_paper_trading,
+)
 from packages.valory.skills.chatui_abci.models import (
     CHATUI_PARAM_STORE,
     WITHDRAWAL_STATE_IDLE,
@@ -103,6 +106,12 @@ class SynchronizedData(BaseSynchronizedData):
         return int(activity_completed)
 
     @property
+    def epoch_start(self) -> Optional[int]:
+        """Get the current staking epoch's checkpoint, ``None`` when unstaked."""
+        epoch_start = self.db.get("epoch_start", None)
+        return None if epoch_start is None else int(epoch_start)
+
+    @property
     def review_bets_for_selling(self) -> bool:
         """Get the status of the review bets for selling."""
         db_value = self.db.get("review_bets_for_selling", None)
@@ -144,6 +153,10 @@ class CheckStopTradingRound(VotingRound):
 
     def should_review_bets(self, is_activity_target_met: bool) -> bool:
         """Check if the bets should be reviewed."""
+        if is_paper_trading(self.context.params):
+            self.context.logger.info("Position review is off in paper mode")
+            return False
+
         if not is_activity_target_met:
             self.context.logger.info("Activity target is not yet met")
             return False
@@ -210,6 +223,7 @@ class CheckStopTradingRound(VotingRound):
             is_activity_target_met=is_activity_target_met,
             activity_target=int(payload.activity_target or 0),
             activity_completed=int(payload.activity_completed or 0),
+            epoch_start=payload.epoch_start,
         )
 
         # Operator-armed withdrawal trumps both SKIP_TRADING and REVIEW_BETS.

@@ -150,6 +150,23 @@ class TestPolymarketTopUpBehaviour:
         assert payload.event == Event.PREPARE_TX.value
         assert payload.tx_hash == "0xsafehash"
 
+    def test_top_up_paper_sends_done_without_tx(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """In paper mode: DONE, no transfer, no SWEEP_DW and no DW needed."""
+        behaviour = _make_behaviour(tmp_path, with_dw=False)
+        behaviour.context.params.paper_trading = True
+        behaviour.do_connection_request = MagicMock()  # type: ignore[method-assign]
+        with patch.object(
+            PolymarketTopUpBehaviour,
+            "synchronized_data",
+            new_callable=PropertyMock,
+            return_value=_synced(None, 5_000_000),
+        ):
+            payload = _drive(behaviour)
+        assert payload.event == Event.DONE.value
+        assert payload.tx_hash is None
+        assert behaviour.multisend_batches == []
+        behaviour.do_connection_request.assert_not_called()
+
     def test_insufficient_safe_balance(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A Safe pUSD balance below the buy amount → INSUFFICIENT_BALANCE."""
         behaviour = _make_behaviour(tmp_path)
@@ -350,7 +367,7 @@ class TestPolymarketTopUpBehaviour:
         conn.client = MagicMock()
         conn.builder_config = None
         conn.dw_address = DW
-        conn._ensure_dw_funder = MagicMock()  # type: ignore[method-assign]
+        conn._ensure_dw_funder = MagicMock(return_value=None)  # type: ignore[method-assign]
         conn.client.calculate_market_price.return_value = 0.98
 
         def _adjust(_tok, amount, _price, balance, _builder=None):  # type: ignore[no-untyped-def]

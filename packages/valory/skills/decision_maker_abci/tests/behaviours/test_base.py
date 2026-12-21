@@ -19,6 +19,7 @@
 
 """This module contains the tests for valory/decision_maker_abci's base behaviour."""
 
+import json
 import re
 import tempfile
 from copy import deepcopy
@@ -44,16 +45,27 @@ from packages.valory.skills.agent_performance_summary_abci.activity_goal import 
     ACTIVITY_GOAL_TRADES_FILE,
     read_trades,
 )
+from packages.valory.skills.agent_performance_summary_abci.feed import FEED_FILE
+from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
+    PAPER_TRADES_FILE,
+)
+from packages.valory.skills.agent_performance_summary_abci.tests.constants import (
+    paper_prediction,
+    paper_store,
+    paper_trade,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     BET_AMOUNT_FIELD,
     DecisionMakerBaseBehaviour,
     MultisendBatch,
     PUSD_POLYGON,
+    SKIP_NO_TRADE,
     TradingOperation,
     USDC_E_POLYGON,
     USDC_POLYGON,
     WXDAI,
     remove_fraction_wei,
+    with_agent_release_version,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.blacklisting import (
     BlacklistingBehaviour,
@@ -209,6 +221,7 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
                         "valid_mechs": [],
                         "mech_marketplace_v1_suitable_tools": [],
                         "deliveries_lookback_days": 30,
+                        "delivery_rate_caps": {"native": 10**16},
                         "store_path": tempfile.gettempdir(),
                     }
                 }
@@ -916,6 +929,97 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
             except StopIteration as e:  # type: ignore[method-assign]
                 assert e.value is False
 
+    def _check_balance_on_chain(self, token: int, wallet: int) -> bool:
+        """Run `check_balance` against a chain reporting ``token`` and ``wallet``."""
+        behaviour = self.behaviour
+        behaviour.benchmarking_mode.enabled = False
+        response_msg = MagicMock()
+        response_msg.performative = ContractApiMessage.Performative.RAW_TRANSACTION
+        response_msg.raw_transaction.body = {"token": token, "wallet": wallet}
+
+        def mock_get_contract_api(*args: Any, **kwargs: Any) -> Generator:
+            """Mock get_contract_api_response."""
+            yield
+            return response_msg  # type: ignore[return-value]
+
+        behaviour.get_contract_api_response = mock_get_contract_api  # type: ignore[assignment, method-assign]
+        with (
+            mock.patch.object(
+                type(behaviour),
+                "collateral_token",
+                new_callable=PropertyMock,
+                return_value=PUSD_POLYGON,
+            ),
+            mock.patch.object(behaviour, "_report_balance"),
+        ):
+            gen = behaviour.check_balance()
+            next(gen)
+            try:
+                next(gen)
+            except StopIteration as e:
+                return e.value
+        raise AssertionError("check_balance did not finish")  # pragma: no cover
+
+    @pytest.mark.parametrize(
+        ("reinvest", "left"), [(False, 9_898_500_000), (True, 9_898_500_000 + 250)]
+    )
+    def test_check_balance_paper_uses_budget_left(
+        self, tmp_path: Path, reinvest: bool, left: int
+    ) -> None:
+        """In paper mode the bankroll is the budget left, payouts in when reinvesting; native is still read."""
+        trade = paper_trade(size=100_000_000, fee=1_500_000)
+        resolution = {"timestamp": 1, "outcome_prices": [1.0, 0.0], "payout": 250}
+        store = paper_store(paper_prediction(trade, resolution=resolution))
+        (tmp_path / PAPER_TRADES_FILE).write_text(json.dumps(store))
+        self.behaviour.params.paper_trading = True
+        self.behaviour.params.paper_reinvest = reinvest
+        self.behaviour.params.paper_budget = 10_000_000_000
+        self.behaviour.params.store_path = tmp_path
+
+        assert self._check_balance_on_chain(token=0, wallet=7) is True
+
+        assert self.behaviour.token_balance == left
+        assert self.behaviour.wallet_balance == 7
+
+    def test_check_balance_paper_store_unreadable(self, tmp_path: Path) -> None:
+        """An unreadable store sizes on no budget and is logged."""
+        (tmp_path / PAPER_TRADES_FILE).write_text("{")
+        self.behaviour.params.paper_trading = True
+        self.behaviour.params.paper_budget = 10_000_000_000
+        self.behaviour.params.store_path = tmp_path
+
+        assert self._check_balance_on_chain(token=5000, wallet=7) is True
+
+        assert self.behaviour.token_balance == 0
+        self.behaviour.context.logger.error.assert_called()
+
+    def test_report_balance_paper_names_the_budget(self) -> None:
+        """In paper mode the collateral figure is logged as the paper budget, not the Safe's."""
+        behaviour = self.behaviour
+        behaviour.benchmarking_mode.enabled = False
+        behaviour.params.paper_trading = True
+        behaviour.wallet_balance = 10**18
+        behaviour.token_balance = 10**6
+        with mock.patch.object(
+            type(behaviour),
+            "collateral_token",
+            new_callable=PropertyMock,
+            return_value=PUSD_POLYGON,
+        ):
+            behaviour._report_balance()
+
+        message = behaviour.context.logger.info.call_args[0][0]
+        assert "Paper budget left: 1.000000 pUSD" in message
+        assert " and " not in message
+
+    def test_paper_flag_mock_params_read_off(self) -> None:
+        """A flag that is a MagicMock reads as off, so the chain balance is used."""
+        self.behaviour.params.paper_trading = MagicMock()
+
+        assert self.behaviour.is_paper_trading is False
+        assert self._check_balance_on_chain(token=5000, wallet=7) is True
+        assert self.behaviour.token_balance == 5000
+
     def test_check_balance_success(self) -> None:
         """Test `check_balance` with a successful response."""
         behaviour = self.behaviour
@@ -1055,6 +1159,7 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
         benchmarking: bool,
         sell: bool = False,
         record_ledger: bool = True,
+        outcome_error: Optional[Exception] = None,
     ) -> MagicMock:
         """Run the bet or sell bookkeeping against a store at ``store_path``.
 
@@ -1062,6 +1167,7 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
         :param benchmarking: whether benchmarking mode is enabled.
         :param sell: run the sell bookkeeping instead of the bet one.
         :param record_ledger: the ``record_ledger`` argument of the bet bookkeeping.
+        :param outcome_error: what the bet raises when asked for its outcome.
         :return: the patched ``store_bets``.
         """
         behaviour = self.behaviour
@@ -1070,6 +1176,12 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
         mock_bet = MagicMock()
         mock_bet.update_investments.return_value = True
         mock_bet.id = "test_bet"
+        mock_bet.title = "Will it rain?"
+        mock_bet.slug = None
+        mock_bet.outcomeTokenMarginalPrices = [0.4, 0.6]
+        mock_bet.get_outcome.return_value = "Yes"
+        mock_bet.get_outcome.side_effect = outcome_error
+        behaviour.params.is_running_on_polymarket = False
 
         db_values = {"sampled_bet_index": 0, "bet_amount": 1000}
         behaviour.synchronized_data.db.get_strict = lambda key: db_values.get(key, 0)  # type: ignore[method-assign]
@@ -1130,6 +1242,40 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
         logged = [c.args[0] for c in self.behaviour.context.logger.error.call_args_list]  # type: ignore[attr-defined]
         assert any(str(error) in m for m in logged)
 
+    @pytest.mark.parametrize(
+        "error", [ValueError("no outcomes"), IndexError("vote out of range")]
+    )
+    def test_trade_placed_card_error_still_stores_bets(
+        self, tmp_path: Path, error: Exception
+    ) -> None:
+        """A card that cannot be built is logged, and the placed bet is still persisted."""
+        store_bets = self._apply_trade_bookkeeping(
+            tmp_path, benchmarking=False, outcome_error=error
+        )
+
+        store_bets.assert_called_once()
+        assert read_trades(tmp_path) == [
+            {"timestamp": 1700000000, "bet_id": "test_bet"}
+        ]
+        assert not (tmp_path / FEED_FILE).exists()
+        logged = [c.args[0] for c in self.behaviour.context.logger.error.call_args_list]  # type: ignore[attr-defined]
+        assert any(str(error) in m for m in logged)
+
+    def test_bets_are_stored_before_the_trade_placed_card(self, tmp_path: Path) -> None:
+        """The placed bet is persisted before the feed is touched."""
+        stored_first: List[bool] = []
+        with mock.patch.object(
+            type(self.behaviour),
+            "_record_trade_placed",
+            autospec=True,
+            side_effect=lambda behaviour, _bet: stored_first.append(
+                behaviour.store_bets.called
+            ),
+        ):
+            self._apply_trade_bookkeeping(tmp_path, benchmarking=False)
+
+        assert stored_first == [True]
+
     def test_non_utf8_ledger_still_stores_bets(self, tmp_path: Path) -> None:
         """An undecodable ledger is left intact and the placed bet is still persisted."""
         (tmp_path / ACTIVITY_GOAL_TRADES_FILE).write_bytes(b"\xff\xfe")
@@ -1151,6 +1297,7 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
 
         store_bets.assert_called_once()
         assert read_trades(tmp_path) == []
+        assert not (tmp_path / FEED_FILE).exists()
 
     @pytest.mark.parametrize(
         "benchmarking, sell",
@@ -1164,6 +1311,258 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
         self._apply_trade_bookkeeping(tmp_path, benchmarking=benchmarking, sell=sell)
 
         assert read_trades(tmp_path) == []
+        assert not (tmp_path / FEED_FILE).exists()
+
+    def test_bet_bookkeeping_writes_one_trade_placed_event(
+        self, tmp_path: Path
+    ) -> None:
+        """A placed bet adds one ``Placed a trade`` card with its fields, in order."""
+        with mock.patch.object(
+            self.behaviour,
+            "convert_to_native",
+            side_effect=lambda amount: amount / 1000,
+        ):
+            self._apply_trade_bookkeeping(tmp_path, benchmarking=False)
+
+        lines = (tmp_path / FEED_FILE).read_text().splitlines()
+        assert len(lines) == 1
+        entry = json.loads(lines[0])
+        assert entry["type"] == "trade_placed"
+        assert entry["title"] == "Placed a trade"
+        assert entry["fields"] == [
+            {
+                "label": "Market",
+                "value": "Will it rain?",
+                "url": "https://predict.olas.network/questions/test_bet",
+            },
+            {"label": "Prediction", "value": "Yes"},
+            {"label": "Amount", "value": "1.00 xDAI"},
+            {"label": "AI confidence", "value": "0%"},
+            {"label": "Potential payout", "value": "2.50 xDAI"},
+        ]
+
+    def test_trade_placed_on_polymarket_links_the_slug(self, tmp_path: Path) -> None:
+        """Polymarket cards link the market by slug and show pUSD."""
+        behaviour = self.behaviour
+        behaviour.params.store_path = tmp_path
+        behaviour.params.is_running_on_polymarket = True
+        behaviour.benchmarking_mode.enabled = False
+        bet = MagicMock(id="123", title="Will it snow?", slug="will-it-snow")
+        bet.outcomeTokenMarginalPrices = [0.6, 0.4]
+        bet.get_outcome.return_value = "No"
+        db_values = {"bet_amount": 2_000_000, "vote": 1, "confidence": 0.93}
+        behaviour.synchronized_data.db.get_strict = db_values.get  # type: ignore[method-assign, assignment]
+
+        with mock.patch.object(
+            behaviour, "convert_to_native", side_effect=lambda amount: amount / 10**6
+        ):
+            behaviour._record_trade_placed(bet)
+
+        entry = json.loads((tmp_path / FEED_FILE).read_text())
+        assert entry["fields"] == [
+            {
+                "label": "Market",
+                "value": "Will it snow?",
+                "url": "https://polymarket.com/market/will-it-snow",
+            },
+            {"label": "Prediction", "value": "No"},
+            {"label": "Amount", "value": "$2.00 pUSD"},
+            {"label": "AI confidence", "value": "93%"},
+            {"label": "Potential payout", "value": "$5.00 pUSD"},
+        ]
+
+    @pytest.mark.parametrize(
+        "vote, prices",
+        [
+            (None, [0.5, 0.5]),
+            (2, [0.5, 0.5]),
+            (0, [0.0, 1.0]),
+            (0, [float("nan"), 0.5]),
+            (0, []),
+        ],
+    )
+    def test_trade_placed_without_a_usable_price_has_unknown_payout(
+        self, tmp_path: Path, vote: Optional[int], prices: List[float]
+    ) -> None:
+        """No vote, or no positive price for it, leaves the payout unknown."""
+        behaviour = self.behaviour
+        behaviour.params.store_path = tmp_path
+        behaviour.params.is_running_on_polymarket = True
+        behaviour.benchmarking_mode.enabled = False
+        bet = MagicMock(id="123", title="Will it snow?", slug="will-it-snow")
+        bet.outcomeTokenMarginalPrices = prices
+        bet.get_outcome.return_value = "Yes"
+        db_values = {"bet_amount": 2_000_000, "vote": vote, "confidence": 0.93}
+        behaviour.synchronized_data.db.get_strict = db_values.get  # type: ignore[method-assign, assignment]
+
+        with mock.patch.object(
+            behaviour, "convert_to_native", side_effect=lambda amount: amount / 10**6
+        ):
+            behaviour._record_trade_placed(bet)
+
+        entry = json.loads((tmp_path / FEED_FILE).read_text())
+        assert entry["fields"][-1] == {"label": "Potential payout", "value": "Unknown"}
+
+    def test_benchmarking_writes_no_feed_event(self, tmp_path: Path) -> None:
+        """A benchmarking run trades nothing real, so its skips stay out of the feed."""
+        behaviour = self.behaviour
+        behaviour.params.store_path = tmp_path
+        behaviour.benchmarking_mode.enabled = True
+
+        behaviour._record_market_skipped(MagicMock(), SKIP_NO_TRADE)
+
+        assert not (tmp_path / FEED_FILE).exists()
+
+    def test_positions_sold_is_written_once(self, tmp_path: Path) -> None:
+        """The first sweep that sold something or completed is the withdrawal's card."""
+        behaviour = self.behaviour
+        behaviour.params.store_path = tmp_path
+        behaviour.params.is_running_on_polymarket = True
+        behaviour.benchmarking_mode.enabled = False
+        behaviour.context.state.positions_sold_recorded = False
+
+        # An errored sweep that sold nothing leaves the card to its retry.
+        behaviour._record_positions_sold([], [{"token_id": "1"}], False)
+        behaviour._record_positions_sold(
+            [{"token_id": "1", "shares_sold": 25, "fill_price": 0.5}],
+            [{"token_id": "2"}],
+            False,
+        )
+        behaviour._record_positions_sold(
+            [{"token_id": "3", "shares_sold": 4, "fill_price": 0.5}], [], True
+        )
+
+        lines = (tmp_path / FEED_FILE).read_text().splitlines()
+        assert len(lines) == 1
+        entry = json.loads(lines[0])
+        assert entry["type"] == "positions_sold"
+        assert entry["fields"] == [
+            {"label": "Positions sold", "value": "1"},
+            {"label": "Amount received", "value": "$12.50 pUSD"},
+            {"label": "Positions that couldn't be sold", "value": "1"},
+        ]
+
+    @pytest.mark.parametrize(
+        "fills, errors",
+        [
+            (
+                [
+                    {"token_id": "1", "shares_sold": 4, "fill_price": 0.5},
+                    {"token_id": "1", "shares_sold": 2, "fill_price": 0.5},
+                    {"token_id": "2", "shares_sold": 10, "fill_price": 0.25},
+                ],
+                [
+                    {"token_id": "1", "reason": "no liquidity"},
+                    {"token_id": "3", "reason": "no liquidity"},
+                    {"token_id": "3", "reason": "no liquidity"},
+                    {"token_id": "", "reason": "fetch failed"},
+                ],
+            ),
+            (
+                [
+                    {
+                        "token_id": "",
+                        "fpmm": "0xA",
+                        "outcome_index": 0,
+                        "shares_sold": 4,
+                        "fill_price": 0.5,
+                    },
+                    {
+                        "token_id": "",
+                        "fpmm": "0xa",
+                        "outcome_index": 0,
+                        "shares_sold": 2,
+                        "fill_price": 0.5,
+                    },
+                    {
+                        "token_id": "",
+                        "fpmm": "0xb",
+                        "outcome_index": 1,
+                        "shares_sold": 10,
+                        "fill_price": 0.25,
+                    },
+                ],
+                [
+                    {
+                        "token_id": "9",
+                        "fpmm": "0xa",
+                        "outcome_index": 0,
+                        "reason": "dust",
+                    },
+                    {
+                        "token_id": "7",
+                        "fpmm": "0xa",
+                        "outcome_index": 1,
+                        "reason": "dust",
+                    },
+                    {
+                        "token_id": "7",
+                        "fpmm": "0xa",
+                        "outcome_index": 1,
+                        "reason": "dust",
+                    },
+                    {"token_id": "", "reason": "fetch failed"},
+                ],
+            ),
+        ],
+        ids=["polymarket", "omen"],
+    )
+    def test_positions_sold_counts_each_position_once(
+        self, tmp_path: Path, fills: List[Dict[str, Any]], errors: List[Dict[str, Any]]
+    ) -> None:
+        """On both chains a position counts once, and a retry that sold it is not unsold."""
+        behaviour = self.behaviour
+        behaviour.params.store_path = tmp_path
+        behaviour.params.is_running_on_polymarket = True
+        behaviour.benchmarking_mode.enabled = False
+        behaviour.context.state.positions_sold_recorded = False
+
+        behaviour._record_positions_sold(fills, errors, False)
+
+        entry = json.loads((tmp_path / FEED_FILE).read_text())
+        assert entry["fields"] == [
+            {"label": "Positions sold", "value": "2"},
+            {"label": "Amount received", "value": "$5.50 pUSD"},
+            {"label": "Positions that couldn't be sold", "value": "1"},
+        ]
+
+    def test_an_unreadable_sweep_result_is_logged_not_raised(
+        self, tmp_path: Path
+    ) -> None:
+        """A malformed fill writes no card and leaves it to a later sweep."""
+        behaviour = self.behaviour
+        behaviour.params.store_path = tmp_path
+        behaviour.benchmarking_mode.enabled = False
+        behaviour.context.state.positions_sold_recorded = False
+
+        behaviour._record_positions_sold(
+            [{"token_id": "1", "shares_sold": "lots", "fill_price": 0.5}], [], True
+        )
+
+        assert not (tmp_path / FEED_FILE).exists()
+        assert behaviour.context.state.positions_sold_recorded is False
+        behaviour.context.logger.error.assert_called_once()
+
+    def test_market_skipped_names_the_reason(self, tmp_path: Path) -> None:
+        """A skipped market card has the market and the reason."""
+        behaviour = self.behaviour
+        behaviour.params.store_path = tmp_path
+        behaviour.params.is_running_on_polymarket = False
+        behaviour.benchmarking_mode.enabled = False
+        bet = MagicMock(id="0xabc", title="Will it snow?", slug=None)
+
+        behaviour._record_market_skipped(bet, SKIP_NO_TRADE)
+
+        entry = json.loads((tmp_path / FEED_FILE).read_text())
+        assert entry["type"] == "market_skipped"
+        assert entry["fields"] == [
+            {
+                "label": "Market",
+                "value": "Will it snow?",
+                "url": "https://predict.olas.network/questions/0xabc",
+            },
+            {"label": "Reason", "value": SKIP_NO_TRADE},
+        ]
 
     def test_update_sell_transaction_information(self) -> None:
         """Test `update_sell_transaction_information` method."""  # type: ignore[misc]
@@ -1187,6 +1586,42 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
                 behaviour.update_sell_transaction_information()
 
         mock_bet.update_investments.assert_called_once_with(0)
+
+    @pytest.mark.parametrize(
+        "updated, remaining, held_for_epoch",
+        [(True, 0, True), (True, 5, False), (False, 0, False)],
+        ids=["full", "partial", "update-failed"],
+    )
+    def test_full_sell_holds_market_for_the_epoch(
+        self, updated: bool, remaining: int, held_for_epoch: bool
+    ) -> None:
+        """Selling the whole position holds the market back like a decline; a failed sell holds nothing."""
+        behaviour = self.behaviour
+        epoch_start = 1_699_990_000
+        mock_bet = MagicMock()
+        mock_bet.update_investments.return_value = updated
+        mock_bet.invested_amount = remaining
+
+        behaviour.synchronized_data.db.get = (  # type: ignore[method-assign]
+            lambda key, default=None: epoch_start if key == "epoch_start" else default
+        )
+        mock_timestamp = MagicMock()
+        mock_timestamp.timestamp.return_value = 1700000000.0
+        behaviour.round_sequence.last_round_transition_timestamp = mock_timestamp  # type: ignore[misc]
+
+        with mock.patch.object(
+            type(behaviour),
+            "sampled_bet",
+            new_callable=PropertyMock,
+            return_value=mock_bet,
+        ):
+            with mock.patch.object(behaviour, "store_bets"):
+                behaviour.update_sell_transaction_information()
+
+        if held_for_epoch:
+            mock_bet.decline_in_epoch.assert_called_once_with(epoch_start)
+        else:
+            mock_bet.decline_in_epoch.assert_not_called()
 
     # type: ignore[method-assign]
     def test_update_sell_transaction_information_fails(self) -> None:
@@ -2675,6 +3110,55 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
         assert "researchability" in captured_kwargs
         assert captured_kwargs["researchability"] == researchability
 
+    @pytest.mark.parametrize("paper_trading", [True, False])
+    def test_get_bet_amount_keeps_the_strategy_call_in_paper_mode(
+        self, paper_trading: bool
+    ) -> None:
+        """In paper mode the strategy's input and output are kept for the paper store."""
+        behaviour = self.behaviour
+        behaviour.download_strategies = lambda: (yield)  # type: ignore[assignment, method-assign]
+        behaviour.wait_for_condition_with_sleep = lambda _: (yield)  # type: ignore[assignment, method-assign, misc]
+        behaviour.params.strategies_kwargs = deepcopy(STRATEGIES_KWARGS)
+        behaviour.params.use_fallback_strategy = False
+        behaviour.params.is_running_on_polymarket = True
+        behaviour.params.paper_trading = paper_trading
+        behaviour.shared_state.chatui_config.trading_strategy = "test_strategy"
+        behaviour.shared_state.chatui_config.max_bet_size = None
+        behaviour.shared_state.chatui_config.fixed_bet_size = None
+        behaviour.shared_state.paper_strategy_call = None
+        behaviour.token_balance = 10**6
+        behaviour.wallet_balance = 0
+        captured_kwargs: Dict[str, Any] = {}
+
+        def mock_execute(*args: Any, **kwargs: Any) -> dict:
+            """Capture kwargs."""
+            captured_kwargs.update(kwargs)
+            return {BET_AMOUNT_FIELD: 100, "info": ["sized"]}
+
+        behaviour.execute_strategy = mock_execute  # type: ignore[method-assign]
+        behaviour.shared_state.strategies_executables = {
+            "test_strategy": ("code", "method"),
+        }
+        with mock.patch.object(
+            type(behaviour),
+            "synchronized_data",
+            new_callable=PropertyMock,
+            return_value=MagicMock(period_count=4),
+        ):
+            for _ in behaviour.get_bet_amount(0.5, 0.5, [100, 100], 10, WXDAI):
+                pass
+
+        call = behaviour.shared_state.paper_strategy_call
+        if not paper_trading:
+            assert call is None
+            return
+        assert call is not None
+        period, strategy_input, strategy_output = call
+        assert period == 4
+        assert strategy_input == json.loads(json.dumps(captured_kwargs))
+        assert strategy_input["bankroll"] == 10**6
+        assert strategy_output == {BET_AMOUNT_FIELD: 100, "info": ["sized"]}
+
     def test_is_usdc_polygon(self) -> None:
         """Test `_is_usdc` for USDC Polygon addresses."""
         behaviour = self.behaviour
@@ -2731,3 +3215,35 @@ class TestDecisionMakerBaseBehaviour(FSMBehaviourBaseCase):
             next(gen)
         except StopIteration as e:
             assert e.value == 50
+
+
+class TestWithAgentReleaseVersion:
+    """Tests for with_agent_release_version."""
+
+    def test_version_is_the_last_key_and_input_is_not_mutated(self) -> None:
+        """The version is appended after the market keys, on a copy."""
+        context = {"market_id": "0xabc", "type": "polymarket"}
+
+        result = with_agent_release_version(context, "v0.43.1")
+
+        assert result is not None
+        assert list(result) == ["market_id", "type", "agent_release_version"]
+        assert result["agent_release_version"] == "v0.43.1"
+        assert context == {"market_id": "0xabc", "type": "polymarket"}
+
+    def test_no_context_gives_only_the_version(self) -> None:
+        """A missing context becomes a context holding only the version."""
+        assert with_agent_release_version(None, "v0.43.1") == {
+            "agent_release_version": "v0.43.1"
+        }
+
+    @pytest.mark.parametrize("version", [None, ""])
+    def test_no_version_adds_no_key(self, version: Optional[str]) -> None:
+        """Without a version the context is returned as a copy, without the key."""
+        context = {"market_id": "0xabc"}
+
+        result = with_agent_release_version(context, version)
+
+        assert result == {"market_id": "0xabc"}
+        assert result is not context
+        assert with_agent_release_version(None, version) is None

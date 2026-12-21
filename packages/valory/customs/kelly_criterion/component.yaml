@@ -7,8 +7,8 @@ license: Apache-2.0
 aea_version: '>=2.0.0, <3.0.0'
 fingerprint:
   __init__.py: bafybeigndukiqwp2vzgy3x7u3cn4og3rzvyhhnm3rfjfhskylmpfhndmwe
-  kelly_criterion.py: bafybeibxalpjxkacuizhmylwudb6zy7kgr2waxzatuhkj5gh3sopg4gce4
-  test_kelly_criterion.py: bafybeiaihybpbcbcoqiaekzd2onudi5rxifpghpoqleomcyy47robynmae
+  kelly_criterion.py: bafybeiaywsr5a7iogezzwomfga7yf5mvnfdp4zsywhff6rzugcr7y3piaq
+  test_kelly_criterion.py: bafybeiday6uniqq46tbuqdwsdkkndmls3n6ioocvja42jdirjaynv6jddu
 fingerprint_ignore_patterns: []
 entry_point: kelly_criterion.py
 callable: run

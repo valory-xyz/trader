@@ -8,32 +8,32 @@ aea_version: '>=2.0.0, <3.0.0'
 fingerprint:
   README.md: bafybeif2pq7fg5upl6vmfgfzpiwsh4nbk4zaeyz6upyucqi5tasrxgq4ee
   __init__.py: bafybeicssvt4i6baftftxesv3k5ylc33mpinpyexsmvvgm7d2yyl425n5y
-  behaviours.py: bafybeih7h7t4vgi44qduf7gcyjm6xeezj7gvwcg6guamq5kengponfdnke
+  behaviours.py: bafybeidarcnbzmwlrtoxcswr535nkbfb5b52otlglwaxbo4stnpjvv2omu
   dialogues.py: bafybeidoayetmxsxmgdncfsmx4wx66nfmkgayxmbd4tenvu2wu2mj7egny
   fsm_specification.yaml: bafybeia36i2fptxs2db5fesccflue4wmpxztbfp2ec5bot5r776cgwrlpe
   handlers.py: bafybeihazdnlbsh4nt7z4ddffmoewa6hyzcmgdyu3jpjiauihqf4p6iz44
-  models.py: bafybeiciqbznbyoev4jpxmkvjsud5dee7nmlmgjopmgjd4ldvn2rvw3p4a
-  payloads.py: bafybeidwdk6dztgb4i4hmfksd7scay2mtdmamve7l73gjusoyryosni6ru
-  rounds.py: bafybeid3rd3txa53gmm7ticy5crzupjky7cfyvzgdshbwevrmou2mgadsi
+  models.py: bafybeifhadwc2zaprzpsg3srd4lucbpmrj6wijmsk6fpmycoqo2iiizm2u
+  payloads.py: bafybeie3nycaffy6tjuo2g47n7kdxan5e7xpj2a3omj2sn7omtfqbcntai
+  rounds.py: bafybeiat7pe5kwdhd2wazflsqig57v63w7webixkvmfaa7g6v6tiui7rqe
   tests/__init__.py: bafybeihv2cjk4va5bc5ncqtppqg2xmmxcro34bma36trtvk32gtmhdycxu
-  tests/test_behaviours.py: bafybeih2ub7gnv2hbfjuue24hhw4shfzgxbvk7xh32jouakpnfu6yp2dsa
+  tests/test_behaviours.py: bafybeifutxqrieflwzcb4osicig4pao66kagagpitxvisjmt6ky4qc627y
   tests/test_dialogues.py: bafybeia5ac27w7ijx2nyx5dqyrnv4troo4572gjq7nrcxdncexoxucnqti
   tests/test_handlers.py: bafybeifbyuut7gzyblee7l34sw3m4nru7fbrrrdkahjb5son27zfvpus7y
-  tests/test_models.py: bafybeiah7rgixqhl57juzdoaffr6hiwyhrhbyodu4yz6oawkgzfq3sfgsu
-  tests/test_payloads.py: bafybeifz7mqdviymys7ham6ww6b5eayvsuzjuul2jbbgsldpw2m6iso3cu
-  tests/test_rounds.py: bafybeibiwes3gzkzjklwxxaln4pszqfpz3mvatyic3xexguln4ojrjr3rm
+  tests/test_models.py: bafybeihkopovmma22jidebxw7kjentq66pxmxzmdgu6jtwtmn4smd4gjsa
+  tests/test_payloads.py: bafybeiezp6j4dhhiycx2hlvcz4nz2jiorljd7g44o5tsdqolf44zozohqe
+  tests/test_rounds.py: bafybeihummuncht4nmn7qk37uoqd5mptx3snrhwbplncdid66glvnwtmfm
 fingerprint_ignore_patterns: []
 connections: []
 contracts:
-- valory/mech:0.1.0:bafybeih45j4v3ooe6jgrg4u3xnqktb6sklwoaf3w2lgcuohut5rjs32kzu
-- valory/agent_mech:0.1.0:bafybeidrkuruvewbi7xmi7py26ylgpcslmr5yuyu4tw6o7uekolmsj2zqa
+- valory/mech:0.1.0:bafybeiebw4d65jy66nicbjdkkx5b4ifsj4ocxh6dymv4zvd5h3hxd6enp4
+- valory/agent_mech:0.1.0:bafybeiadbxqpmgndakgnu6wy2ayn2nx2paf6exiqmxo7yrbthbpcuq2bti
 protocols: []
 skills:
-- valory/abstract_round_abci:0.1.0:bafybeifkxnvvgsldkb4rgejsoon2mvrmrnl7asy2nhenwss7hpwg3myflu
-- valory/agent_performance_summary_abci:0.1.0:bafybeih2gasopidtv2cr32rb6akb7yflxktsphl6azfuwmdoxohtuiwnqu
-- valory/chatui_abci:0.1.0:bafybeifs7ezcgroroq3apu4ktldj6jnds4ovqwvsev6q5nqhisntz57yui
-- valory/mech_interact_abci:0.1.0:bafybeif5d45yo2dbnzereymlyrusqc62vmcrtau3iuozufhuonzkc3ldsa
-- valory/staking_abci:0.1.0:bafybeiahipshu7osnipfriqhh6bhnm4pvrfzqg2bim4wgxugbu5czzqxda
+- valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
+- valory/agent_performance_summary_abci:0.1.0:bafybeibludj5xkvd3sdpyvnooi7t2tl3razmiee3eyjqsz2uznizr3msru
+- valory/chatui_abci:0.1.0:bafybeiej72qnl4oug6v3rllo5xzeii3537ecrhgvsuw7sd664guxhyxyyi
+- valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
+- valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 behaviours:
   main:
     args: {}
@@ -137,6 +137,9 @@ models:
       light_slash_unit_amount: 5000000000000000
       serious_slash_unit_amount: 8000000000000000
       disable_trading: false
+      paper_trading: false
+      paper_budget: 0
+      paper_reinvest: false
       stop_trading_if_staking_kpi_met: true
       enable_position_review: false
       review_period_seconds: 86400

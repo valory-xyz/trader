@@ -73,7 +73,7 @@ autonomy analyse fsm-specs --update --app-class <AppClass> --package packages/va
 
 ### Running
 ```bash
-# Local single-agent dev loop (wraps `uv run aea-helpers run-agent --name valory/trader --connection-key`)
+# Local single-agent dev loop (wraps `uv run aea-helpers run-agent --name valory/trader`)
 make run-agent
 
 # Containerized service deployment (pick the flavor)

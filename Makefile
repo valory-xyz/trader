@@ -101,6 +101,7 @@ fix-abci-app-specs:
 	autonomy analyse fsm-specs --update --app-class DecisionMakerAbciApp --package packages/valory/skills/decision_maker_abci
 	autonomy analyse fsm-specs --update --app-class TraderAbciApp --package packages/valory/skills/trader_abci
 	autonomy analyse fsm-specs --update --app-class TxSettlementMultiplexerAbciApp --package packages/valory/skills/tx_settlement_multiplexer_abci
+	autonomy analyse fsm-specs --update --app-class AgentTopUpAbciApp --package packages/valory/skills/agent_topup_abci
 	autonomy analyse fsm-specs --update --app-class AgentPerformanceSummaryAbciApp --package packages/valory/skills/agent_performance_summary_abci
 	echo "Successfully validated abcis!"
 
@@ -154,10 +155,11 @@ build-agent-runner: uv-install  agent
 	--hidden-import aea_ledger_cosmos \
 	--hidden-import aea_ledger_ethereum_flashbots \
 	$(shell uv run aea-helpers build-binary-deps ./agent) \
-	--onefile $(shell uv run python -c "import aea_helpers, os; print(os.path.join(os.path.dirname(aea_helpers.__file__), 'bin_template.py'))") \
+	--onefile pyinstaller/agent_bin.py \
 	--name agent_runner_bin
 	./dist/agent_runner_bin$(EXE_SUFFIX) --help 1>/dev/null
 	./dist/agent_runner_bin$(EXE_SUFFIX) --version
+	./dist/agent_runner_bin$(EXE_SUFFIX) prestart-check --help 1>/dev/null
 
 
 .PHONY: build-agent-runner-mac
@@ -173,11 +175,12 @@ build-agent-runner-mac: uv-install  agent
 	--hidden-import aea_ledger_cosmos \
 	--hidden-import aea_ledger_ethereum_flashbots \
 	$(shell uv run aea-helpers build-binary-deps ./agent) \
-	--onefile $(shell uv run python -c "import aea_helpers, os; print(os.path.join(os.path.dirname(aea_helpers.__file__), 'bin_template.py'))") \
+	--onefile pyinstaller/agent_bin.py \
 	--codesign-identity "${SIGN_ID}" \
 	--name agent_runner_bin
 	./dist/agent_runner_bin$(EXE_SUFFIX) --help 1>/dev/null
 	./dist/agent_runner_bin$(EXE_SUFFIX) --version
+	./dist/agent_runner_bin$(EXE_SUFFIX) prestart-check --help 1>/dev/null
 
 
 ./hash_id: ./packages/packages.json
@@ -199,7 +202,7 @@ build-agent-runner-mac: uv-install  agent
 	tar czf ./agent.tar.gz ./agent
 
 ./agent/ethereum_private_key.txt: ./agent
-	uv run bash -c "cd ./agent; autonomy  -s generate-key ethereum; autonomy -s add-key ethereum ethereum_private_key.txt; autonomy -s add-key ethereum ethereum_private_key.txt --connection; autonomy -s issue-certificates;"
+	uv run bash -c "cd ./agent; autonomy  -s generate-key ethereum; autonomy -s add-key ethereum ethereum_private_key.txt; autonomy -s issue-certificates;"
 
 
 .PHONY: check-agent-runner
@@ -236,5 +239,4 @@ run-agent:
 	LATEST_LOG_FILE="./logs/agent_log_latest.log"; \
 	echo "Running agent and logging to $$LOG_FILE"; \
 	uv run aea-helpers run-agent \
-	--name valory/trader \
-	--connection-key 2>&1 | tee $$LOG_FILE $$LATEST_LOG_FILE'
+	--name valory/trader 2>&1 | tee $$LOG_FILE $$LATEST_LOG_FILE'

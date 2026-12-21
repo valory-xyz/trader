@@ -10,12 +10,12 @@ requires-python = "<3.15,>=3.10"
 readme = "README.md"
 license = "Apache-2.0"
 dependencies = [
-    "open-autonomy[cli]==0.21.28",
-    "open-aea-ledger-ethereum==2.2.9",
-    "open-aea-ledger-cosmos==2.2.9",
-    "open-aea-test-autonomy==0.21.26",
-    "open-aea-helpers==0.21.26",
-    "open-aea-cli-ipfs==2.2.9",
+    "open-autonomy[cli]==0.21.31",
+    "open-aea-ledger-ethereum==2.2.10",
+    "open-aea-ledger-cosmos==2.2.10",
+    "open-aea-test-autonomy==0.21.31",
+    "open-aea-helpers==0.21.31",
+    "open-aea-cli-ipfs==2.2.10",
     "grpcio==1.78.0",
     "hypothesis==6.21.6",
     "hexbytes==1.3.0",
@@ -26,11 +26,11 @@ dependencies = [
     "openapi-core==0.22.0",
     "pyinstaller==6.19.0",
     "google-generativeai==0.8.2",
-    "py_clob_client_v2==1.0.1",
+    "py_clob_client_v2==1.2.1",
     "py-builder-relayer-client==0.0.1",
     "multiaddr==0.0.9",
     "requests==2.32.5",
-    "aiohttp==3.13.4",
+    "aiohttp==3.14.5",
     "asn1crypto==1.4.0",
     "web3==7.15.0",
     "protobuf==5.29.6",
@@ -40,7 +40,7 @@ dependencies = [
     "ecdsa==0.19.2",
     "pydantic==2.12.5",
     "httpx==0.28.1",
-    "certifi==2026.2.25",
+    "certifi==2026.10.19",
     "multidict==6.7.1",
     "eth_typing==6.0.0",
     "w3multicall==0.3.1",
@@ -88,14 +88,17 @@ check_dependencies_extra_excludes = [
     "urllib3",
 ]
 upstream_pins = [
-    "valory-xyz/mech-interact@v0.33.1",
-    "valory-xyz/mech@v0.34.2-rc2",
-    "valory-xyz/genai@v7.2.5",
+    "valory-xyz/mech-interact@v0.34.0",
+    "valory-xyz/mech@v0.37.0-rc2",
+    "valory-xyz/genai@v7.3.0-rc2",
     "valory-xyz/kv-store@v0.7.1",
-    "valory-xyz/funds-manager@v3.1.2",
-    "valory-xyz/omen-protocol@v0.1.3",
+    "valory-xyz/funds-manager@v3.1.4-rc1",
+    "valory-xyz/omen-protocol@v0.1.6-rc1",
 ]
 gitleaks_extra_paths = ["ui-build/.*"]
+# The agent runner's own entry point and its prestart-check command.
+pytest_targets_extra = ["pyinstaller"]
+service_specific_packages_extra = ["pyinstaller"]
 tomte_dep_pin = " @ git+https://github.com/valory-xyz/tomte.git@v0.7.3"
 
 [tool.uv.build-backend]

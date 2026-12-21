@@ -58,10 +58,14 @@ class PolymarketWrapCollateralBehaviour(DecisionMakerBaseBehaviour):
         with self.context.benchmark_tool.measure(self.behaviour_id).local():
             agent = self.context.agent_address
 
-            if not self.params.is_running_on_polymarket:
-                self.context.logger.info(
-                    "[WrapCollateral] Not on Polymarket network; skipping."
+            # A paper service trades no collateral, so its USDC.e stays as it is.
+            if not self.params.is_running_on_polymarket or self.is_paper_trading:
+                reason = (
+                    "Paper trading"
+                    if self.is_paper_trading
+                    else "Not on Polymarket network"
                 )
+                self.context.logger.info(f"[WrapCollateral] {reason}; skipping.")
                 payload = PolymarketWrapCollateralPayload(
                     sender=agent,
                     tx_submitter=None,
