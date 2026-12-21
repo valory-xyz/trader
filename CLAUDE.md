@@ -104,7 +104,7 @@ packages/valory/
     ├── check_stop_trading_abci/        # Pause/stop conditions
     ├── agent_performance_summary_abci/ # Performance + payout tracking
     ├── chatui_abci/                    # Web UI hooks
-    └── funds_manager/                  # Funds bookkeeping (uses RPC_URLS)
+    └── funds_manager/                  # Funds bookkeeping (RPCs from *_LEDGER_RPC)
 ```
 
 ## Architecture
