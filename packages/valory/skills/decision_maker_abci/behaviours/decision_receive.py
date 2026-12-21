@@ -66,9 +66,6 @@ COMMA = ","
 def _coerce_researchability(value: Any) -> Optional[float]:
     """Return the optional 0-1 researchability signal, or None.
 
-    Absent, boolean, non-numeric, or out-of-range values all degrade to
-    None: the signal is advisory and must never affect response parsing.
-
     :param value: the raw value from the mech response JSON.
     :return: the coerced signal, or None.
     """
@@ -251,8 +248,6 @@ class DecisionReceiveBehaviour(StorageManagerBehaviour):
         raw_researchability = raw_response.get("researchability")
         self._mech_researchability = _coerce_researchability(raw_researchability)
         if raw_researchability is not None and self._mech_researchability is None:
-            # Distinguish "tool never implemented the field" (absent, quiet)
-            # from "implemented and broken" (present but rejected, loud).
             self.context.logger.warning(
                 f"Mech response carried an invalid researchability value "
                 f"{raw_researchability!r}; ignoring it."
@@ -528,9 +523,7 @@ class DecisionReceiveBehaviour(StorageManagerBehaviour):
             orderbook_asks_yes=orderbook_asks_yes,
             orderbook_asks_no=orderbook_asks_no,
             min_order_shares=min_order_shares,
-            # getattr: advisory attr, tolerate construction paths that skip
-            # this class's __init__ (some tests build the behaviour bare).
-            researchability=getattr(self, "_mech_researchability", None),
+            researchability=self._mech_researchability,
         )
 
         strategy_result = self._last_strategy_result

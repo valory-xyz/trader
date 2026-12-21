@@ -541,7 +541,6 @@ class TestRunResearchability:
         [
             CLOB_KWARGS,
             FPMM_KWARGS,
-            # m + 1.0 * (p - m) != p in floats for this input
             {**FPMM_KWARGS, "p_yes": 0.06, "price_yes": 0.6, "price_no": 0.4},
         ],
     )
@@ -650,6 +649,65 @@ class TestRunResearchability:
         assert plain["vote"] == result["vote"] == vote
         assert 0 < result["bet_amount"] < plain["bet_amount"]
         assert any("shrunk toward market" in i for i in result["info"])
+
+    @pytest.mark.parametrize(
+        "base, anchor",
+        [
+            # stale price_yes 0.55; book mid is (0.50 + 1 - 0.46) / 2 = 0.52
+            (
+                {
+                    **CLOB_KWARGS,
+                    "orderbook_asks_yes": [{"price": "0.50", "size": "100"}],
+                    "orderbook_asks_no": [{"price": "0.46", "size": "100"}],
+                },
+                0.52,
+            ),
+            # FPMM ignores order-book kwargs and anchors on price_yes
+            (
+                {
+                    **FPMM_KWARGS,
+                    "p_yes": 0.70,
+                    "orderbook_asks_yes": [{"price": "0.50", "size": "100"}],
+                    "orderbook_asks_no": [{"price": "0.46", "size": "100"}],
+                },
+                0.50,
+            ),
+        ],
+    )
+    def test_shrink_anchor(self, base: dict, anchor: float) -> None:
+        """p_yes moves to anchor + lambda * (p_yes - anchor) on the right anchor."""
+        result = run(
+            **{
+                **base,
+                "researchability": 0.5,
+                "researchability_lambda_min": 0.4,
+            }
+        )
+        shrunk = [i for i in result["info"] if "shrunk toward market" in i]
+        assert len(shrunk) == 1
+        assert f"toward market {anchor:.4f} (lambda 0.700)" in shrunk[0]
+        expected = anchor + 0.7 * (0.70 - anchor)
+        assert float(shrunk[0].rsplit(": ", 1)[1]) == pytest.approx(expected)
+
+    @pytest.mark.parametrize("missing", ["orderbook_asks_yes", "orderbook_asks_no"])
+    @pytest.mark.parametrize("empty", [[], None])
+    def test_no_shrink_without_both_clob_books(
+        self, missing: str, empty: Optional[list]
+    ) -> None:
+        """Without both books there is no live mid, so p_yes is not shrunk."""
+        # a stale price_yes above p_yes would raise p_yes if used as anchor
+        base = {**CLOB_KWARGS, "price_yes": 0.90, "price_no": 0.10, missing: empty}
+        plain = run(**base)
+        result = run(
+            **{
+                **base,
+                "researchability": 0.0,
+                "researchability_lambda_min": 0.5,
+            }
+        )
+        assert result["bet_amount"] == plain["bet_amount"]
+        assert any("No shrink" in i for i in result["info"])
+        assert not any("shrunk toward market" in i for i in result["info"])
 
     def test_full_researchability_is_not_shrunk(self) -> None:
         """A researchability of 1.0 gives lambda 1.0 whatever lambda_min is."""

@@ -55,7 +55,6 @@ OPTIONAL_FIELDS = frozenset(
         # (FOK takers are not share-count-constrained); still populated by
         # decision_receive.py — kept here to avoid breaking those callers.
         "min_order_shares",
-        # tool-reported 0-1 researchability (None when the tool omits it)
         "researchability",
         "min_researchability",
         "researchability_lambda_min",
@@ -73,11 +72,8 @@ DEFAULT_MIN_EDGE = 0.03
 # always <= 1.0, so 1.0 widens the band to the full range = no-op.
 DEFAULT_MAX_EDGE = 1.0
 DEFAULT_MIN_ORACLE_PROB = 0.5
-# Researchability knobs. Both act only when the tool reports the signal.
-# researchability is never below 0.0, so the floor default is a no-op.
+# Researchability knobs: both defaults are no-ops.
 DEFAULT_MIN_RESEARCHABILITY = 0.0
-# lambda = lambda_min + (1 - lambda_min) * researchability is 1.0 for every
-# signal when lambda_min is 1.0, so p_yes is never shrunk by default.
 DEFAULT_RESEARCHABILITY_LAMBDA_MIN = 1.0
 DEFAULT_FEE_PER_TRADE_XDAI = int(1e16)  # 0.01 xDAI
 DEFAULT_FEE_PER_TRADE_USDC = int(1e4)  # 0.01 USDC
@@ -251,12 +247,6 @@ def _apply_researchability(
 ) -> Optional[float]:
     """Apply the researchability floor, then shrink p_yes toward the market.
 
-    The shrink is p' = m + lambda * (p - m), with
-    lambda = lambda_min + (1 - lambda_min) * researchability. The anchor m
-    is the live mid of the YES book on CLOB (best YES ask and 1 - best NO
-    ask, the prices the edge is measured against), else price_yes. An
-    absent signal leaves p_yes unchanged (plain Kelly).
-
     :param p_yes: the tool's probability for YES.
     :param price_yes: the market price of YES.
     :param kwargs: strategy parameters.
@@ -297,9 +287,13 @@ def _apply_researchability(
     if lam >= 1.0:
         return p_yes
     anchor = price_yes
-    asks_yes = kwargs.get("orderbook_asks_yes")
-    asks_no = kwargs.get("orderbook_asks_no")
-    if kwargs.get("market_type") == "clob" and asks_yes and asks_no:
+    if kwargs.get("market_type") == "clob":
+        asks_yes = kwargs.get("orderbook_asks_yes")
+        asks_no = kwargs.get("orderbook_asks_no")
+        if not asks_yes or not asks_no:
+            # price_yes can be stale; shrinking toward it can raise the stake.
+            info.append("No shrink: a CLOB book is empty, no live mid")
+            return p_yes
         best_yes = min(float(a["price"]) for a in asks_yes)
         best_no = min(float(a["price"]) for a in asks_no)
         anchor = (best_yes + 1.0 - best_no) / 2

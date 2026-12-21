@@ -22,7 +22,7 @@
 import json
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Optional, Tuple
+from typing import Any, Dict, Generator, List, Optional, Tuple, cast
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -63,6 +63,7 @@ def _make_behaviour() -> DecisionReceiveBehaviour:
     behaviour._request_id = 0
     behaviour._mech_response = None
     behaviour._rows_exceeded = False
+    behaviour._mech_researchability = None
     behaviour.sell_amount = 0
     behaviour._last_strategy_result = {}
 
@@ -318,9 +319,31 @@ class TestGetDecision:
 
         assert isinstance(result, PredictionResponse)
         assert behaviour._mech_researchability == expected
-        # Present-but-rejected values must be loud; absent must stay quiet.
         rejected = raw is not None and expected is None
         assert behaviour.context.logger.warning.called == rejected
+
+    def test_get_decision_unparseable_response_resets_researchability(
+        self,
+    ) -> None:
+        """An unparseable response clears the previous market's signal."""
+        behaviour = _make_behaviour()
+        behaviour._mech_researchability = 0.99
+        behaviour._mech_response = MechInteractionResponse(result="not json")
+
+        with patch.object(
+            type(behaviour), "benchmarking_mode", new_callable=PropertyMock
+        ) as mock_bm:
+            mock_bm.return_value = MagicMock(enabled=False)
+            with patch.object(
+                type(behaviour), "synchronized_data", new_callable=PropertyMock
+            ) as mock_sd:
+                mock_sd.return_value = MagicMock(
+                    mech_responses=[behaviour._mech_response]
+                )
+                result = behaviour._get_decision()
+
+        assert result is None
+        assert behaviour._mech_researchability is None
 
     def test_get_decision_with_none_response(self) -> None:
         """_get_decision should return None when _mech_response stays None."""
@@ -963,25 +986,15 @@ class TestIsProfitable:
 
         :param signal: the researchability value carried by the response.
         """
-        captured: Dict[str, Any] = {}
         behaviour, pred, _ = self._setup_behaviour(
             strategy_bet_amount=500, strategy_vote=0
         )
         behaviour._mech_researchability = signal
-
-        def mock_get_bet_amount(*_args: Any, **kwargs: Any) -> Generator:
-            captured.update(kwargs)
-            yield
-            return 500  # type: ignore[return-value]
-
-        patch.object(
-            behaviour, "get_bet_amount", side_effect=mock_get_bet_amount
-        ).start()
         self._run_is_profitable(behaviour, pred)
+        kwargs = cast(MagicMock, behaviour.get_bet_amount).call_args.kwargs
         patch.stopall()
 
-        assert "researchability" in captured
-        assert captured["researchability"] == signal
+        assert kwargs["researchability"] == signal
 
     def test_strategy_positive_bet(self) -> None:
         """Strategy returns bet_amount > 0 and vote=0 -> profitable."""
