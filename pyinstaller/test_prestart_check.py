@@ -27,6 +27,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
+import yaml
 from aea.cli.core import cli
 from click.testing import CliRunner, Result
 from prestart_check import (
@@ -37,6 +38,8 @@ from prestart_check import (
     is_reachable,
     prestart_check,
 )
+
+from autonomy.configurations.loader import load_service_config
 
 PACKAGES_DIR = Path(__file__).parents[1] / "packages" / "valory"
 SERVICES_DIR = PACKAGES_DIR / "services"
@@ -208,3 +211,36 @@ def test_hosts_match_the_polymarket_connection() -> None:
     source = POLYMARKET_CONNECTION_PY.read_text(encoding="utf-8")
     assert f'DATA_API_BASE_URL = "{DATA_API_BASE_URL}"' in source
     assert f'GAMMA_API_BASE_URL = "{GAMMA_API_BASE_URL}"' in source
+
+
+def _declared_prestart_check(service_dir: Path) -> Optional[Dict[str, Any]]:
+    """The `deployment.prestart_check` block of a package's service document, unresolved."""
+    service_yaml = (service_dir / "service.yaml").read_text(encoding="utf-8")
+    service_document = next(yaml.safe_load_all(service_yaml))
+    return service_document["deployment"].get("prestart_check")
+
+
+def test_polymarket_service_declares_prestart_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Polystrat's package loads with the block Pearl reads before a start."""
+    monkeypatch.delenv("POLYMARKET_CLOB_HOST", raising=False)
+    service = load_service_config(POLYSTRAT_DIR)
+    assert service.deployment_config["prestart_check"]["hosts"] == POLYMARKET_HOSTS
+
+
+def test_prestart_check_declaration_matches_runner_check() -> None:
+    """The declared hosts and issue are the ones the runner's own check uses."""
+    assert _declared_prestart_check(POLYSTRAT_DIR) == {
+        "hosts": [
+            f"${{POLYMARKET_CLOB_HOST:str:{DEFAULT_CLOB_HOST}}}",
+            DATA_API_BASE_URL,
+            GAMMA_API_BASE_URL,
+        ],
+        "issue": POLYMARKET_UNREACHABLE,
+    }
+
+
+def test_trader_pearl_declares_no_prestart_check() -> None:
+    """Omenstrat declares nothing, so Pearl reports the check as not supported."""
+    assert _declared_prestart_check(OMENSTRAT_DIR) is None
