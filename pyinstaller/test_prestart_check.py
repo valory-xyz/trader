@@ -29,7 +29,6 @@ import pytest
 import requests
 import yaml
 from aea.cli.core import cli
-from autonomy.configurations.loader import load_service_config
 from click.testing import CliRunner, Result
 from prestart_check import (
     DATA_API_BASE_URL,
@@ -39,6 +38,8 @@ from prestart_check import (
     is_reachable,
     prestart_check,
 )
+
+from autonomy.configurations.loader import load_service_config
 
 PACKAGES_DIR = Path(__file__).parents[1] / "packages" / "valory"
 SERVICES_DIR = PACKAGES_DIR / "services"
