@@ -220,8 +220,11 @@ def _declared_prestart_check(service_dir: Path) -> Optional[Dict[str, Any]]:
     return service_document["deployment"].get("prestart_check")
 
 
-def test_polymarket_service_declares_prestart_check() -> None:
+def test_polymarket_service_declares_prestart_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Polystrat's package loads with the block Pearl reads before a start."""
+    monkeypatch.delenv("POLYMARKET_CLOB_HOST", raising=False)
     service = load_service_config(POLYSTRAT_DIR)
     assert service.deployment_config["prestart_check"]["hosts"] == POLYMARKET_HOSTS
 
