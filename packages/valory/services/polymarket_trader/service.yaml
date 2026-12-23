@@ -26,8 +26,8 @@ deployment:
       code: polymarket_unreachable
       title: Can't reach Polymarket
       description: Polystrat can't connect to Polymarket's trading service from this
-        network, so it can't place bets. Start the agent again once Polymarket is reachable
-        from this network.
+        network, so it can't place bets. Start the agent again once Polymarket is
+        reachable from this network.
 ---
 public_id: valory/trader_abci:0.1.0
 type: skill
