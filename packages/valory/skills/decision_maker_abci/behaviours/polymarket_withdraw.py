@@ -351,10 +351,11 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             status = reply.get("status")
             order_id = reply.get("order_id") or None
             order: Optional[UnresolvedOrder] = None
-            if order_id and self._needs_lookup(reply):
-                order = UnresolvedOrder(token_id, residual, order_id)
+            needs_lookup = response is None or self._needs_lookup(reply)
+            if order_id and needs_lookup:
+                order = UnresolvedOrder(token_id, residual, order_id, unanswered)
                 self.shared_state.polymarket_unresolved_orders.append(order)
-            if order_id or (response is not None and not self._needs_lookup(reply)):
+            if order_id or not needs_lookup:
                 self._note_unanswered(token_id, unanswered)
             if response is None or reply.get(OUTCOME_UNKNOWN):
                 # It may have sold, so another order could sell the shares twice.
@@ -363,7 +364,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 resp, stop_reason = yield from self._resolve_delayed_order(
                     order_id, token_id
                 )
-            elif self._needs_lookup(reply):
+            elif needs_lookup:
                 self.context.logger.error(
                     f"withdrawal: contradictory sell reply for {token_id}: {response!r}"
                 )
@@ -378,6 +379,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 if filled > 0:
                     filled_usdc = float(resp.get("filled_usdc") or 0.0)
                     self._record_fill(token_id, filled, filled_usdc / filled)
+                    self._note_unanswered(token_id, unanswered - filled)
                     residual -= filled
                     self.context.logger.info(
                         f"withdrawal: sold {filled} of {token_id} (residual={residual})"

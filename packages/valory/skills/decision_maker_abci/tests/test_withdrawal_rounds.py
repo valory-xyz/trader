@@ -54,6 +54,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdraw i
     PolymarketWithdrawBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
+    DUST_EPSILON,
     TERMINAL_STATUS_MAP,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.post_omen_withdraw import (
@@ -4902,6 +4903,67 @@ class TestPolymarketOrderWithoutOutcome:
         next(sale, None)
         assert shared.polymarket_unanswered_sells == unanswered
 
+    def test_retry_without_an_answer_is_noted(self, tmp_path: Path) -> None:
+        """Not only the first attempt can be the one that sold."""
+        behaviour, sale, sent = self._start(tmp_path, [{"status": "unmatched"}, None])
+        list(sale)
+        assert len(sent) == 2
+        assert behaviour.context.state.polymarket_unanswered_sells == {TOK_A: 10.0}
+
+    def test_dust_is_not_noted(self, tmp_path: Path) -> None:
+        """The limit itself still counts as dust."""
+        behaviour, _, _ = self._start(tmp_path, [])
+        behaviour._note_unanswered(TOK_A, DUST_EPSILON)
+        assert behaviour.context.state.polymarket_unanswered_sells == {}
+
+    @pytest.mark.parametrize(
+        "sizes,replies,sold,state,unanswered",
+        [
+            # The order sold 5; the sell of the other 5 got no answer.
+            ([10.0, 5.0], [_DELAYED, None], 5, "errored", {TOK_A: 5.0}),
+            # The unanswered sell sold nothing, and the order sold its shares.
+            ([10.0, 10.0], [None, _DELAYED], 10, "complete", {}),
+            ([10.0, 10.0], [None, _DELAYED], 4, "errored", {TOK_A: 6.0}),
+        ],
+    )
+    def test_late_fill_accounts_only_for_earlier_sells(
+        self,
+        tmp_path: Path,
+        sizes: List[float],
+        replies: List[Any],
+        sold: int,
+        state: str,
+        unanswered: Dict[str, float],
+    ) -> None:
+        """The order's lookup fails during its own sell-off and succeeds later."""
+        _seed_store(tmp_path)
+        behaviour = _make_behaviour(tmp_path, backoff=[])
+        _wire_helpers(behaviour, {}, [])
+        fetches: List[Any] = []
+        for size in sizes:
+            fetches += [[_make_position(TOK_A, size=size)], []]
+        ended = {
+            "status": "ORDER_STATUS_MATCHED",
+            "size_matched": str(sold * 10**6),
+            "price": "0.5",
+        }
+        router, _ = _make_request_router(
+            fetch_responses=fetches,
+            sell_responses=replies,
+            get_order_responses=[None] * 6 + [ended],
+        )
+        behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
+        for _ in sizes:
+            list(behaviour.async_act())
+        behaviour._store.clear_errors()
+        list(behaviour._settle_unresolved_orders())
+        behaviour._finish_withdrawal(complete=True)
+
+        store = _read_store(tmp_path)
+        assert [fill["shares_sold"] for fill in store["withdrawal_fills"]] == [sold]
+        assert store["withdrawal_state"] == state
+        assert behaviour.context.state.polymarket_unanswered_sells == unanswered
+
     def test_other_sales_do_not_hide_an_unanswered_sell(self, tmp_path: Path) -> None:
         """Selling the rest does not make the withdrawal complete."""
         _seed_store(tmp_path)
@@ -4935,28 +4997,34 @@ class TestPolymarketOrderWithoutOutcome:
             # It sold 4 shares, or all of them just after the next check's read.
             ([6.0], [6.0], [6.0], "errored", {TOK_A: 4.0}),
             ([10.0, 0.0], [None], [10.0], "errored", {TOK_A: 10.0}),
+            # What is left is dust.
+            ([10.0], [9.995], [10.0], "complete", {}),
+            # A second unanswered sell offers shares of the first again.
+            ([6.0, 6.0], ["lost", 6.0], [6.0, 6.0], "errored", {TOK_A: 4.0}),
+            ([10.0, 10.0], ["lost", 10.0], [10.0, 10.0], "complete", {}),
         ],
     )
     def test_only_fills_account_for_an_unanswered_sell(
         self,
         tmp_path: Path,
         left: List[float],
-        replies: List[Optional[float]],
+        replies: List[Any],
         amounts: List[float],
         state: str,
         unanswered: Dict[str, float],
     ) -> None:
-        """Later sell-offs offer what is still held; ``None`` is a refusal."""
+        """Later sell-offs offer what is still held; ``None`` is a refusal, "lost" no answer."""
         _seed_store(tmp_path)
         behaviour = _make_behaviour(tmp_path, backoff=[])
         _wire_helpers(behaviour, {}, [])
         fetches: List[Any] = []
         for size in [10.0, *left]:
             fetches += [[_make_position(TOK_A, size=size)], []]
-        answers: List[Dict[str, Any]] = [
+        special: Dict[Any, Any] = {None: {"error": "not enough balance"}, "lost": None}
+        answers = [
             (
-                {"error": "not enough balance"}
-                if filled is None
+                special[filled]
+                if filled in special
                 else {
                     "status": "matched",
                     "filled_shares": filled,

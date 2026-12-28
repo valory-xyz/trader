@@ -116,8 +116,6 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
                 "ts": int(time.time()),
             },
         )
-        unanswered = self.shared_state.polymarket_unanswered_sells
-        self._note_unanswered(token_id, unanswered.get(token_id, 0.0) - shares)
 
     def _note_unanswered(self, token_id: str, shares: float) -> None:
         """Set how many shares of a token may be sold without a recorded fill."""
@@ -196,6 +194,12 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         )
         if filled > 0:
             self._record_fill(token_id, filled, result["fill_price"])
+            # The fill can't account for a sell that was sent after the order.
+            unanswered = self.shared_state.polymarket_unanswered_sells
+            self._note_unanswered(
+                token_id,
+                unanswered.get(token_id, 0.0) - min(filled, order.unanswered),
+            )
         if order.shares - filled <= DUST_EPSILON:
             self.shared_state.withdrawal_unsold_positions -= {token_id}
 
