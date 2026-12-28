@@ -71,7 +71,7 @@ def _make_behaviour(tmp_path, with_dw=True):  # type: ignore[no-untyped-def]
     context.state.withdrawal_has_unreadable_position = False
     context.state.withdrawal_unsaved_records = {}
     context.state.polymarket_unresolved_orders = []
-    context.state.polymarket_unanswered_sells = frozenset()
+    context.state.polymarket_unanswered_sells = {}
     behaviour.__dict__["_context"] = context
     if with_dw:
         (tmp_path / DEPOSIT_WALLET_STORE).write_text(
@@ -215,7 +215,7 @@ def _make_sell_step(tmp_path, conn, sell):  # type: ignore[no-untyped-def]
     shared.withdrawal_unsold_positions = frozenset()
     shared.withdrawal_has_unreadable_position = False
     shared.polymarket_unresolved_orders = []
-    shared.polymarket_unanswered_sells = frozenset()
+    shared.polymarket_unanswered_sells = {}
     shared.withdrawal_unsaved_records = {}
     shared.positions_sold_recorded = False
     withdraw._record_feed_event = MagicMock()  # type: ignore[method-assign]
@@ -384,7 +384,7 @@ class TestWithdrawalResult:
         moved=False,
         unsold=(),
         orders=None,
-        unanswered=(),
+        unanswered=None,
         order_reply=None,
         with_dw=True,
         had_unreadable=False,
@@ -396,7 +396,7 @@ class TestWithdrawalResult:
             path.write_text(json.dumps(store))
         behaviour = _make_behaviour(tmp_path, with_dw)
         behaviour.context.state.polymarket_unresolved_orders = orders or []
-        behaviour.context.state.polymarket_unanswered_sells = frozenset(unanswered)
+        behaviour.context.state.polymarket_unanswered_sells = unanswered or {}
         behaviour.context.state.position_move_submitted = moved
         behaviour.context.state.withdrawal_has_unreadable_position = had_unreadable
         behaviour.context.state.withdrawal_unsold_positions = frozenset(unsold)
@@ -443,7 +443,7 @@ class TestWithdrawalResult:
         """They may be sold, so neither this check nor a later one is complete."""
         _, store, shared, _ = self._check(
             tmp_path,
-            unanswered={"8"},
+            unanswered={"8": 2.0},
             withdrawal_state=state,
             withdrawal_fills=fills,
             withdrawal_errors=[_ERROR],
@@ -453,7 +453,18 @@ class TestWithdrawalResult:
         (error,) = store["withdrawal_errors"]
         assert error["token_id"] == "8" and error["shares_remaining"] == 0.0
         assert error["reason"] == "a sale's outcome is unknown"
-        assert shared.polymarket_unanswered_sells == {"8"}
+        assert shared.polymarket_unanswered_sells == {"8": 2.0}
+
+    def test_unanswered_sell_is_told_beside_other_errors(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """An unreadable position does not hide it."""
+        _, store, _, _ = self._check(
+            tmp_path,
+            safe=[{"asset": "123", "size": "x"}],
+            unanswered={"8": 2.0},
+            withdrawal_state="errored",
+        )
+        assert store["withdrawal_state"] == "errored"
+        assert [e["token_id"] for e in store["withdrawal_errors"]] == ["123", "8"]
 
     @pytest.mark.parametrize("moved", [False, True])
     def test_position_left_in_deposit_wallet_is_not_complete(self, tmp_path, moved) -> None:  # type: ignore[no-untyped-def]

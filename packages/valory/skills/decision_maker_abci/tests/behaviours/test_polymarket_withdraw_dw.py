@@ -40,6 +40,7 @@ def _make_behaviour():  # type: ignore[no-untyped-def]
     context.agent_address = "agent"
     context.state.position_move_submitted = False
     context.state.withdrawal_unsaved_records = {}
+    context.state.polymarket_unanswered_sells = {}
     behaviour.__dict__["_context"] = context
     return behaviour
 

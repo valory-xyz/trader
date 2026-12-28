@@ -22,7 +22,7 @@
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Generator, List, Literal, Optional, Set
+from typing import Any, Callable, Dict, Generator, List, Literal, Optional
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -458,7 +458,7 @@ def _make_behaviour(
     behaviour.context.state.withdrawal_has_unreadable_position = False
     behaviour.context.state.withdrawal_unsaved_records = {}
     behaviour.context.state.polymarket_unresolved_orders = []
-    behaviour.context.state.polymarket_unanswered_sells = frozenset()
+    behaviour.context.state.polymarket_unanswered_sells = {}
     return behaviour
 
 
@@ -4883,22 +4883,22 @@ class TestPolymarketOrderWithoutOutcome:
     @pytest.mark.parametrize(
         "reply,unanswered",
         [
-            (None, {TOK_A}),
-            ({"error": "lost", "outcome_unknown": True}, {TOK_A}),
-            ({"status": "delayed"}, {TOK_A}),
-            ({"error": "lost", "outcome_unknown": True, "order_id": "0xo"}, set()),
-            ({"error": "no match"}, set()),
-            ({"status": "matched", "filled_shares": 9.0, "filled_usdc": 4.0}, set()),
+            (None, {TOK_A: 10.0}),
+            ({"error": "lost", "outcome_unknown": True}, {TOK_A: 10.0}),
+            ({"status": "delayed"}, {TOK_A: 10.0}),
+            ({"error": "lost", "outcome_unknown": True, "order_id": "0xo"}, {}),
+            ({"error": "no match"}, {}),
+            ({"status": "matched", "filled_shares": 9.0, "filled_usdc": 4.0}, {}),
         ],
     )
     def test_sell_is_noted_until_it_is_answered(
-        self, tmp_path: Path, reply: Any, unanswered: Set[str]
+        self, tmp_path: Path, reply: Any, unanswered: Dict[str, float]
     ) -> None:
         """Before it is sent, and after it only if nothing can tell what it sold."""
         behaviour, sale, _ = self._start(tmp_path, [reply])
         shared = behaviour.context.state
         next(sale)
-        assert shared.polymarket_unanswered_sells == {TOK_A}
+        assert shared.polymarket_unanswered_sells == {TOK_A: 10.0}
         next(sale, None)
         assert shared.polymarket_unanswered_sells == unanswered
 
@@ -4906,7 +4906,7 @@ class TestPolymarketOrderWithoutOutcome:
         """Selling the rest does not make the withdrawal complete."""
         _seed_store(tmp_path)
         behaviour = _make_behaviour(tmp_path, backoff=[])
-        behaviour.context.state.polymarket_unanswered_sells = frozenset({TOK_A})
+        behaviour.context.state.polymarket_unanswered_sells = {TOK_A: 10.0}
         _wire_helpers(behaviour, {}, [])
         router, _ = _make_request_router(
             fetch_responses=[[_make_position(TOK_B, size=10.0)], []],
@@ -4926,37 +4926,66 @@ class TestPolymarketOrderWithoutOutcome:
             "a sale's outcome is unknown",
         )
 
-    def test_next_sell_off_goes_by_the_shares_left(self, tmp_path: Path) -> None:
-        """After a sell without an answer, only what is still held is offered."""
+    @pytest.mark.parametrize(
+        "left,replies,amounts,state,unanswered",
+        [
+            # The first sell sold nothing, and later fills account for every share.
+            ([10.0], [10.0], [10.0], "complete", {}),
+            ([10.0, 7.0], [3.0, 7.0], [10.0, 7.0], "complete", {}),
+            # It sold 4 shares, or all of them just after the next check's read.
+            ([6.0], [6.0], [6.0], "errored", {TOK_A: 4.0}),
+            ([10.0, 0.0], [None], [10.0], "errored", {TOK_A: 10.0}),
+        ],
+    )
+    def test_only_fills_account_for_an_unanswered_sell(
+        self,
+        tmp_path: Path,
+        left: List[float],
+        replies: List[Optional[float]],
+        amounts: List[float],
+        state: str,
+        unanswered: Dict[str, float],
+    ) -> None:
+        """Later sell-offs offer what is still held; ``None`` is a refusal."""
         _seed_store(tmp_path)
         behaviour = _make_behaviour(tmp_path, backoff=[])
         _wire_helpers(behaviour, {}, [])
-        sale = {"status": "matched", "filled_shares": 6.0, "filled_usdc": 3.0}
+        fetches: List[Any] = []
+        for size in [10.0, *left]:
+            fetches += [[_make_position(TOK_A, size=size)], []]
+        answers: List[Dict[str, Any]] = [
+            (
+                {"error": "not enough balance"}
+                if filled is None
+                else {
+                    "status": "matched",
+                    "filled_shares": filled,
+                    "filled_usdc": filled / 2,
+                }
+            )
+            for filled in replies
+        ]
         router, sent = _make_request_router(
-            fetch_responses=[
-                [_make_position(TOK_A, size=10.0)],
-                [],
-                [_make_position(TOK_A, size=6.0)],
-                [],
-            ],
-            sell_responses=[None, sale],
+            fetch_responses=fetches, sell_responses=[None, *answers]
         )
         behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
         list(behaviour.async_act())
         assert _read_store(tmp_path)["withdrawal_state"] == "errored"
-        list(behaviour.async_act())
+        for _ in left:
+            list(behaviour.async_act())
 
-        amounts = [
+        offered = [
             payload["params"]["amount"]
             for payload in sent
             if payload["request_type"] == RequestType.SELL_POSITION.value
         ]
         store = _read_store(tmp_path)
-        assert amounts == [10.0, 6.0]
-        assert (store["withdrawal_state"], store["withdrawal_errors"]) == (
-            "complete",
-            [],
-        )
+        assert offered == [10.0, *amounts]
+        assert store["withdrawal_state"] == state
+        assert behaviour.context.state.polymarket_unanswered_sells == unanswered
+        assert [error["reason"] for error in store["withdrawal_errors"]] == [
+            "a sale's outcome is unknown" for _ in unanswered
+        ]
 
     def test_refused_sell_leaves_nothing_to_look_up(self, tmp_path: Path) -> None:
         """A definite refusal is retried and then forgotten."""

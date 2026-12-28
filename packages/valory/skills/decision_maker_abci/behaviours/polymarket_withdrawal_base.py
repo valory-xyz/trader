@@ -85,20 +85,19 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
     def _finish_withdrawal(self, complete: bool) -> None:
         """Persist the check's result and tell the feed what was sold, if anything.
 
-        Shares that are gone after a sell without an answer were probably sold, but
-        no fill tells it, so the result is then an error instead of ``complete``.
-
         :param complete: whether nothing is left to sell and nothing failed.
         """
         unanswered = self.shared_state.polymarket_unanswered_sells
-        if complete and unanswered:
-            self.context.logger.warning(
-                f"withdrawal: nothing is left to sell, but the sells of "
-                f"{sorted(unanswered)} got no answer"
-            )
-            for token_id in sorted(unanswered):
-                self._record_error(token_id, 0.0, "a sale's outcome is unknown")
+        if unanswered:
+            # Their shares may be sold, but no fill records it.
             complete = False
+            explained = {error["token_id"] for error in self._store.errors() or []}
+            for token_id in sorted(set(unanswered) - explained):
+                self.context.logger.warning(
+                    f"withdrawal: up to {unanswered[token_id]} of {token_id} may be "
+                    "sold without a recorded fill"
+                )
+                self._record_error(token_id, 0.0, "a sale's outcome is unknown")
         state = WITHDRAWAL_STATE_COMPLETE if complete else WITHDRAWAL_STATE_ERRORED
         if not self._store.set_state(state):
             return
@@ -117,6 +116,15 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
                 "ts": int(time.time()),
             },
         )
+        unanswered = self.shared_state.polymarket_unanswered_sells
+        self._note_unanswered(token_id, unanswered.get(token_id, 0.0) - shares)
+
+    def _note_unanswered(self, token_id: str, shares: float) -> None:
+        """Set how many shares of a token may be sold without a recorded fill."""
+        if shares > DUST_EPSILON:
+            self.shared_state.polymarket_unanswered_sells[token_id] = shares
+        else:
+            self.shared_state.polymarket_unanswered_sells.pop(token_id, None)
 
     def _record_error(
         self, token_id: str, shares_remaining: float, reason: str
