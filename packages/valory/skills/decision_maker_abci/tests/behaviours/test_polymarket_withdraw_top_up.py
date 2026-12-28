@@ -711,14 +711,15 @@ class TestWithdrawalResult:
         assert shared.withdrawal_unsold_positions == left
 
     @pytest.mark.parametrize(
-        "first",
+        "first,is_open",
         [
-            {"status": "ORDER_STATUS_LIVE"},
-            {"status": "ORDER_STATUS_MATCHED", "size_matched": "x"},
+            ({"status": "ORDER_STATUS_LIVE"}, True),
+            ({"status": "ORDER_STATUS_MATCHED", "size_matched": "x"}, True),
+            ({"status": "ORDER_STATUS_CANCELED", "size_matched": "0"}, False),
         ],
     )
-    def test_each_order_is_looked_up(self, tmp_path, first) -> None:  # type: ignore[no-untyped-def]
-        """One order without an outcome does not hold back the next."""
+    def test_each_order_is_looked_up(self, tmp_path, first, is_open) -> None:  # type: ignore[no-untyped-def]
+        """The next order is settled whether or not the first one is."""
         behaviour = _make_behaviour(tmp_path)
         orders = [_order("0xa"), _order("0xb", token_id="9", shares=1.0)]
         behaviour.context.state.polymarket_unresolved_orders = orders
@@ -740,10 +741,10 @@ class TestWithdrawalResult:
         behaviour.send_polymarket_connection_request = send  # type: ignore[method-assign]
         list(behaviour._settle_unresolved_orders())
 
-        assert [order.order_id for order in orders] == ["0xa"]
+        assert [order.order_id for order in orders] == (["0xa"] if is_open else [])
         assert [fill["token_id"] for fill in behaviour._store.fills()] == ["9"]
         logged = str(behaviour.context.logger.mock_calls)
-        assert "order 0xa for 8 is still unresolved" in logged
+        assert ("order 0xa for 8 is still unresolved" in logged) is is_open
 
     def test_unsaved_fill_is_shared_with_the_sell_step(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """The sell step saves a fill that this check could not."""

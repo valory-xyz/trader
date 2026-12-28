@@ -4758,6 +4758,7 @@ class TestPolymarketOrderWithoutOutcome:
             ({"status": "matched", "filled_shares": 0.0, "order_id": ""}, None),
             ({"status": "delayed", "filled_shares": 0.0, "order_id": ""}, None),
             ({"status": "matched", "filled_shares": 9.0, "filled_usdc": 0.0}, None),
+            ({"status": "matched", "filled_shares": 0.0, "filled_usdc": 5.0}, None),
         ],
     )
     def test_contradictory_reply_is_not_a_failed_sell(
