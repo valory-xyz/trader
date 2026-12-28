@@ -4978,6 +4978,8 @@ class TestPolymarketOrderWithoutOutcome:
         _seed_store(tmp_path)
         behaviour = _make_behaviour(tmp_path, backoff=[])
         _wire_helpers(behaviour, {}, [])
+        other = UnresolvedOrder(TOK_B, 90.0, "0xb", 90.0)
+        behaviour.context.state.polymarket_unresolved_orders = [other]
 
         def ended(sold: int) -> Dict[str, str]:
             return {
@@ -4992,19 +4994,20 @@ class TestPolymarketOrderWithoutOutcome:
                 {"status": "delayed", "order_id": "0xp"},
                 None,
             ],
-            get_order_responses=[None] * 12 + [ended(5), None, ended(3)],
+            get_order_responses=[None] * 13 + [ended(5), None, None, ended(3)],
         )
         behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
         for size in (10.0, 5.0):
             position = _make_position(TOK_A, size=size)
             list(behaviour._sell_one_position_with_retry(position))
         list(behaviour._settle_unresolved_orders())
-        assert _open_orders(behaviour) == [("0xp", TOK_A, 5.0)]
+        assert _open_orders(behaviour) == [("0xb", TOK_B, 90.0), ("0xp", TOK_A, 5.0)]
         position = _make_position(TOK_A, size=2.0)
         list(behaviour._sell_one_position_with_retry(position))
         list(behaviour._settle_unresolved_orders())
 
         assert behaviour.context.state.polymarket_unanswered_sells == {TOK_A: 2.0}
+        assert other.unrecorded == 90.0
 
     def test_other_sales_do_not_hide_an_unanswered_sell(self, tmp_path: Path) -> None:
         """Selling the rest does not make the withdrawal complete."""

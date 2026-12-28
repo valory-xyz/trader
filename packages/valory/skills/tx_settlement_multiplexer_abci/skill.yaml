@@ -28,7 +28,7 @@ protocols:
 skills:
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
 - valory/agent_performance_summary_abci:0.1.0:bafybeiaafi3puppl5hrkuu5b3ileznmg4cfmk3mknkf56mgc2gy6twgcl4
-- valory/decision_maker_abci:0.1.0:bafybeig5r2a26jf5knzxceyrja6jz5ncunbzrhk6isk52yore5mwg72mim
+- valory/decision_maker_abci:0.1.0:bafybeib3srstgrjnfegkwxfvm7t4ptcy3uog6gm5f5giqv4adzzh3r5eiq
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
