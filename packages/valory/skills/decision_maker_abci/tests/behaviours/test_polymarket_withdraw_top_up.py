@@ -28,6 +28,7 @@ from eth_abi import encode as abi_encode
 from eth_utils import to_checksum_address  # type: ignore[import-not-found]
 from hexbytes import HexBytes
 
+from packages.valory.connections.polymarket_client.connection import CTF_DECIMAL_FACTOR
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.connections.polymarket_client.tests import test_connection as pm
 from packages.valory.skills.chatui_abci.models import CHATUI_PARAM_STORE
@@ -38,7 +39,6 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdraw i
     PolymarketWithdrawBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdraw_top_up import (
-    CTF_DECIMAL_FACTOR,
     PolymarketWithdrawTopUpBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.models import UnresolvedOrder
@@ -737,7 +737,7 @@ class TestWithdrawalResult:
         trade = {"asset": "8", "side": "SELL", "size": sold, "price": 0.4}
         since = order.selling_since
         trades = [
-            {**trade, "timestamp": since + 5},
+            {**trade, "timestamp": since},
             {**trade, "timestamp": since - 5, "size": 9.0},
             {**trade, "timestamp": since + 5, "size": 9.0, "side": "BUY"},
             {**trade, "timestamp": since + 5, "size": 9.0, "asset": "7"},
@@ -776,7 +776,7 @@ class TestWithdrawalResult:
         ]
         fills = [
             {"token_id": "8", "shares_sold": 7.0, "fill_price": 0.1, "ts": since - 1},
-            {"token_id": "8", "shares_sold": 2.0, "fill_price": 0.5, "ts": since + 5},
+            {"token_id": "8", "shares_sold": 2.0, "fill_price": 0.5, "ts": since},
             {"token_id": "7", "shares_sold": 7.0, "fill_price": 0.1, "ts": since + 5},
         ]
         _, store, shared, _ = self._check(
@@ -805,6 +805,73 @@ class TestWithdrawalResult:
         )
         assert store == {"withdrawal_state": "errored"}
         assert len(shared.polymarket_unresolved_orders) == len(ages)
+
+    @pytest.mark.parametrize("age,is_open", [(599, True), (600, False)])
+    def test_trades_decide_after_ten_minutes(self, tmp_path, age, is_open) -> None:  # type: ignore[no-untyped-def]
+        """Earlier, the trades may not list everything the order sold yet."""
+        with patch.object(time, "time", return_value=10_000.0):
+            order = _order(None, age=age)
+            _, _, shared, _ = self._check(
+                tmp_path, orders=[order], trades=[], withdrawal_state="errored"
+            )
+        assert bool(shared.polymarket_unresolved_orders) is is_open
+
+    @pytest.mark.parametrize("sold,left", [(3.0, {"8"}), (5.0, set())])
+    def test_orders_settled_together_cover_the_largest(  # type: ignore[no-untyped-def]
+        self, tmp_path, sold, left
+    ) -> None:
+        """A retry sells what an earlier order left, so the first order sets the total."""
+        orders = [
+            _order(None, shares=5.0, age=2000),
+            _order(None, shares=3.0, age=1000),
+        ]
+        trade = {"asset": "8", "side": "SELL", "size": sold, "price": 0.4}
+        _, _, shared, _ = self._check(
+            tmp_path,
+            orders=orders,
+            trades=[{**trade, "timestamp": orders[1].placed_at}],
+            unsold={"8"},
+            dw=[_POSITION],
+            withdrawal_state="errored",
+        )
+        assert shared.withdrawal_unsold_positions == left
+
+    @pytest.mark.parametrize(
+        "trades", [[], [{"asset": "8", "side": "SELL", "size": 1.0, "price": 0.5}]]
+    )
+    def test_trades_short_of_the_recorded_fills_decide_nothing(  # type: ignore[no-untyped-def]
+        self, tmp_path, trades
+    ) -> None:
+        """They don't list every sale yet, so the order may have sold too."""
+        order = _order(None, age=1000)
+        fill = {**_FILL, "token_id": "8", "shares_sold": 2.0, "ts": order.placed_at}
+        before = {"withdrawal_state": "errored", "withdrawal_fills": [fill]}
+        _, store, shared, _ = self._check(
+            tmp_path,
+            orders=[order],
+            trades=[{**trade, "timestamp": order.placed_at} for trade in trades],
+            **before,
+        )
+        assert store == before
+        assert shared.polymarket_unresolved_orders == [order]
+
+    def test_unreadable_fills_leave_the_order_open(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Without the recorded fills, a sale could be saved twice."""
+        behaviour = _make_behaviour(tmp_path)
+        (tmp_path / CHATUI_PARAM_STORE).write_text("{")
+        order = _order(None, age=1000)
+        behaviour.context.state.polymarket_unresolved_orders = [order]
+        trade = {"asset": "8", "side": "SELL", "size": 2.0, "price": 0.4}
+
+        def send(*_):  # type: ignore[no-untyped-def]
+            yield
+            return [{**trade, "timestamp": order.placed_at}]
+
+        behaviour._send_polymarket_request = send  # type: ignore[method-assign]
+        with patch.object(behaviour, "_resolve_deposit_wallet", return_value=DW):
+            list(behaviour._settle_unresolved_orders())
+        assert behaviour.context.state.polymarket_unresolved_orders == [order]
+        assert behaviour.context.state.withdrawal_unsaved_records == {}
 
     def test_no_deposit_wallet_leaves_the_order_open(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """Without the wallet's address its trades can't be read."""

@@ -141,6 +141,7 @@ class TestRequest:
             with pytest.raises(RelayerProxyError) as excinfo:
                 client._request("GET", "transaction")
         assert str(excinfo.value) == "Relayer proxy GET transaction failed: boom"
+        assert excinfo.value.is_rejection is False
 
     def test_request_http_error(self) -> None:
         """A non-2xx status is wrapped."""
@@ -178,6 +179,7 @@ class TestRequest:
             "Relayer proxy GET transaction returned non-JSON: "
             f"{excinfo.value.__cause__}: <html>{'x' * 494}"
         )
+        assert excinfo.value.is_rejection is False
 
 
 class TestDeployedAndDeploy:

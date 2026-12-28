@@ -25,7 +25,10 @@ from eth_abi import encode
 from eth_utils import keccak, to_checksum_address  # type: ignore[import-not-found]
 from hexbytes import HexBytes
 
-from packages.valory.connections.polymarket_client.connection import V2_BALANCE_KEY
+from packages.valory.connections.polymarket_client.connection import (
+    CTF_DECIMAL_FACTOR,
+    V2_BALANCE_KEY,
+)
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.abstract_round_abci.base import BaseTxPayload
 from packages.valory.skills.chatui_abci.models import WITHDRAWAL_STATE_SELLING
@@ -34,7 +37,6 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wa
     DEPOSIT_WALLET_STORE,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
-    CTF_DECIMAL_FACTOR,
     DUST_EPSILON,
     PolymarketWithdrawalBaseBehaviour,
 )

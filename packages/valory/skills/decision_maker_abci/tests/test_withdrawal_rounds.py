@@ -27,6 +27,7 @@ from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 
+from packages.valory.connections.polymarket_client.connection import CTF_DECIMAL_FACTOR
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.connections.polymarket_client.tests import test_connection as pm
 from packages.valory.protocols.contract_api import ContractApiMessage
@@ -46,6 +47,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.omen_withdraw import 
 )
 from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_base import (
     EXECUTION_FAILURE_TOPIC0,
+    RECEIPT_ATTEMPTS,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_store import (
     OmenWithdrawalStore,
@@ -54,7 +56,6 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdraw i
     PolymarketWithdrawBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
-    CTF_DECIMAL_FACTOR,
     TERMINAL_STATUS_MAP,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.post_omen_withdraw import (
@@ -1043,11 +1044,6 @@ class TestPolymarketWithdrawBehaviourSellLoop:
     ) -> None:
         """Partial filled then stuck — one fill row AND one residual error row.
 
-        Every per-position exit path keeps the partial fill plus the residual
-        as an error. The on-chain record (via ``get_trades``)
-        remains the authoritative audit trail; the fill row makes the
-        operator-facing summary symmetric with on-chain reality.
-
         :param tmp_path: pytest-supplied tmp directory used as the store path.
         """
         _seed_store(tmp_path)
@@ -2031,9 +2027,6 @@ class TestPolymarketWithdrawBehaviourSellLoop:
     ) -> None:
         """Partial fill followed by exhausted retries must also emit BOTH rows.
 
-        Same root concern as the in-flight case: the loop exit at retry
-        exhaustion must not drop the partial fill.
-
         :param tmp_path: pytest-supplied tmp directory used as the store path.
         """
         _seed_store(tmp_path)
@@ -2080,9 +2073,6 @@ class TestPolymarketWithdrawBehaviourSellLoop:
         self, tmp_path: Path
     ) -> None:
         """No spurious empty-fill rows when in-flight fires with no prior fill.
-
-        Regression guard: an attempt that filled nothing must yield
-        ZERO fill rows, not a phantom 0-share row.
 
         :param tmp_path: pytest-supplied tmp directory used as the store path.
         """
@@ -3564,9 +3554,7 @@ def test_v2_position_in_locked_funds_and_summary(tmp_path: Path, dw_rows: list) 
         pm._wire(behaviour, conn)
         list(behaviour._snapshot_locked_funds())
     reads = [call.args[0].get("params") for call in conn._route_request.call_args_list]
-    safe_read = (
-        {"redeemable": False} if dw_rows else {"redeemable": False, "onchain": True}
-    )
+    safe_read = {"redeemable": False, **({} if dw_rows else {"onchain": False})}
     assert safe_read in reads  # the Safe's unredeemable positions
     locked = round(sum(row["entry_cost_usdc"] for row in [pm.V2_OPEN, *dw_rows]), 2)
     behaviour.context.state.update_funds_locked_in_markets.assert_called_once_with(
@@ -3638,8 +3626,7 @@ def _stub_receipt(
     """Answer the receipt read with ``receipt``, and its decoding with one sale."""
 
     def get_receipt(*_: Any, retry_attempts: int, **__: Any) -> Any:
-        # The ledger waits up to a minute after each attempt, a round 30 minutes.
-        assert retry_attempts <= 5
+        assert retry_attempts == RECEIPT_ATTEMPTS
         yield
         return receipt
 
@@ -4429,6 +4416,7 @@ class TestOmenWithdrawContractCalls:
         return _drive(getattr(behaviour, method)(*args)), requests[0]
 
     _CALLS = [
+        ("_read_balance", ("0xSafe", "7")),
         ("_read_pool_balances", (_POSITION,)),
         ("_calc_sell_amount_static", ("0xfpmm", 5, 1)),
         ("_build_set_approval_batch", ("0xfpmm",)),
@@ -4442,6 +4430,13 @@ class TestOmenWithdrawContractCalls:
     ) -> None:
         """An error, or a response without the value, drops the position."""
         assert self._call(method, *args, ok=ok)[0] is None
+
+    def test_balance(self) -> None:
+        """The balance is the Safe's, of this position."""
+        result, request = self._call("_read_balance", "0xSafe", "7", balance="3")
+        assert result == 3
+        assert (request["contract_address"], request["owner"]) == ("0xct", "0xSafe")
+        assert request["position_id"] == 7
 
     def test_pool_balances(self) -> None:
         """The reserves come back as integers."""
@@ -4671,6 +4666,20 @@ class TestPolymarketOrderWithoutOutcome:
         )
         list(sale)
         assert self._open_orders(behaviour) == [("0xo", TOK_A, 6.0)]
+
+    def test_open_order_has_its_own_and_the_sell_off_times(
+        self, tmp_path: Path
+    ) -> None:
+        """Its trades are searched from the first attempt on, 10 minutes after the last."""
+        behaviour, sale, _ = self._start(
+            tmp_path, [{"filled_shares": 4.0, "filled_usdc": 2.0}, None]
+        )
+        with patch("time.time", return_value=100.0):
+            next(sale)  # the first attempt is sent
+        with patch("time.time", return_value=130.0):
+            list(sale)
+        (order,) = behaviour.context.state.polymarket_unresolved_orders
+        assert (order.selling_since, order.placed_at) == (100, 130)
 
     @pytest.mark.parametrize("steps,order_id", [(1, None), (2, "0xo")])
     def test_order_is_kept_while_it_is_waited_for(

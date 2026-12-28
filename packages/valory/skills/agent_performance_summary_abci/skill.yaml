@@ -62,7 +62,7 @@ protocols:
 skills:
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
 connections:
-- valory/polymarket_client:0.1.0:bafybeifd4jsspkn7oq53nfs7fix2mfygsiqxwq7je4yglqco4ojuwcu4ma
+- valory/polymarket_client:0.1.0:bafybeiavr2li7ktymqlkshpfqst5ghg2lepuie5du7e2ftw6swtjt7odm4
 handlers:
   abci:
     args: {}

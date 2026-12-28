@@ -140,6 +140,8 @@ TRADE_FIELDS_V2_TO_V1 = {
 }
 # Set on a Protocol V2 positions row: the holder's PositionManager balance.
 V2_BALANCE_KEY = "positionManagerBalance"
+# Position amounts and an order's ``size_matched`` are fixed-point, like pUSD.
+CTF_DECIMAL_FACTOR = 10**6
 ROUTER_REDEEM_TYPES = ["bytes31", "uint256", "uint256"]
 ROUTER_REDEEM_SELECTOR = keccak(text=f"redeem({','.join(ROUTER_REDEEM_TYPES)})")[:4]
 
@@ -1118,9 +1120,9 @@ class PolymarketClientConnection(BaseSyncConnection):
             error_msg = (
                 _poly_api_error_message(e, "Error selling position")
                 if isinstance(e, PolyApiException)
-                else f"Error selling position: {e}"
+                else f"Error selling position: {e!r}"
             )
-            self.logger.error(error_msg)
+            self.logger.exception(f"Sell of {token_id} not sent: {error_msg}")
             return {"error": error_msg}, error_msg
         try:
             resp: Dict = self.client.post_order(signed, OrderType.FAK)
@@ -1866,7 +1868,11 @@ class PolymarketClientConnection(BaseSyncConnection):
             if balance is None:
                 held.append(position)
             elif balance:
-                held.append({**position, "size": balance / 10**6})
+                held.append({**position, "size": balance / CTF_DECIMAL_FACTOR})
+            else:
+                self.logger.info(
+                    f"Position {position['asset']} is listed but {holder} holds none"
+                )
         return held
 
     def _get_positions(
@@ -1947,7 +1953,12 @@ class PolymarketClientConnection(BaseSyncConnection):
         if error:
             return None, error
         if onchain:
-            positions = self._held_positions(positions or [], params["user"])
+            try:
+                positions = self._held_positions(positions or [], params["user"])
+            except Exception as e:  # pylint: disable=broad-except
+                error = f"Can't read the balances of {params['user']}: {e}"
+                self.logger.exception(error)
+                return None, error
         self.logger.info(
             f"Fetched total of {len(positions)} positions for {params['user']}"
         )
@@ -2378,7 +2389,7 @@ class PolymarketClientConnection(BaseSyncConnection):
                 return {"swept": False, "amount": 0, "transaction_id": None}, None
             nonce = self._dw_nonce(dw)
         except Exception as e:  # pylint: disable=broad-except  # nothing was sent
-            self.logger.error(f"sweep_dw failed: {e}")
+            self.logger.exception(f"sweep_dw of {target_dw} failed before sending: {e}")
             return {"error": str(e)}, str(e)
         try:
             tx_id = self.relayer_proxy.exec_wallet_batch(dw, nonce, calls)
@@ -2388,12 +2399,7 @@ class PolymarketClientConnection(BaseSyncConnection):
             if isinstance(e, RelayerProxyError) and not e.is_rejection:
                 response[OUTCOME_UNKNOWN] = True
             return response, str(e)
-        # ``swept=True`` means the relayer ACCEPTED the batch submission, not
-        # that it settled on-chain. The relayed tx can still fail later
-        # (out-of-gas, nonce race); settlement is polled by the behaviour via
-        # RELAYER_TX, and any CTF left in the DW is reclaimed on the next
-        # withdrawal/top-up pass. Treat the paired ``transaction_id`` as a
-        # submission handle, not a settlement confirmation.
+        # ``swept`` means the relayer accepted the batch; it can still fail on-chain.
         return {
             "swept": True,
             "amount": swept_collateral,

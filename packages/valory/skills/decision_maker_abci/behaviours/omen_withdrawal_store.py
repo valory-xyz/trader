@@ -77,7 +77,7 @@ class OmenWithdrawalStore(WithdrawalStore):
         finished = state in (WITHDRAWAL_STATE_COMPLETE, WITHDRAWAL_STATE_ERRORED)
         if finished and self._on_finished is not None:
             self._on_finished(
-                self.fills(), self.errors(), state == WITHDRAWAL_STATE_COMPLETE
+                self.fills() or [], self.errors(), state == WITHDRAWAL_STATE_COMPLETE
             )
         return True
 

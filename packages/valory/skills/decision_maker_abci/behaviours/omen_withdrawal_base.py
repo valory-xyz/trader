@@ -46,7 +46,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_store
 EXECUTION_FAILURE_TOPIC0 = HexBytes(
     "0x23428b18acfb3ea64b08dc0c1d296ea9c09702c09083ca5272e64d115b687d23"
 )
-# The ledger's default of 60 attempts outlasts the withdrawal's round.
+# The ledger's default number of attempts outlasts the withdrawal's round.
 RECEIPT_ATTEMPTS = 5
 
 
@@ -121,18 +121,13 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
     def _parse_sell_events(
         self, receipt: Dict[str, Any]
     ) -> Generator[None, None, Optional[List[Dict[str, Any]]]]:
-        """Call ``FixedProductMarketMakerContract.parse_sell_events`` on the receipt.
-
-        Keeps only the sales on planned markets, or all of them, with a warning,
-        when no planned markets were saved.
+        """Decode the receipt's sales, keeping those on planned markets.
 
         :param receipt: the tx receipt dict.
         :yield: framework yields for the contract call.
         :return: decoded events, or ``None`` if the receipt or the store can't be read.
         """
-        # parse_sell_events doesn't read on-chain state — it decodes the
-        # receipt we already have. The dispatch needs some address, which the
-        # method ignores.
+        # The dispatch needs an address, but parse_sell_events only decodes the receipt.
         contract_address = self._first_log_address(receipt) or ZERO_ADDRESS
         response_msg = yield from self.get_contract_api_response(
             performative=ContractApiMessage.Performative.GET_STATE,  # type: ignore

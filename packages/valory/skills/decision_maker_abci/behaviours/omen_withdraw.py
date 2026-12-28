@@ -486,6 +486,9 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             chain_id=self.params.mech_chain_id,
         )
         if response_msg.performative != ContractApiMessage.Performative.STATE:
+            self.context.logger.warning(
+                f"omen withdrawal: balance unavailable for {token_id}: {response_msg}"
+            )
             return None
         balance = response_msg.state.body.get("balance")
         return None if balance is None else int(balance)

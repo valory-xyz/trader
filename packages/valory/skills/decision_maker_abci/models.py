@@ -245,7 +245,6 @@ class UnresolvedOrder:
 
     token_id: str
     shares: float
-    # When the sell-off of the position began, and when this order was sent.
     selling_since: int
     placed_at: int
     # None when the reply to the order was lost.

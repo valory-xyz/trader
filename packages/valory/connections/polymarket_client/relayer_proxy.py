@@ -111,10 +111,7 @@ _BATCH_DEADLINE_SECONDS = 3600
 
 
 def is_definite_rejection(status: Optional[int]) -> bool:
-    """Whether the answer to a POST is a 4xx other than 429.
-
-    Anything else (no reply, a 5xx, a 429, an unexpected status) may hide a match
-    or a refusal to take the request, so it is not a definite answer.
+    """Whether a POST was surely refused: any other reply may hide an accepted one.
 
     :param status: the HTTP status of the answer, ``None`` when there was none.
     :return: whether the request is known not to have taken effect.

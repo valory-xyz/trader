@@ -64,8 +64,8 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
     4. Filter to sellable shares (size > epsilon, has a token id).
     5. Per position: FAK sell, retry on partial / SDK errors (per-position retry).
     6. Append fill / error records as they happen.
-    7. Persist ``errored`` (any errors), ``complete`` (no errors), or stay
-       ``selling`` while the DW does not list every position moved for selling.
+    7. Persist ``errored`` (any errors), ``complete`` (nothing left), or stay
+       ``selling`` while a position is unlisted or unreadable.
     """
 
     matching_round = PolymarketWithdrawRound
@@ -81,7 +81,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 order.shares,
                 f"order {order.order_id or 'without a reply'} is still unresolved",
             )
-        fills_before = len(self._store.fills())
+        fills_before = self._store.fills()
 
         positions = yield from self._with_top_level_retry(
             "fetch_positions",
@@ -116,11 +116,13 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         self._set_result(positions, fills_before)
         yield from self._finish()
 
-    def _set_result(self, listed: List[Dict[str, Any]], fills_before: int) -> None:
+    def _set_result(
+        self, listed: List[Dict[str, Any]], fills_before: Optional[List[Dict[str, Any]]]
+    ) -> None:
         """Persist how the sell-off of the DepositWallet's positions ended.
 
         :param listed: every position the DepositWallet listed for this sell-off.
-        :param fills_before: how many fills the withdrawal had before it.
+        :param fills_before: the withdrawal's fills before it, ``None`` if unreadable.
         """
         errors = self._store.errors()
         unlisted = self.shared_state.withdrawal_unsold_positions - {
@@ -147,7 +149,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 "again next cycle"
             )
         fills = self._store.fills()
-        if len(fills) > fills_before:
+        if fills and fills_before is not None and len(fills) > len(fills_before):
             self._record_positions_sold(fills, errors, complete=False)
 
     def _sweep_dw_to_safe(
@@ -219,7 +221,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
     # ------------------------------------------------------------------ #
 
     def _request_fetch_positions(
-        self,
+        self, onchain: bool = True
     ) -> Generator[None, None, Tuple[Optional[List[Dict[str, Any]]], Optional[str]]]:
         """Send FETCH_ALL_POSITIONS with ``redeemable=False`` against the DW.
 
@@ -227,13 +229,13 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         position Safe→DepositWallet, so the positions now live under the DW —
         querying the Safe (the connection default) would return nothing. Pass
         the DW address so the sell-loop and locked-funds snapshot see the
-        shares they are about to sell. The sizes are the on-chain ones, because
-        the API can still list what an earlier check sold.
+        shares they are about to sell.
 
+        :param onchain: whether to take the sizes from the chain.
         :yield: framework yields between dispatch and the connection response.
         :return: ``(positions_or_none, error_or_none)``.
         """
-        params: Dict[str, Any] = {"redeemable": False, "onchain": True}
+        params: Dict[str, Any] = {"redeemable": False, "onchain": onchain}
         dw_address = self._resolve_deposit_wallet()
         if dw_address:
             params["address"] = dw_address
@@ -346,7 +348,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             stop_reason: Optional[str] = None
             if response is None or response.get(OUTCOME_UNKNOWN):
                 # It may have sold, so another order could sell the shares twice.
-                resp, stop_reason = None, self._stuck_reason(last_error)
+                resp, stop_reason = None, f"order outcome unknown: {last_error}"
             elif response.get("status") == "delayed" and response.get("order_id"):
                 order.order_id = response["order_id"]
                 resp, stop_reason = yield from self._resolve_delayed_order(
@@ -366,6 +368,10 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 if residual <= DUST_EPSILON:
                     return
             if stop_reason is not None:
+                self.context.logger.warning(
+                    f"withdrawal: stopped selling {token_id} residual={residual} "
+                    f"order={order.order_id} reason={stop_reason!r}"
+                )
                 self._record_error(token_id, residual, stop_reason)
                 return
 
@@ -502,7 +508,8 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
 
         :yield: framework yields between dispatch and response.
         """
-        positions, error = yield from self._request_fetch_positions()
+        # Shares just swept back to the Safe are still the user's, so no on-chain sizes.
+        positions, error = yield from self._request_fetch_positions(onchain=False)
         if error is not None or positions is None:
             self.context.logger.warning(
                 f"withdrawal: skipping locked-funds snapshot "

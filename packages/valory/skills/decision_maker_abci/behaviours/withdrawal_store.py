@@ -121,17 +121,21 @@ class WithdrawalStore:
         self._unsaved.setdefault(key, []).append(row)
         self.update({})
 
-    def _rows(self, key: RowsKey) -> List[Dict[str, Any]]:
-        """Return the rows of a key, including the unsaved ones."""
-        return (self.read().get(key) or []) + self._unsaved.get(key, [])
+    def _rows(self, key: RowsKey) -> Optional[List[Dict[str, Any]]]:
+        """Return a key's rows with the unsaved ones, or ``None`` if unreadable."""
+        store = self._load()
+        if store is None:
+            return None
+        return (store.get(key) or []) + self._unsaved.get(key, [])
 
-    def fills(self) -> List[Dict[str, Any]]:
-        """Return every fill since the withdrawal was requested."""
+    def fills(self) -> Optional[List[Dict[str, Any]]]:
+        """Return every fill of the withdrawal, or ``None`` when they can't be read."""
         return self._rows(FILLS_KEY)
 
     def errors(self) -> List[Dict[str, Any]]:
         """Return the latest sweep's errors."""
-        return self._rows(ERRORS_KEY)
+        rows = self._rows(ERRORS_KEY)
+        return self._unsaved.get(ERRORS_KEY, []) if rows is None else rows
 
     def has_errors(self) -> bool:
         """Return ``True`` if the latest sweep recorded any errors."""

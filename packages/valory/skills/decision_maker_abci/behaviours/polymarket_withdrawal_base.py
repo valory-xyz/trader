@@ -25,6 +25,7 @@ from abc import ABC
 from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional
 
+from packages.valory.connections.polymarket_client.connection import CTF_DECIMAL_FACTOR
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.chatui_abci.models import (
     CHATUI_PARAM_STORE,
@@ -65,10 +66,7 @@ TERMINAL_STATUS_MAP = {
     ORDER_STATUS_INVALID: "invalid",
     ORDER_STATUS_CANCELED_MARKET_RESOLVED: "market_resolved",
 }
-# Position amounts and get_order's ``size_matched`` are fixed-point, like pUSD.
-CTF_DECIMAL_FACTOR = 10**6
-# How long an order's own status is waited for before the wallet's trades decide;
-# by then they list anything it sold.
+# Long enough for the wallet's trades to list anything an order sold.
 ORDER_LOOKUP_WINDOW_S = 600
 
 
@@ -104,16 +102,16 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         token_id: str,
         shares: float,
         fill_price: float,
-        sold_at: Optional[int] = None,
+        dated_at: Optional[int] = None,
     ) -> None:
-        """Append a fill record to ``withdrawal_fills``, sold now by default."""
+        """Append a fill record to ``withdrawal_fills``, dated now by default."""
         self._store.append(
             FILLS_KEY,
             {
                 "token_id": token_id,
                 "shares_sold": shares,
                 "fill_price": fill_price,
-                "ts": int(time.time()) if sold_at is None else sold_at,
+                "ts": int(time.time()) if dated_at is None else dated_at,
             },
         )
 
@@ -212,13 +210,26 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
                 f"({e!r}); its orders stay unresolved"
             )
             return
+        fills = self._store.fills()
+        if fills is None:
+            self.context.logger.warning(
+                f"withdrawal: can't read the recorded fills of {token_id}; its orders "
+                "stay unresolved"
+            )
+            return
         sold = sum(size for size, _ in sells)
         recorded = sum(
             fill["shares_sold"]
-            for fill in self._store.fills()
+            for fill in fills
             if fill["token_id"] == token_id and fill.get("ts", 0) >= since
         )
         unrecorded = sold - recorded
+        if unrecorded < -DUST_EPSILON:
+            self.context.logger.warning(
+                f"withdrawal: the trades of {token_id} list {sold} sold but {recorded} "
+                "are recorded; its orders stay unresolved"
+            )
+            return
         if unrecorded <= DUST_EPSILON:
             self._settle(orders, 0.0, 0.0)
             return
@@ -244,7 +255,7 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         if filled > 0:
             # Dated by the sell-off, so that a later one does not count it as its own.
             since = min(order.selling_since for order in orders)
-            self._record_fill(token_id, filled, fill_price, sold_at=since)
+            self._record_fill(token_id, filled, fill_price, dated_at=since)
         if max(order.shares for order in orders) - filled <= DUST_EPSILON:
             self.shared_state.withdrawal_unsold_positions -= {token_id}
 

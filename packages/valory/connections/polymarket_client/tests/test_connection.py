@@ -1441,7 +1441,7 @@ class TestSellPosition:
         response, error = conn._sell_position(
             token_id="tok123", amount=1.0  # nosec B106
         )
-        assert error == "Error selling position: no match"
+        assert error == "Error selling position: Exception('no match')"
         assert response == {"error": error}
         conn.client.post_order.assert_not_called()
 
@@ -3215,6 +3215,9 @@ def test_onchain_read_takes_sizes_from_the_chain() -> None:
         (None, V1_WIN["current_size"]),
     ]
     assert len(listed) == len(rows)
+    logged = str(conn.logger.info.call_args_list)
+    dropped = [row["token_id"] in logged for row in (V1_00, XI, V1_OPEN)]
+    assert dropped == [True, True, False]
 
 
 def test_onchain_read_fails_without_the_chain() -> None:
@@ -3224,7 +3227,8 @@ def test_onchain_read_fails_without_the_chain() -> None:
         positions, error = conn._route_request(
             {"request_type": "fetch_all_positions", "params": {"onchain": True}}
         )
-    assert positions is None and "rpc down" in error
+    assert positions == {"error": error}
+    assert "rpc down" in error
 
 
 @pytest.mark.parametrize("module", ["binary", "", "directional"])
