@@ -65,6 +65,9 @@ from packages.valory.skills.agent_performance_summary_abci.models import (
     AgentPerformanceSummaryParams,
 )
 from packages.valory.skills.chatui_abci.models import SharedState as ChatUISharedState
+from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
+    RowsKey,
+)
 from packages.valory.skills.decision_maker_abci.policy import EGreedyPolicy
 from packages.valory.skills.decision_maker_abci.redeem_info import (
     INVALID_MARKET_ANSWER,
@@ -247,7 +250,7 @@ class UnresolvedOrder:
     shares: float
     selling_since: int
     placed_at: int
-    # None when the reply to the order was lost.
+    # None until a reply to the order names it.
     order_id: Optional[str] = None
 
 
@@ -285,7 +288,7 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         # Whether the withdrawal's last read of the Safe had a row it could not read.
         self.withdrawal_has_unreadable_position: bool = False
         # The withdrawal's fills and errors that could not be saved yet, by store key.
-        self.withdrawal_unsaved_records: Dict[str, List[Dict[str, Any]]] = {}
+        self.withdrawal_unsaved_records: Dict[RowsKey, List[Dict[str, Any]]] = {}
         self.polymarket_unresolved_orders: List[UnresolvedOrder] = []
         # Settled Omen sweeps whose receipt has not been read, by tx hash.
         self.omen_unread_sales: List[str] = []

@@ -1129,7 +1129,7 @@ class PolymarketClientConnection(BaseSyncConnection):
 
             if not resp:
                 error_msg = "post_order returned empty response"
-                self.logger.error(error_msg)
+                self.logger.error(f"Sell of {token_id}: {error_msg}")
                 return {"error": error_msg, OUTCOME_UNKNOWN: True}, error_msg
 
             order_id = resp.get("orderID") or ""
@@ -1172,7 +1172,7 @@ class PolymarketClientConnection(BaseSyncConnection):
             return (
                 {
                     "order_id": order_id,
-                    "status": resp.get("status") or "",
+                    "status": status,
                     "filled_shares": filled_shares,
                     "filled_usdc": filled_usdc,
                     "fill_price": fill_price,
@@ -1183,9 +1183,13 @@ class PolymarketClientConnection(BaseSyncConnection):
 
         except PolyApiException as e:
             error_msg = _poly_api_error_message(e, "Error selling position")
-            self.logger.error(error_msg)
+            is_unknown = not is_definite_rejection(e.status_code)
+            self.logger.error(
+                f"Sell of {token_id} failed (HTTP status: {e.status_code}, "
+                f"outcome unknown: {is_unknown}): {error_msg}"
+            )
             response: Dict[str, Any] = {"error": error_msg}
-            if not is_definite_rejection(e.status_code):
+            if is_unknown:
                 response[OUTCOME_UNKNOWN] = True
             return response, error_msg
 
@@ -1956,8 +1960,11 @@ class PolymarketClientConnection(BaseSyncConnection):
             try:
                 positions = self._held_positions(positions or [], params["user"])
             except Exception as e:  # pylint: disable=broad-except
-                error = f"Can't read the balances of {params['user']}: {e}"
-                self.logger.exception(error)
+                # The exception's text can contain the RPC address and its API key.
+                error = (
+                    f"Can't read the balances of {params['user']}: {type(e).__name__}"
+                )
+                self.logger.error(error)
                 return None, error
         self.logger.info(
             f"Fetched total of {len(positions)} positions for {params['user']}"
@@ -2389,8 +2396,10 @@ class PolymarketClientConnection(BaseSyncConnection):
                 return {"swept": False, "amount": 0, "transaction_id": None}, None
             nonce = self._dw_nonce(dw)
         except Exception as e:  # pylint: disable=broad-except  # nothing was sent
-            self.logger.exception(f"sweep_dw of {target_dw} failed before sending: {e}")
-            return {"error": str(e)}, str(e)
+            # The exception's text can contain the RPC address and its API key.
+            error = f"sweep_dw of {target_dw} failed before sending: {type(e).__name__}"
+            self.logger.error(error)
+            return {"error": error}, error
         try:
             tx_id = self.relayer_proxy.exec_wallet_batch(dw, nonce, calls)
         except (RelayerProxyError, ValueError, TypeError) as e:

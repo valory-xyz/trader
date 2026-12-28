@@ -829,6 +829,30 @@ class TestGetWithdrawablePositions:
         ]
         assert get_withdrawable_positions(trades, positions) == []
 
+    @pytest.mark.parametrize(
+        "row,position",
+        [
+            ({"balance": "bad"}, {}),
+            ({}, {"indexSets": ["bad"]}),
+            ({}, {"id": None}),
+            ({}, {"id": "0xzz"}),
+        ],
+    )
+    def test_unreadable_row_filtered_out(
+        self, row: Dict[str, Any], position: Dict[str, Any]
+    ) -> None:
+        """A row without a usable balance, index set or id does not hide the others."""
+        trades = [
+            {"fpmm": None},
+            _omen_trade_row(fpmm_address=self.fpmm_a, condition_id=self.condition_a),
+        ]
+        good = _ct_position_row(
+            condition_id=self.condition_a, index_set=1, balance="1000"
+        )
+        bad = {**good, **row, "position": {**good["position"], **position}}
+        result = get_withdrawable_positions(trades, [bad, good])
+        assert [position.balance for position in result] == [1000]
+
     def test_compound_position_filtered_out(self) -> None:
         """Positions with len(conditionIds) != 1 are skipped (defensive)."""
         compound_position = {

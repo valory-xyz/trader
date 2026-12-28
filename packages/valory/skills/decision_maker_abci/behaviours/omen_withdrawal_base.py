@@ -99,7 +99,7 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
             return f"could not decode the sales of {tx_hash}"
 
         if not events:
-            # A sweep is sent only with a sell in it, so the receipt is incomplete.
+            # Every sweep has a sell: the receipt lacks it, or its market was not planned.
             return f"no sales found in {tx_hash}"
 
         for event in events:
@@ -127,11 +127,10 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
         :yield: framework yields for the contract call.
         :return: decoded events, or ``None`` if the receipt or the store can't be read.
         """
-        # The dispatch needs an address, but parse_sell_events only decodes the receipt.
-        contract_address = self._first_log_address(receipt) or ZERO_ADDRESS
         response_msg = yield from self.get_contract_api_response(
             performative=ContractApiMessage.Performative.GET_STATE,  # type: ignore
-            contract_address=contract_address,
+            # Required by the dispatch; parse_sell_events only decodes the receipt.
+            contract_address=ZERO_ADDRESS,
             contract_id=str(FixedProductMarketMakerContract.contract_id),
             contract_callable="parse_sell_events",
             receipt=receipt,
@@ -174,12 +173,3 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
                     receipt.get("transactionHash"),
                 )
         return kept
-
-    @staticmethod
-    def _first_log_address(receipt: Dict[str, Any]) -> Optional[str]:
-        """Return the address of the first log that has one."""
-        for log in receipt.get("logs", []) or []:
-            address = log.get("address")
-            if address:
-                return str(address)
-        return None

@@ -138,6 +138,16 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
             return None
         return size if math.isfinite(size) else None
 
+    @classmethod
+    def _unreadable_reason(cls, position: Dict[str, Any]) -> Optional[str]:
+        """Return why a positions row can't be sold or ignored, or ``None`` if it can."""
+        size = cls._position_size(position)
+        if size is None:
+            return "malformed position record (missing or non-numeric size)"
+        if size > DUST_EPSILON and not str(position.get("asset")).isdecimal():
+            return "malformed position record (missing or non-numeric asset)"
+        return None
+
     def _settle_unresolved_orders(self) -> Generator[None, None, None]:
         """Look up the orders without an outcome, and record what they sold.
 
@@ -152,7 +162,7 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         for token_id in {order.token_id: None for order in unresolved}:
             orders = [order for order in unresolved if order.token_id == token_id]
             if all(order.placed_at <= due_before for order in orders):
-                yield from self._settle_from_trades(token_id, orders)
+                yield from self._settle_from_trades(token_id, orders, due_before)
 
     def _settle_from_status(
         self, order: UnresolvedOrder, order_id: str
@@ -181,33 +191,20 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         self._settle([order], result["filled_shares"], result["fill_price"])
 
     def _settle_from_trades(
-        self, token_id: str, orders: List[UnresolvedOrder]
+        self, token_id: str, orders: List[UnresolvedOrder], due_before: float
     ) -> Generator[None, None, None]:
         """Settle a token's orders from what the DepositWallet sold of it.
 
         :param token_id: the token.
         :param orders: every unresolved order of the token.
+        :param due_before: the time up to which the trades list every sale.
         :yield: framework yields between dispatch and the connection response.
         """
         dw_address = self._resolve_deposit_wallet()
-        trades = None
-        if dw_address:
-            trades = yield from self._send_polymarket_request(
-                RequestType.FETCH_ALL_TRADES, {"address": dw_address}
-            )
-        since = min(order.selling_since for order in orders)
-        try:
-            sells = [
-                (float(trade["size"]), float(trade["price"]))
-                for trade in trades  # type: ignore[union-attr]
-                if trade["asset"] == token_id
-                and trade["side"] == "SELL"
-                and int(trade["timestamp"]) >= since
-            ]
-        except (KeyError, TypeError, ValueError) as e:
+        if not dw_address:
             self.context.logger.warning(
-                f"withdrawal: can't read the DepositWallet's trades of {token_id} "
-                f"({e!r}); its orders stay unresolved"
+                f"withdrawal: DepositWallet address unknown; the orders of {token_id} "
+                "stay unresolved"
             )
             return
         fills = self._store.fills()
@@ -217,12 +214,45 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
                 "stay unresolved"
             )
             return
-        sold = sum(size for size, _ in sells)
-        recorded = sum(
-            fill["shares_sold"]
+        since = min(order.selling_since for order in orders)
+        counted = [
+            fill
             for fill in fills
             if fill["token_id"] == token_id and fill.get("ts", 0) >= since
+        ]
+        if any(fill["ts"] > due_before for fill in counted):
+            self.context.logger.info(
+                f"withdrawal: the trades may not list the latest fill of {token_id} "
+                "yet; its orders stay unresolved"
+            )
+            return
+        trades = yield from self._send_polymarket_request(
+            RequestType.FETCH_ALL_TRADES, {"address": dw_address}
         )
+        if trades is None:
+            self.context.logger.warning(
+                f"withdrawal: no answer for the DepositWallet's trades of {token_id}; "
+                "its orders stay unresolved"
+            )
+            return
+        try:
+            sells = [
+                (float(trade["size"]), float(trade["price"]))
+                for trade in trades
+                if trade["asset"] == token_id
+                and trade["side"] == "SELL"
+                and int(trade["timestamp"]) >= since
+            ]
+            if not all(math.isfinite(number) for sell in sells for number in sell):
+                raise ValueError("non-finite size or price")
+        except (KeyError, TypeError, ValueError) as e:
+            self.context.logger.warning(
+                f"withdrawal: can't read the DepositWallet's trades of {token_id} "
+                f"({e!r}); its orders stay unresolved"
+            )
+            return
+        sold = sum(size for size, _ in sells)
+        recorded = sum(fill["shares_sold"] for fill in counted)
         unrecorded = sold - recorded
         if unrecorded < -DUST_EPSILON:
             self.context.logger.warning(
@@ -233,8 +263,10 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         if unrecorded <= DUST_EPSILON:
             self._settle(orders, 0.0, 0.0)
             return
-        average_price = sum(size * price for size, price in sells) / sold
-        self._settle(orders, unrecorded, average_price)
+        received = sum(size * price for size, price in sells) - sum(
+            fill["shares_sold"] * fill["fill_price"] for fill in counted
+        )
+        self._settle(orders, unrecorded, max(received / unrecorded, 0.0))
 
     def _settle(
         self, orders: List[UnresolvedOrder], filled: float, fill_price: float
@@ -245,7 +277,7 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         :param filled: the shares they sold.
         :param fill_price: the price per share.
         """
-        token_id = orders[0].token_id
+        (token_id,) = {order.token_id for order in orders}
         for order in orders:
             self.shared_state.polymarket_unresolved_orders.remove(order)
         self.context.logger.info(

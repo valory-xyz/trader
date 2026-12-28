@@ -31,12 +31,15 @@ from packages.valory.skills.chatui_abci.models import (
 from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
     ERRORS_KEY,
     FILLS_KEY,
+    RowsKey,
     TOP_LEVEL_ERROR_TOKEN_ID,
     WithdrawalStore,
 )
 from packages.valory.skills.market_manager_abci.graph_tooling.utils import (
     WithdrawablePosition,
 )
+
+PLANNED_FPMMS_KEY = "planned_fpmms"
 
 
 class OmenWithdrawalStore(WithdrawalStore):
@@ -49,7 +52,7 @@ class OmenWithdrawalStore(WithdrawalStore):
         store_dir: Path,
         filename: str,
         logger: Logger,
-        unsaved: Dict[str, List[Dict[str, Any]]],
+        unsaved: Dict[RowsKey, List[Dict[str, Any]]],
         on_finished: Optional[
             Callable[[List[Dict[str, Any]], List[Dict[str, Any]], bool], None]
         ] = None,
@@ -75,10 +78,16 @@ class OmenWithdrawalStore(WithdrawalStore):
         if not super().set_state(state):
             return False
         finished = state in (WITHDRAWAL_STATE_COMPLETE, WITHDRAWAL_STATE_ERRORED)
-        if finished and self._on_finished is not None:
-            self._on_finished(
-                self.fills() or [], self.errors(), state == WITHDRAWAL_STATE_COMPLETE
+        if not finished or self._on_finished is None:
+            return True
+        fills = self.fills()
+        if fills is None:
+            self._logger.error(
+                f"{self.log_prefix}: can't read the fills, so the feed card of this "
+                "withdrawal was not recorded"
             )
+            return True
+        self._on_finished(fills, self.errors(), state == WITHDRAWAL_STATE_COMPLETE)
         return True
 
     def record_fill(self, event: Dict[str, Any]) -> None:
@@ -170,10 +179,10 @@ parse_sell_events`.
         :return: whether they were saved.
         """
         return self.update(
-            {"planned_fpmms": sorted({addr.lower() for addr in fpmms if addr})}
+            {PLANNED_FPMMS_KEY: sorted({addr.lower() for addr in fpmms if addr})}
         )
 
     def planned_fpmms(self) -> Optional[List[str]]:
         """Return the planned markets, or ``None`` when the store can't be read."""
         store = self._load()
-        return None if store is None else list(store.get("planned_fpmms") or [])
+        return None if store is None else list(store.get(PLANNED_FPMMS_KEY) or [])

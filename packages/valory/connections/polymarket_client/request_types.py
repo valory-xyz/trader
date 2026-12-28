@@ -57,5 +57,5 @@ class RequestType(Enum):
 
 # Marks an error response for which the CLOB was down, blocked or not reached.
 CLOB_UNREACHABLE = "clob_unreachable"
-# Set on an error response when the request may still have taken effect.
+# Set by SELL_POSITION and SWEEP_DW on an error after which they may have taken effect.
 OUTCOME_UNKNOWN = "outcome_unknown"

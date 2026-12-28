@@ -47,7 +47,7 @@ class WithdrawalStore:
         store_dir: Path,
         filename: str,
         logger: Logger,
-        unsaved: Dict[str, List[Dict[str, Any]]],
+        unsaved: Dict[RowsKey, List[Dict[str, Any]]],
     ) -> None:
         """Bind to a directory + filename + logger.
 
@@ -138,8 +138,9 @@ class WithdrawalStore:
         return self._unsaved.get(ERRORS_KEY, []) if rows is None else rows
 
     def has_errors(self) -> bool:
-        """Return ``True`` if the latest sweep recorded any errors."""
-        return bool(self.errors())
+        """Return whether the latest sweep recorded errors, or they can't be read."""
+        rows = self._rows(ERRORS_KEY)
+        return rows is None or bool(rows)
 
     def clear_errors(self) -> None:
         """Clear the last sweep's errors; fills accumulate until a new withdrawal."""

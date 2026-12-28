@@ -39,6 +39,7 @@ from web3 import Web3
 from packages.valory.connections.polymarket_client.connection import (
     API_REQUEST_TIMEOUT,
     CLOB_REQUEST_TYPES,
+    CTF_DECIMAL_FACTOR,
     DATA_API_BASE_URL,
     DATA_API_POSITIONS_URL,
     DATA_API_TRADES_URL,
@@ -1433,6 +1434,26 @@ class TestSellPosition:
         )
         assert error and response["error"] == error
         assert response.get("outcome_unknown", False) is is_unknown
+        logged = conn.logger.error.call_args.args[0]
+        assert "tok123" in logged
+        assert f"HTTP status: {status}, outcome unknown: {is_unknown}" in logged
+
+    @pytest.mark.parametrize("status", [None, 502])
+    def test_api_error_before_sending_cannot_have_sold(
+        self, status: Optional[int]
+    ) -> None:
+        """The CLOB failing to price an order is a definite failure."""
+        from py_clob_client_v2.exceptions import PolyApiException
+
+        conn = _make_connection()
+        exc = PolyApiException(error_msg="boom")
+        exc.status_code = status
+        conn.client.create_market_order.side_effect = exc
+        response, error = conn._sell_position(
+            token_id="tok123", amount=1.0  # nosec B106
+        )
+        assert response == {"error": error}
+        conn.client.post_order.assert_not_called()
 
     def test_unsent_order_cannot_have_sold(self) -> None:
         """A failure while pricing or signing is a definite one."""
@@ -3220,15 +3241,22 @@ def test_onchain_read_takes_sizes_from_the_chain() -> None:
     assert dropped == [True, True, False]
 
 
+def test_ctf_decimal_factor() -> None:
+    """Outcome shares have 6 decimals."""
+    assert CTF_DECIMAL_FACTOR == 10**6
+
+
 def test_onchain_read_fails_without_the_chain() -> None:
-    """An RPC failure is an error, not an empty wallet."""
+    """An RPC failure is an error, not an empty wallet, and never names the RPC."""
     with _safe_world(V1_OPEN) as conn:
-        conn.w3.eth.call.side_effect = ConnectionError("rpc down")
+        conn.w3.eth.call.side_effect = ConnectionError("https://rpc/v2/KEY")
         positions, error = conn._route_request(
             {"request_type": "fetch_all_positions", "params": {"onchain": True}}
         )
     assert positions == {"error": error}
-    assert "rpc down" in error
+    assert error == f"Can't read the balances of {V2_SAFE}: ConnectionError"
+    assert "KEY" not in str(conn.logger.mock_calls)
+    conn.logger.exception.assert_not_called()
 
 
 @pytest.mark.parametrize("module", ["binary", "", "directional"])

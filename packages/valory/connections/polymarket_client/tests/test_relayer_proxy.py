@@ -262,10 +262,11 @@ class TestExecWalletBatch:
         """exec_wallet_batch raises when no transaction id is returned."""
         client = _make_client()
         with patch.object(client, "_request", return_value={}):
-            with pytest.raises(RelayerProxyError, match="no transaction id"):
+            with pytest.raises(RelayerProxyError, match="no transaction id") as e:
                 client.exec_wallet_batch(
                     DW, nonce=0, calls=[{"target": PUSD, "data": "0x"}]
                 )
+        assert e.value.is_rejection is False
 
     def test_signature_is_deterministic_for_same_batch(self) -> None:
         """The same batch inputs produce the same owner signature."""

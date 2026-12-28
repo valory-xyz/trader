@@ -103,15 +103,15 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
 
         positions = SellablePositions([], [])
         for position in response:
-            size = self._position_size(position)
-            if size is not None and size <= DUST_EPSILON:
-                continue
+            size = self._position_size(position) or 0.0
             asset = str(position.get("asset") or TOP_LEVEL_ERROR_TOKEN_ID)
-            if size is None or not asset.isdecimal():
+            if self._unreadable_reason(position) is not None:
                 self.context.logger.warning(
                     f"Unreadable position in {address or 'the Safe'}: {position!r}"
                 )
-                positions.unreadable.append((asset, size or 0.0))
+                positions.unreadable.append((asset, size))
+                continue
+            if size <= DUST_EPSILON:
                 continue
             ledger = self.params.polymarket_ctf_address
             amount = round(size * CTF_DECIMAL_FACTOR)

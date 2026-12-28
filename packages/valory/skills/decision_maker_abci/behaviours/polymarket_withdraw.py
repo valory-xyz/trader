@@ -62,7 +62,8 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
     2. Refresh CLOB balance/allowance (top-level retry).
     3. Fetch unredeemable positions (top-level retry).
     4. Filter to sellable shares (size > epsilon, has a token id).
-    5. Per position: FAK sell, retry on partial / SDK errors (per-position retry).
+    5. Per position: FAK sell, retry on partial / SDK errors (per-position retry);
+       an order whose outcome is unknown stops the position.
     6. Append fill / error records as they happen.
     7. Persist ``errored`` (any errors), ``complete`` (nothing left), or stay
        ``selling`` while a position is unlisted or unreadable.
@@ -131,7 +132,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         self.shared_state.withdrawal_unsold_positions = unlisted | {
             e["token_id"] for e in errors if e["token_id"]
         }
-        if errors:
+        if self._store.has_errors():
             self._finish_withdrawal(complete=False)
             return
         has_unreadable = self.shared_state.withdrawal_has_unreadable_position
@@ -171,7 +172,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             )
             return
         response = yield from self._send_dw_sweep(dw_address, token_ids or [])
-        if response is None or (isinstance(response, dict) and response.get("error")):
+        if response is None:
             self.context.logger.warning(
                 "withdrawal: DepositWallet sweep failed; residual reclaimed next cycle."
             )
@@ -289,24 +290,14 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         for p in positions:
             if p.get("redeemable", False):
                 continue
-            asset = p.get("asset")
-            size = self._position_size(p)
-            if not asset:
+            size = self._position_size(p) or 0.0
+            reason = self._unreadable_reason(p)
+            if reason is not None:
                 self.context.logger.warning(
-                    f"withdrawal: dropping position without asset id: {p!r}"
+                    f"withdrawal: dropping unreadable position: {p!r}"
                 )
-                self._record_error(
-                    TOP_LEVEL_ERROR_TOKEN_ID,
-                    size or 0.0,
-                    "malformed position record (missing asset)",
-                )
-                continue
-            if size is None:
-                self._record_error(
-                    asset,
-                    0.0,
-                    "malformed position record (missing or non-numeric size)",
-                )
+                asset = str(p.get("asset") or TOP_LEVEL_ERROR_TOKEN_ID)
+                self._record_error(asset, size, reason)
                 continue
             if size <= DUST_EPSILON:
                 continue
@@ -354,6 +345,17 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 resp, stop_reason = yield from self._resolve_delayed_order(
                     order.order_id, token_id
                 )
+            elif response.get("status") == "delayed" or (
+                response.get("status") == "matched"
+                and not response.get("filled_shares")
+            ):
+                order.order_id = response.get("order_id") or None
+                self.context.logger.error(
+                    f"withdrawal: contradictory sell reply for {token_id}: {response!r}"
+                )
+                resp, stop_reason = None, (
+                    f"order outcome unknown: contradictory {response['status']!r} reply"
+                )
 
             if resp is not None:
                 self.shared_state.polymarket_unresolved_orders.remove(order)
@@ -367,7 +369,8 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                     )
                 if residual <= DUST_EPSILON:
                     return
-            if stop_reason is not None:
+            if resp is None or stop_reason is not None:
+                stop_reason = stop_reason or "order outcome unknown"
                 self.context.logger.warning(
                     f"withdrawal: stopped selling {token_id} residual={residual} "
                     f"order={order.order_id} reason={stop_reason!r}"

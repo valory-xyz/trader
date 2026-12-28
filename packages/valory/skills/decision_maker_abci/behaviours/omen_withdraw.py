@@ -104,7 +104,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
     Lifecycle:
       1. Clear the previous sweep's errors, and record earlier sales whose
          receipt could not be read.
-      2. Fetch CT ``user_positions`` (current ERC1155 balance) and omen
+      2. Fetch CT ``user_positions`` (positions, which can lag the chain) and omen
          ``fpmmTrades`` (FPMM metadata) — top-level retries.
       3. Filter via :func:`get_withdrawable_positions` (OPEN bucket only), then
          by on-chain balance: the subgraph can still list what was just sold.

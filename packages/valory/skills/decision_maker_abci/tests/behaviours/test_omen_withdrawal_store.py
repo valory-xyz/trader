@@ -20,7 +20,7 @@
 """Tests for ``OmenWithdrawalStore`` and the ``WithdrawalStore`` it extends."""
 
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -35,18 +35,24 @@ from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_store
 from packages.valory.skills.decision_maker_abci.behaviours.post_omen_withdraw import (
     PostOmenWithdrawBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
+    RowsKey,
+)
 from packages.valory.skills.market_manager_abci.graph_tooling.utils import (
     WithdrawablePosition,
 )
 
 
-def _make_store(tmp_path: Path) -> OmenWithdrawalStore:
+def _make_store(
+    tmp_path: Path, on_finished: Optional[MagicMock] = None
+) -> OmenWithdrawalStore:
     """Build a store backed by ``tmp_path`` with a fresh logger mock."""
     return OmenWithdrawalStore(
         store_dir=tmp_path,
         filename="chatui_param_store.json",
         logger=MagicMock(),
         unsaved={},
+        on_finished=on_finished,
     )
 
 
@@ -88,7 +94,7 @@ class TestStoreIO:
 
     def test_unsaved_rows_go_out_with_the_next_write(self, tmp_path: Path) -> None:
         """A row that could not be saved still counts, for another store too."""
-        unsaved: Dict[str, List[Dict[str, Any]]] = {}
+        unsaved: Dict[RowsKey, List[Dict[str, Any]]] = {}
         store = OmenWithdrawalStore(
             tmp_path, "chatui_param_store.json", MagicMock(), unsaved=unsaved
         )
@@ -342,6 +348,21 @@ class TestPlannedFpmms:
         assert data["planned_fpmms"] == ["0xaaa"]
 
 
+class TestUnreadableErrors:
+    """What the error reads answer when the file can't be read."""
+
+    def test_unreadable_file_counts_as_errors(self, tmp_path: Path) -> None:
+        """Saved errors can't be ruled out, and the unsaved ones are still returned."""
+        store = _make_store(tmp_path)
+        assert store.has_errors() is False
+        row = {"token_id": "1", "reason": "stuck"}
+        with patch.object(store, "_load", return_value=None):
+            assert store.has_errors() is True
+            assert store.errors() == []
+            store.append("withdrawal_errors", row)
+            assert store.errors() == [row]
+
+
 class TestWriteFailureLogsAndContinues:
     """Tests for write resilience."""
 
@@ -365,9 +386,7 @@ class TestOnFinished:
     def test_terminal_state_reports_the_sweep(self, tmp_path: Path) -> None:
         """Complete or errored hands over the sweep's fills and errors."""
         on_finished = MagicMock()
-        store = OmenWithdrawalStore(
-            tmp_path, "chatui_param_store.json", MagicMock(), {}, on_finished
-        )
+        store = _make_store(tmp_path, on_finished)
         fills = [{"fpmm": "0xa", "outcome_index": 0, "shares_sold": 1.5}]
         errors = [{"token_id": "", "reason": "fetch failed"}]
         store._write({"withdrawal_fills": fills, "withdrawal_errors": errors})
@@ -380,19 +399,25 @@ class TestOnFinished:
     def test_unsaved_result_is_not_reported(self, tmp_path: Path) -> None:
         """The one feed card is not spent on a result that was not saved."""
         on_finished = MagicMock()
-        store = OmenWithdrawalStore(
-            tmp_path, "chatui_param_store.json", MagicMock(), {}, on_finished
-        )
+        store = _make_store(tmp_path, on_finished)
         with patch.object(store, "_write", return_value=False):
             assert store.set_state("complete") is False
         on_finished.assert_not_called()
 
+    def test_unreadable_fills_are_not_reported_as_none(self, tmp_path: Path) -> None:
+        """The one feed card must not say that nothing was sold."""
+        on_finished = MagicMock()
+        store = _make_store(tmp_path, on_finished)
+        with patch.object(store, "fills", return_value=None):
+            assert store.set_state("complete") is True
+        on_finished.assert_not_called()
+        logged = str(store._logger.error.call_args)  # type: ignore[attr-defined]
+        assert "feed card" in logged
+
     def test_complete_with_nothing_sold(self, tmp_path: Path) -> None:
         """A sweep with nothing to sell still reports, with zeros."""
         on_finished = MagicMock()
-        store = OmenWithdrawalStore(
-            tmp_path, "chatui_param_store.json", MagicMock(), {}, on_finished
-        )
+        store = _make_store(tmp_path, on_finished)
         store.set_state("complete")
         on_finished.assert_called_once_with([], [], True)
 

@@ -390,31 +390,41 @@ class TestSweepDw:
             resp, err = conn._sweep_dw()
         assert err
 
-    @pytest.mark.parametrize("is_rejection", [True, False])
+    @pytest.mark.parametrize(
+        "error,is_unknown",
+        [
+            (RelayerProxyError("x", is_rejection=True), False),
+            (RelayerProxyError("x", is_rejection=False), True),
+            (ValueError("x"), False),
+        ],
+    )
     def test_relay_error_tells_whether_it_may_have_been_accepted(
-        self, is_rejection: bool
+        self, error: Exception, is_unknown: bool
     ) -> None:
         """Only a definite refusal rules out a move."""
         conn = _make_conn()
         conn.dw_address = DW
-        conn.relayer_proxy.exec_wallet_batch.side_effect = RelayerProxyError(
-            "x", is_rejection
-        )
+        conn.relayer_proxy.exec_wallet_batch.side_effect = error
         with (
             patch.object(_Conn, "_erc20_balance_of", return_value=1),
             patch.object(_Conn, "_dw_nonce", return_value=0),
         ):
             resp, err = conn._sweep_dw()
         assert err == "x"
-        assert resp.get("outcome_unknown", False) is not is_rejection
+        assert resp.get("outcome_unknown", False) is is_unknown
 
     def test_failed_balance_read_moves_nothing(self) -> None:
         """An RPC failure comes before the relay, so it is a definite one."""
         conn = _make_conn()
         conn.dw_address = DW
-        with patch.object(_Conn, "_erc20_balance_of", side_effect=ConnectionError("x")):
+        with patch.object(
+            _Conn, "_erc20_balance_of", side_effect=ConnectionError("/v2/KEY")
+        ):
             resp, err = conn._sweep_dw()
-        assert (resp, err) == ({"error": "x"}, "x")
+        assert err == f"sweep_dw of {DW} failed before sending: ConnectionError"
+        assert resp == {"error": err}
+        assert "KEY" not in str(conn.logger.mock_calls)
+        conn.logger.exception.assert_not_called()
 
     def test_no_dw_address_returns_clear_error(self) -> None:
         """Both arg and instance DW unset yields a clear error, not a TypeError."""
