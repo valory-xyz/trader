@@ -96,8 +96,7 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
 
     def async_act(self) -> Generator:
         """Run the sell-off."""
-        # Stale errors would end every later sweep ``errored``. The fills stay:
-        # they accumulate until the user requests a new withdrawal.
+        # Stale errors would end every later sweep ``errored``.
         self._write_withdrawal_state(WITHDRAWAL_STATE_SELLING, clear_errors=True)
 
         positions = yield from self._with_top_level_retry(
@@ -183,12 +182,12 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
             "params": {"dw_address": dw_address, "token_ids": token_ids or []},
         }
         response = yield from self.send_polymarket_connection_request(payload)
+        self._note_position_move(response)
         if response is None or (isinstance(response, dict) and response.get("error")):
             self.context.logger.warning(
                 "withdrawal: DepositWallet sweep failed; residual reclaimed next cycle."
             )
         else:
-            self._note_position_move(response)
             self.context.logger.info(f"withdrawal: DepositWallet sweep: {response}")
 
     # ------------------------------------------------------------------ #

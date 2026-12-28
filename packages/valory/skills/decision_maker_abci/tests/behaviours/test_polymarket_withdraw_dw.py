@@ -21,7 +21,10 @@
 
 import json
 from pathlib import Path
+from typing import Optional
 from unittest.mock import MagicMock, PropertyMock, patch
+
+import pytest
 
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdraw import (
     PolymarketWithdrawBehaviour,
@@ -171,6 +174,21 @@ class TestSweepDwToSafe:
         _run(b._sweep_dw_to_safe())
         assert captured["payload"]["params"]["token_ids"] == []
         assert b.context.state.position_move_submitted is False
+
+    @pytest.mark.parametrize("reply", [None, {"error": "timed out"}])
+    def test_failed_sweep_counts_as_a_move(self, reply: Optional[dict]) -> None:
+        """The relayer may have accepted a sweep whose reply was lost."""
+        b = _make_behaviour()
+        b.context.state.position_move_submitted = False
+
+        def _send(_payload):  # type: ignore[no-untyped-def]
+            yield
+            return reply
+
+        b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
+        b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
+        _run(b._sweep_dw_to_safe([42]))
+        assert b.context.state.position_move_submitted is True
 
     def test_unknown_dw_skips_dispatch(self) -> None:
         """An unknown DW address warns and skips the dispatch entirely."""

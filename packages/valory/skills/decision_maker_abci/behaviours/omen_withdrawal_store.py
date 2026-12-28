@@ -77,8 +77,8 @@ class OmenWithdrawalStore:
         :param filename: store filename (typically
             ``CHATUI_PARAM_STORE``).
         :param logger: skill logger used for warn/error messages.
-        :param on_finished: called when the sweep ends with its fills, its
-            errors and whether it ended without errors.
+        :param on_finished: called when a sweep ends, with the withdrawal's
+            fills, the sweep's errors and whether it ended without errors.
         """
         self._store_dir = store_dir
         self._filename = filename
@@ -198,11 +198,7 @@ parse_sell_events`.
     def record_top_level_error(self, reason: str) -> None:
         """Record an error that affected the whole sweep (no per-position attribution).
 
-        :param reason: complete reason string for the FE row. Callers
-            in ``OmenWithdrawBehaviour`` pass a composed message like
-            ``f"{op_name}: retries exhausted"``; the post-settlement
-            side passes a free-form message describing the receipt
-            failure.
+        :param reason: complete reason string for the FE row.
         """
         store = self.read()
         errors = store.setdefault("withdrawal_errors", [])

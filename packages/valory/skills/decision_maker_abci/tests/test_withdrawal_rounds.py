@@ -513,13 +513,7 @@ class TestPolymarketWithdrawBehaviourSellLoop:
         assert captured_sleep == []
 
     def test_pre_existing_errors_dont_taint_clean_sweep(self, tmp_path: Path) -> None:
-        """Stale errors from a prior sweep must not flip a clean sweep to errored.
-
-        When the agent re-enters the withdraw round automatically (because
-        flag stays True after an ``errored`` sweep), prior fills/errors
-        persist on disk. The behaviour resets the errors at the start so the
-        end state reflects this sweep's outcome, and keeps the fills, which
-        accumulate over the withdrawal.
+        """Stale errors from a prior sweep must not flip a clean sweep; its fills stay.
 
         :param tmp_path: pytest-supplied tmp directory used as the store path.
         """
@@ -3885,3 +3879,14 @@ class TestPolymarketUnlistedPositions:
 
         assert _read_store(tmp_path)["withdrawal_state"] == "errored"
         assert behaviour.context.state.withdrawal_unsold_positions == {TOK_A}
+
+    def test_failed_sale_outranks_an_unlisted_position(self, tmp_path: Path) -> None:
+        """A failed sale ends ``errored`` even while another position is not listed."""
+        _seed_store(tmp_path, withdrawal_state="selling")
+
+        behaviour = self._sell(
+            tmp_path, moved=[TOK_A, TOK_B], listed=[TOK_A], filled=0.0
+        )
+
+        assert _read_store(tmp_path)["withdrawal_state"] == "errored"
+        assert behaviour.context.state.withdrawal_unsold_positions == {TOK_A, TOK_B}

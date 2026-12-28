@@ -118,11 +118,14 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
         return payload
 
     def _note_position_move(self, sweep_response: Any) -> None:
-        """Remember an accepted sweep, so a withdrawal check waits for it to be listed.
+        """Remember a sweep, so a withdrawal check waits for it to be listed.
+
+        A failed request counts too: the relayer may have accepted the sweep.
 
         :param sweep_response: the connection's response to a ``SWEEP_DW``.
         """
-        if isinstance(sweep_response, dict) and sweep_response.get("swept"):
+        is_unknown = not isinstance(sweep_response, dict) or "error" in sweep_response
+        if is_unknown or sweep_response.get("swept"):
             self.shared_state.position_move_submitted = True
 
     def _store_path(self) -> Path:
@@ -139,8 +142,6 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
 
     def _write_store(self, store: Dict[str, Any]) -> None:
         """Persist the chatui JSON store."""
-        # Match the existing repo convention (no atomic-write helper —
-        # storage_manager.py, bet_placement.py, etc. all do the same).
         try:
             with open(self._store_path(), "w") as f:
                 json.dump(store, f, indent=4)

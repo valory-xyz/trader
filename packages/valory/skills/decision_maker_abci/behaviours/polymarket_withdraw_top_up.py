@@ -62,9 +62,7 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketDepositWalletBehaviour):
     with one ``safeBatchTransferFrom`` per ledger (V1 on the CTF, V2 on
     PositionManager) moving every sellable position to the DW so the loop's
     DW-funded FAK sells have the shares to sell. When nothing is sellable the
-    round short-circuits to ``WITHDRAWAL_DONE``, and the withdrawal is
-    ``complete`` only if the DW holds nothing either and no move between the two
-    wallets was submitted since the last check.
+    round short-circuits to ``WITHDRAWAL_DONE``.
     """
 
     matching_round = PolymarketWithdrawTopUpRound
@@ -101,6 +99,10 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketDepositWalletBehaviour):
             try:
                 size = float(position.get("size") or 0.0)
             except (TypeError, ValueError):
+                self.context.logger.warning(
+                    f"Skipping position {asset!r} with unreadable size "
+                    f"{position.get('size')!r}."
+                )
                 continue
             amount = int(round(size * CTF_DECIMAL_FACTOR))
             ledger = self.params.polymarket_ctf_address
@@ -158,7 +160,7 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketDepositWalletBehaviour):
 
         sellable = yield from self._fetch_sellable()
         if sellable is None:
-            self._handle_failed_read()
+            self._handle_failed_read("Safe")
             return
         if not sellable:
             yield from self._finish_without_selling(dw_address)
@@ -205,11 +207,17 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketDepositWalletBehaviour):
         """Return whether an earlier check already finished the withdrawal."""
         return self._read_store().get("withdrawal_state") == WITHDRAWAL_STATE_COMPLETE
 
-    def _handle_failed_read(self) -> None:
-        """Retry a failed positions read, or leave a finished withdrawal's to the next cycle."""
-        self.context.logger.warning("Failed to fetch positions for withdrawal.")
-        event = Event.WITHDRAWAL_DONE if self._is_complete() else Event.NONE
-        self._set_payload(event, None)
+    def _handle_failed_read(self, wallet: str) -> None:
+        """Retry a failed positions read, or leave a finished withdrawal's to the next cycle.
+
+        :param wallet: the name of the wallet that could not be read.
+        """
+        is_complete = self._is_complete()
+        outcome = "keeping the finished result" if is_complete else "retrying"
+        self.context.logger.warning(
+            f"Failed to fetch the {wallet}'s positions for withdrawal; {outcome}."
+        )
+        self._set_payload(Event.WITHDRAWAL_DONE if is_complete else Event.NONE, None)
 
     def _finish_without_selling(self, dw_address: str) -> Generator[None, None, None]:
         """End a check that found nothing in the Safe, completing the withdrawal if it can.
@@ -219,7 +227,7 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketDepositWalletBehaviour):
         """
         in_deposit_wallet = yield from self._fetch_sellable(dw_address)
         if in_deposit_wallet is None:
-            self._handle_failed_read()
+            self._handle_failed_read("DepositWallet")
             return
 
         was_moved = self.shared_state.position_move_submitted

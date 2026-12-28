@@ -66,6 +66,7 @@ class PolymarketSweepBehaviour(PolymarketDepositWalletBehaviour):
             {"dw_address": dw_address, "token_ids": self._position_token_ids()},
         )
 
+        self._note_position_move(response)
         if response is None:
             self.context.logger.warning(
                 "DepositWallet sweep failed; looping until the next pass."
@@ -73,7 +74,6 @@ class PolymarketSweepBehaviour(PolymarketDepositWalletBehaviour):
             self._set_payload(Event.NONE)
             return
 
-        self._note_position_move(response)
         self.context.logger.info(f"DepositWallet sweep result: {response}")
         self._set_payload(Event.DONE)
 

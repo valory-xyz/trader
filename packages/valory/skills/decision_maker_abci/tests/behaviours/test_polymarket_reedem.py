@@ -21,6 +21,7 @@
 
 import json
 from io import StringIO
+from typing import Optional
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -332,12 +333,14 @@ class TestFetchRedeemablePositions:
 DW_ADDRESS = "0xDepositWallet"
 
 
-@pytest.mark.parametrize("swept", [True, False])
-def test_accepted_dw_sweep_counts_as_a_move(swept: bool) -> None:
-    """A withdrawal check waits after a sweep the relayer accepted, not after an empty one."""
-    behaviour, _ = _sweep_dw([{"asset": "11"}], [], {"swept": swept})
+@pytest.mark.parametrize(
+    "reply,is_move", [({"swept": True}, True), ({"swept": False}, False), (None, True)]
+)
+def test_dw_sweep_counts_as_a_move(reply: Optional[dict], is_move: bool) -> None:
+    """A withdrawal check waits after a sweep that was or may have been accepted."""
+    behaviour, _ = _sweep_dw([{"asset": "11"}], [], reply)
 
-    assert behaviour.context.state.position_move_submitted is swept
+    assert behaviour.context.state.position_move_submitted is is_move
 
 
 def _sweep_dw(*responses):  # type: ignore[no-untyped-def]

@@ -85,8 +85,9 @@ class TestPolymarketSweepBehaviour:
         assert behaviour.context.state.position_move_submitted is True
 
     def test_sweep_failure_emits_none(self) -> None:
-        """A failed sweep (no response) emits the NONE event (loop)."""
+        """A failed sweep loops, and counts as a move since it may have been accepted."""
         behaviour = _make_behaviour()
+        behaviour.context.state.position_move_submitted = False
         behaviour.do_connection_request = lambda m, d: ((yield) or None)  # type: ignore[method-assign]
         with patch.object(
             PolymarketSweepBehaviour,
@@ -96,6 +97,7 @@ class TestPolymarketSweepBehaviour:
         ):
             payload = _drive(behaviour)
         assert payload.event == Event.NONE.value
+        assert behaviour.context.state.position_move_submitted is True
 
     def test_sweep_error_response_emits_none(self) -> None:
         """An error response emits the NONE event."""

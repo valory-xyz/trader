@@ -110,7 +110,7 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
          ``fpmmTrades`` (FPMM metadata) — top-level retries.
       3. Filter via :func:`get_withdrawable_positions` (OPEN bucket only).
          A Safe with trades and no position rows is not indexed yet, so
-         this is a failed read (see below).
+         this is a failed read (:meth:`_failed_read_payload`).
       4. Per position: size the sell via marginal-price + calcSellAmount
          halve-retry, drop on revert or sizing exhaustion.
       5. If nothing sellable: persist ``complete`` (or ``errored``), emit
@@ -119,9 +119,6 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
       6. Else: persist ``selling``, build the (setApprovalForAll, sell)*N
          multisend, compute the Safe tx hash, emit ``PREPARE_TX`` to route
          through tx settlement and on to ``PostOmenWithdrawRound``.
-
-    A failed read persists ``errored``, unless the withdrawal is already
-    ``complete``: then its result stays and the next cycle checks again.
     """
 
     matching_round = OmenWithdrawRound

@@ -263,12 +263,10 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         # The positions a builder redeem was sent for, by condition id, until
         # the positions API stops listing them as redeemable.
         self.polymarket_builder_redeems_pending: Dict[str, List[Dict[str, Any]]] = {}
-        # Withdrawal mode lasts until a restart, re-running the sweep each
-        # cycle; only its first result is the withdrawal the user asked for.
+        # Whether this withdrawal's one feed card was written; later sweeps
+        # update the result but add no card.
         self.positions_sold_recorded: bool = False
-        # Whether the relayer accepted, or the agent prepared, a move between the
-        # Safe and the DepositWallet since the last withdrawal check. The positions
-        # API can list the moved positions in neither wallet for a while.
+        # The positions API can list just-moved positions in neither wallet for a while.
         self.position_move_submitted: bool = False
         # Token ids the withdrawal has moved for selling and not sold yet.
         self.withdrawal_unsold_positions: FrozenSet[str] = frozenset()

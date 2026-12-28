@@ -349,13 +349,14 @@ class TestWithdrawalResult:
     """What a check that runs before the sell step does to the withdrawal's result."""
 
     @staticmethod
-    def _check(tmp_path, *, safe=(), dw=(), moved=False, **store):  # type: ignore[no-untyped-def]
+    def _check(tmp_path, *, safe=(), dw=(), moved=False, unsold=(), **store):  # type: ignore[no-untyped-def]
         """Run one check; ``safe`` and ``dw`` are each wallet's read, None if it fails."""
         path = tmp_path / CHATUI_PARAM_STORE
         if store:
             path.write_text(json.dumps(store))
         behaviour = _make_behaviour(tmp_path)
         behaviour.context.state.position_move_submitted = moved
+        behaviour.context.state.withdrawal_unsold_positions = frozenset(unsold)
         behaviour._record_feed_event = MagicMock()  # type: ignore[method-assign]
         behaviour._build_multisend_data = lambda: _ok()  # type: ignore[method-assign]
         behaviour._build_multisend_safe_tx_hash = lambda: _ok()  # type: ignore[method-assign]
@@ -377,20 +378,22 @@ class TestWithdrawalResult:
 
     def test_both_wallets_empty_completes(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """Nothing to sell and no recent move finishes the withdrawal, with no fills."""
-        event, store, _ = self._check(
-            tmp_path, withdrawal_state="armed", withdrawal_fills=[]
+        event, store, shared = self._check(
+            tmp_path, unsold={"8"}, withdrawal_state="armed", withdrawal_fills=[]
         )
         assert event == Event.WITHDRAWAL_DONE.value
         assert store["withdrawal_state"] == "complete"
         assert store["withdrawal_fills"] == []
+        assert shared.withdrawal_unsold_positions == frozenset()
 
     def test_position_left_in_deposit_wallet_is_not_complete(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """Positions only in the DepositWallet leave the status as it is."""
-        event, store, _ = self._check(
-            tmp_path, dw=[_POSITION], withdrawal_state="armed"
+        event, store, shared = self._check(
+            tmp_path, dw=[_POSITION], unsold={"123"}, withdrawal_state="armed"
         )
         assert event == Event.WITHDRAWAL_DONE.value
         assert store == {"withdrawal_state": "armed"}
+        assert shared.withdrawal_unsold_positions == {"123"}
 
     @pytest.mark.parametrize("state", ["armed", "selling", "errored"])
     def test_recent_move_defers_to_the_next_check(self, tmp_path, state) -> None:  # type: ignore[no-untyped-def]
@@ -440,11 +443,14 @@ class TestWithdrawalResult:
         event, store, shared = self._check(
             tmp_path,
             safe=[_POSITION],
+            unsold={"77"},
             withdrawal_state="complete",
             withdrawal_fills=[_FILL],
+            withdrawal_errors=[_ERROR],
         )
         assert event == Event.PREPARE_TX.value
         assert store["withdrawal_state"] == "selling"
         assert store["withdrawal_fills"] == [_FILL]
+        assert store["withdrawal_errors"] == []
         assert shared.position_move_submitted is True
-        assert shared.withdrawal_unsold_positions == {"123"}
+        assert shared.withdrawal_unsold_positions == {"77", "123"}
