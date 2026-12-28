@@ -25,13 +25,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from packages.valory.skills.chatui_abci.models import (
+    RowsKey,
     WITHDRAWAL_STATE_COMPLETE,
     WITHDRAWAL_STATE_ERRORED,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
     ERRORS_KEY,
     FILLS_KEY,
-    RowsKey,
     TOP_LEVEL_ERROR_TOKEN_ID,
     WithdrawalStore,
 )

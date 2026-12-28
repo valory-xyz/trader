@@ -27,9 +27,11 @@ from typing import Any, Dict, List, Literal, Optional
 from packages.valory.skills.agent_performance_summary_abci.models import (
     write_json_atomically,
 )
-from packages.valory.skills.chatui_abci.models import WITHDRAWAL_STATE_COMPLETE
+from packages.valory.skills.chatui_abci.models import (
+    RowsKey,
+    WITHDRAWAL_STATE_COMPLETE,
+)
 
-RowsKey = Literal["withdrawal_fills", "withdrawal_errors"]
 FILLS_KEY: Literal["withdrawal_fills"] = "withdrawal_fills"
 ERRORS_KEY: Literal["withdrawal_errors"] = "withdrawal_errors"
 STATE_KEY = "withdrawal_state"

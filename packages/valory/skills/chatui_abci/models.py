@@ -27,7 +27,17 @@ import time
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Tuple, Type
+from typing import (
+    Any,
+    Dict,
+    FrozenSet,
+    List,
+    Literal,
+    NamedTuple,
+    Optional,
+    Tuple,
+    Type,
+)
 
 from aea.skills.base import SkillContext
 
@@ -59,6 +69,8 @@ ANSWERING_TIMEOUT_SECONDS = 300
 
 FILE_READ_MODE = "r"
 
+# The settings that hold the withdrawal's rows.
+RowsKey = Literal["withdrawal_fills", "withdrawal_errors"]
 WITHDRAWAL_STATE_IDLE = "idle"
 WITHDRAWAL_STATE_ARMED = "armed"
 WITHDRAWAL_STATE_SELLING = "selling"

@@ -64,10 +64,8 @@ from packages.valory.skills.agent_performance_summary_abci.feed import Field
 from packages.valory.skills.agent_performance_summary_abci.models import (
     AgentPerformanceSummaryParams,
 )
+from packages.valory.skills.chatui_abci.models import RowsKey
 from packages.valory.skills.chatui_abci.models import SharedState as ChatUISharedState
-from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
-    RowsKey,
-)
 from packages.valory.skills.decision_maker_abci.policy import EGreedyPolicy
 from packages.valory.skills.decision_maker_abci.redeem_info import (
     INVALID_MARKET_ANSWER,

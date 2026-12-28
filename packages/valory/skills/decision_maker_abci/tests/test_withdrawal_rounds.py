@@ -3911,6 +3911,22 @@ class TestOmenWithdrawalResult:
 
         assert [position.balance for position in batches] == [7]
 
+    @pytest.mark.parametrize("state", ["complete", "errored"])
+    def test_unreadable_errors_keep_the_result(
+        self, tmp_path: Path, state: str
+    ) -> None:
+        """One failed read must not turn a finished withdrawal into a failed one."""
+        _seed_store(tmp_path, withdrawal_state=state)
+        before = _read_store(tmp_path)
+        logger = MagicMock()
+        with patch.object(OmenWithdrawalStore, "has_errors", return_value=True):
+            payload, _ = _omen_sweep(
+                tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION, held=0, logger=logger
+            )
+        assert payload.event == Event.WITHDRAWAL_DONE.value
+        assert _read_store(tmp_path) == before
+        assert "result unchanged" in str(logger.warning.call_args)
+
     def test_sold_position_does_not_hide_the_next(self, tmp_path: Path) -> None:
         """Only the position that is still held is sold."""
         _seed_store(tmp_path)
@@ -4710,6 +4726,7 @@ class TestPolymarketOrderWithoutOutcome:
             ({"status": "matched", "filled_shares": 0.0, "order_id": "0xo"}, "0xo"),
             ({"status": "matched", "filled_shares": 0.0, "order_id": ""}, None),
             ({"status": "delayed", "filled_shares": 0.0, "order_id": ""}, None),
+            ({"status": "matched", "filled_shares": 9.0, "filled_usdc": 0.0}, None),
         ],
     )
     def test_contradictory_reply_is_not_a_failed_sell(

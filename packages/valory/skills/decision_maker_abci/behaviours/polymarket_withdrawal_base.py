@@ -266,6 +266,11 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         received = sum(size * price for size, price in sells) - sum(
             fill["shares_sold"] * fill["fill_price"] for fill in counted
         )
+        if received < 0:
+            self.context.logger.warning(
+                f"withdrawal: the recorded fills of {token_id} are worth {-received} "
+                f"more than its trades; {unrecorded} recovered shares get the price 0"
+            )
         self._settle(orders, unrecorded, max(received / unrecorded, 0.0))
 
     def _settle(

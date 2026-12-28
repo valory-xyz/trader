@@ -328,6 +328,12 @@ def _order(order_id="0xo", token_id="8", shares=2.0, age=0, since=None):  # type
     return UnresolvedOrder(token_id, shares, since or placed_at, placed_at, order_id)
 
 
+def _trade(size, timestamp, price=0.4, **changes):  # type: ignore[no-untyped-def]
+    """Return a trade that sold ``size`` shares of token 8."""
+    trade = {"asset": "8", "side": "SELL", "size": size, "price": price}
+    return {**trade, "timestamp": timestamp, **changes}
+
+
 @pytest.mark.parametrize("wallet", [pm.V2_SAFE, to_checksum_address(DW)])
 @pytest.mark.parametrize("row", [pm.V1_OPEN, pm.V2_OPEN])
 def test_sold_position_still_listed_keeps_the_result(tmp_path, row, wallet) -> None:  # type: ignore[no-untyped-def]
@@ -520,7 +526,7 @@ class TestWithdrawalResult:
         """Dust counts as nothing to sell, even in a row without an asset."""
         _, store, _, context = self._check(
             tmp_path,
-            safe=[{"asset": "1", "size": 0.001}, {"size": 0.0}],
+            safe=[{"asset": "1", "size": 0.001}, {"size": 0.0}, {"size": 0.01}],
             withdrawal_state="armed",
         )
         assert store["withdrawal_state"] == "complete"
@@ -731,13 +737,12 @@ class TestWithdrawalResult:
     ) -> None:
         """With or without an id, the search ends and records what was sold."""
         order = _order(order_id, age=1000)
-        trade = {"asset": "8", "side": "SELL", "size": sold, "price": 0.4}
         since = order.selling_since
         trades = [
-            {**trade, "timestamp": since},
-            {**trade, "timestamp": since - 5, "size": 9.0},
-            {**trade, "timestamp": since + 5, "size": 9.0, "side": "BUY"},
-            {**trade, "timestamp": since + 5, "size": 9.0, "asset": "7"},
+            _trade(sold, since),
+            _trade(9.0, since - 5),
+            _trade(9.0, since + 5, side="BUY"),
+            _trade(9.0, since + 5, asset="7"),
         ]
         with patch.object(PolymarketWithdrawTopUpBehaviour, "_record_positions_sold"):
             _, store, shared, _ = self._check(
@@ -761,16 +766,7 @@ class TestWithdrawalResult:
         first = _order(None, shares=5.0, age=2000)
         second = _order("0xo", shares=3.0, age=1000)
         since = first.selling_since
-        trades = [
-            {
-                "asset": "8",
-                "side": "SELL",
-                "size": s,
-                "price": p,
-                "timestamp": since + 5,
-            }
-            for s, p in ((2.0, 0.5), (3.0, 0.4))
-        ]
+        trades = [_trade(2.0, since + 5, price=0.5), _trade(3.0, since + 5)]
         fills = [
             {"token_id": "8", "shares_sold": 7.0, "fill_price": 0.1, "ts": since - 1},
             {"token_id": "8", "shares_sold": 2.0, "fill_price": 0.5, "ts": since},
@@ -822,22 +818,19 @@ class TestWithdrawalResult:
             _order(None, shares=5.0, age=2000),
             _order(None, shares=3.0, age=1000),
         ]
-        trade = {"asset": "8", "side": "SELL", "size": sold, "price": 0.4}
         _, _, shared, _ = self._check(
             tmp_path,
             orders=orders,
-            trades=[{**trade, "timestamp": orders[1].placed_at}],
+            trades=[_trade(sold, orders[1].placed_at)],
             unsold={"8"},
             dw=[_POSITION],
             withdrawal_state="errored",
         )
         assert shared.withdrawal_unsold_positions == left
 
-    @pytest.mark.parametrize(
-        "trades", [[], [{"asset": "8", "side": "SELL", "size": 1.0, "price": 0.5}]]
-    )
+    @pytest.mark.parametrize("sizes", [[], [1.0]])
     def test_trades_short_of_the_recorded_fills_decide_nothing(  # type: ignore[no-untyped-def]
-        self, tmp_path, trades
+        self, tmp_path, sizes
     ) -> None:
         """They don't list every sale yet, so the order may have sold too."""
         order = _order(None, age=1000)
@@ -846,7 +839,7 @@ class TestWithdrawalResult:
         _, store, shared, _ = self._check(
             tmp_path,
             orders=[order],
-            trades=[{**trade, "timestamp": order.placed_at} for trade in trades],
+            trades=[_trade(size, order.placed_at) for size in sizes],
             **before,
         )
         assert store == before
@@ -867,11 +860,10 @@ class TestWithdrawalResult:
         """Trades and recorded fills that differ by less than dust are the same sales."""
         order = _order(None, shares=5.0, age=1000)
         fill = {**_FILL, "token_id": "8", "shares_sold": 2.0, "ts": order.placed_at}
-        trade = {"asset": "8", "side": "SELL", "size": listed, "price": 0.5}
         _, store, shared, _ = self._check(
             tmp_path,
             orders=[order],
-            trades=[{**trade, "timestamp": order.placed_at}],
+            trades=[_trade(listed, order.placed_at, price=0.5)],
             withdrawal_state="errored",
             withdrawal_fills=[fill],
             dw=[_POSITION],
@@ -885,16 +877,39 @@ class TestWithdrawalResult:
         """The trades are searched, and the fill is dated, from the sell-off's start."""
         now = int(time.time())
         order = _order(None, since=now - 1060, age=1000)
-        trade = {"asset": "8", "side": "SELL", "size": 2.0, "price": 0.4}
         _, store, _, _ = self._check(
             tmp_path,
             orders=[order],
-            trades=[{**trade, "timestamp": now - 1030}],
+            trades=[_trade(2.0, now - 1030)],
             withdrawal_state="errored",
             dw=[_POSITION],
         )
         (fill,) = store["withdrawal_fills"]
         assert (fill["shares_sold"], fill["ts"]) == (2.0, now - 1060)
+
+    def test_recovered_fill_has_no_negative_price(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Recorded fills worth more than the trades leave nothing for the rest."""
+        order = _order(None, shares=6.0, age=1000)
+        fill = {
+            "token_id": "8",
+            "shares_sold": 5.0,
+            "fill_price": 0.6,
+            "ts": order.placed_at,
+        }
+        _, store, _, context = self._check(
+            tmp_path,
+            orders=[order],
+            trades=[
+                _trade(5.0, order.placed_at, price=0.5),
+                _trade(1.0, order.placed_at, price=0.1),
+            ],
+            withdrawal_state="errored",
+            withdrawal_fills=[fill],
+            dw=[_POSITION],
+        )
+        new = store["withdrawal_fills"][1]
+        assert (new["shares_sold"], new["fill_price"]) == (1.0, 0.0)
+        assert "get the price 0" in str(context.logger.warning.call_args_list)
 
     @pytest.mark.parametrize("age,is_open", [(599, True), (600, False)])
     def test_recent_fill_keeps_an_older_order_open(self, tmp_path, age, is_open) -> None:  # type: ignore[no-untyped-def]
@@ -902,11 +917,10 @@ class TestWithdrawalResult:
         with patch.object(time, "time", return_value=10_000.0):
             order = _order(None, shares=10.0, age=1000)
             fill = {**_FILL, "token_id": "8", "shares_sold": 5.0, "ts": 10_000 - age}
-            trade = {"asset": "8", "side": "SELL", "size": 5.0, "price": 0.4}
             _, _, shared, _ = self._check(
                 tmp_path,
                 orders=[order],
-                trades=[{**trade, "timestamp": order.placed_at}],
+                trades=[_trade(5.0, order.placed_at)],
                 withdrawal_state="errored",
                 withdrawal_fills=[fill],
                 dw=[_POSITION],
@@ -917,11 +931,10 @@ class TestWithdrawalResult:
     def test_non_finite_trade_leaves_the_order_open(self, tmp_path, bad) -> None:  # type: ignore[no-untyped-def]
         """It can't be compared with the recorded fills."""
         order = _order(None, age=1000)
-        trade = {"asset": "8", "side": "SELL", "size": 1.0, "price": 0.4, **bad}
         _, store, shared, context = self._check(
             tmp_path,
             orders=[order],
-            trades=[{**trade, "timestamp": order.placed_at}],
+            trades=[{**_trade(1.0, order.placed_at), **bad}],
             withdrawal_state="errored",
         )
         assert store == {"withdrawal_state": "errored"}
@@ -943,11 +956,10 @@ class TestWithdrawalResult:
         (tmp_path / CHATUI_PARAM_STORE).write_text("{")
         order = _order(None, age=1000)
         behaviour.context.state.polymarket_unresolved_orders = [order]
-        trade = {"asset": "8", "side": "SELL", "size": 2.0, "price": 0.4}
 
         def send(*_):  # type: ignore[no-untyped-def]
             yield
-            return [{**trade, "timestamp": order.placed_at}]
+            return [_trade(2.0, order.placed_at)]
 
         behaviour._send_polymarket_request = send  # type: ignore[method-assign]
         with patch.object(behaviour, "_resolve_deposit_wallet", return_value=DW):

@@ -1455,6 +1455,16 @@ class TestSellPosition:
         assert response == {"error": error}
         conn.client.post_order.assert_not_called()
 
+    @pytest.mark.parametrize("status", ["MATCHED", "DELAYED"])
+    def test_status_is_lower_cased(self, status: str) -> None:
+        """The sell step compares it with the lower-case names."""
+        conn = _make_connection()
+        conn.client.post_order.return_value = {"status": status}
+        response, error = conn._sell_position(
+            token_id="tok123", amount=1.0  # nosec B106
+        )
+        assert (response["status"], error) == (status.lower(), None)
+
     def test_unsent_order_cannot_have_sold(self) -> None:
         """A failure while pricing or signing is a definite one."""
         conn = _make_connection()
@@ -1589,7 +1599,7 @@ class TestSellPosition:
         conn._sell_position(token_id="tok123", amount=20.4)  # nosec B106
 
         assert any(
-            "post_order returned empty response" in str(call.args[0])
+            "tok123: post_order returned empty response" in str(call.args[0])
             for call in conn.logger.error.call_args_list
         )
 
@@ -3246,15 +3256,19 @@ def test_ctf_decimal_factor() -> None:
     assert CTF_DECIMAL_FACTOR == 10**6
 
 
-def test_onchain_read_fails_without_the_chain() -> None:
+@pytest.mark.parametrize("row", [V1_OPEN, V2_OPEN])
+def test_onchain_read_fails_without_the_chain(row: Dict[str, Any]) -> None:
     """An RPC failure is an error, not an empty wallet, and never names the RPC."""
-    with _safe_world(V1_OPEN) as conn:
-        conn.w3.eth.call.side_effect = ConnectionError("https://rpc/v2/KEY")
+    with _safe_world(row) as conn:
+        conn.w3.eth.call.side_effect = requests.HTTPError(
+            "429 for url: https://rpc/v2/KEY", response=MagicMock(status_code=429)
+        )
         positions, error = conn._route_request(
             {"request_type": "fetch_all_positions", "params": {"onchain": True}}
         )
     assert positions == {"error": error}
-    assert error == f"Can't read the balances of {V2_SAFE}: ConnectionError"
+    assert error == f"Can't read the balances of {V2_SAFE}: HTTPError"
+    assert "HTTP status: 429" in str(conn.logger.error.call_args)
     assert "KEY" not in str(conn.logger.mock_calls)
     conn.logger.exception.assert_not_called()
 

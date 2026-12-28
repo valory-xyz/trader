@@ -25,6 +25,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from packages.valory.skills.chatui_abci.models import RowsKey
 from packages.valory.skills.decision_maker_abci.behaviours.omen_withdraw import (
     OmenWithdrawBehaviour,
 )
@@ -34,9 +35,6 @@ from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_store
 )
 from packages.valory.skills.decision_maker_abci.behaviours.post_omen_withdraw import (
     PostOmenWithdrawBehaviour,
-)
-from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
-    RowsKey,
 )
 from packages.valory.skills.market_manager_abci.graph_tooling.utils import (
     WithdrawablePosition,

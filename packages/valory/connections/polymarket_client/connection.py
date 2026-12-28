@@ -24,6 +24,7 @@ import contextlib
 import dataclasses
 import json
 import time
+import traceback
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from functools import cached_property
@@ -1801,6 +1802,19 @@ class PolymarketClientConnection(BaseSyncConnection):
         except (KeyError, TypeError, ValueError):
             return True
 
+    def _log_rpc_error(self, message: str, e: Exception) -> str:
+        """Log an RPC failure without its text, which can contain the RPC's API key.
+
+        :param message: what failed.
+        :param e: the exception.
+        :return: the message with the exception's type.
+        """
+        error = f"{message}: {type(e).__name__}"
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        frames = "".join(traceback.format_tb(e.__traceback__))
+        self.logger.error(f"{error} (HTTP status: {status})\n{frames}")
+        return error
+
     def _select_positions(
         self,
         rows: List[Dict[str, Any]],
@@ -1838,9 +1852,12 @@ class PolymarketClientConnection(BaseSyncConnection):
             error_msg = f"No matching module in {DATA_API_TOKENS_URL}: {unknown}"
             self.logger.error(error_msg)
             return None, error_msg
-        balances = self._erc1155_balance_of_batch(
-            self.position_manager, holder, [int(r["token_id"]) for r, _ in v2]
-        )
+        try:
+            balances = self._erc1155_balance_of_batch(
+                self.position_manager, holder, [int(r["token_id"]) for r, _ in v2]
+            )
+        except Exception as e:  # pylint: disable=broad-except
+            return None, self._log_rpc_error(f"Can't read the balances of {holder}", e)
         for (_, position), balance in zip(v2, balances, strict=True):
             position[V2_BALANCE_KEY] = balance
         return positions, None
@@ -1960,12 +1977,9 @@ class PolymarketClientConnection(BaseSyncConnection):
             try:
                 positions = self._held_positions(positions or [], params["user"])
             except Exception as e:  # pylint: disable=broad-except
-                # The exception's text can contain the RPC address and its API key.
-                error = (
-                    f"Can't read the balances of {params['user']}: {type(e).__name__}"
+                return None, self._log_rpc_error(
+                    f"Can't read the balances of {params['user']}", e
                 )
-                self.logger.error(error)
-                return None, error
         self.logger.info(
             f"Fetched total of {len(positions)} positions for {params['user']}"
         )
@@ -2396,9 +2410,9 @@ class PolymarketClientConnection(BaseSyncConnection):
                 return {"swept": False, "amount": 0, "transaction_id": None}, None
             nonce = self._dw_nonce(dw)
         except Exception as e:  # pylint: disable=broad-except  # nothing was sent
-            # The exception's text can contain the RPC address and its API key.
-            error = f"sweep_dw of {target_dw} failed before sending: {type(e).__name__}"
-            self.logger.error(error)
+            error = self._log_rpc_error(
+                f"sweep_dw of {target_dw} failed before sending", e
+            )
             return {"error": error}, error
         try:
             tx_id = self.relayer_proxy.exec_wallet_batch(dw, nonce, calls)

@@ -175,7 +175,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             return self._failed_sweep_payload("position balances: retries exhausted")
         if not sellable:
             self.context.logger.info("omen withdrawal: no sellable positions found")
-            return self._short_circuit_payload(errored=self._store.has_errors())
+            return self._nothing_to_sell_payload()
 
         sellable.sort(key=lambda p: (p.fpmm_address.lower(), p.outcome_index))
         self.context.logger.info(
@@ -205,7 +205,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             self.context.logger.info(
                 "omen withdrawal: all positions filtered out (dust or sizing)"
             )
-            return self._short_circuit_payload(errored=self._store.has_errors())
+            return self._nothing_to_sell_payload()
 
         if unread_sales:
             # Their fills still have to pass the planned-market filter.
@@ -249,6 +249,16 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             return self._withdrawal_done_payload()
         self._store.record_top_level_error(reason)
         return self._short_circuit_payload(errored=True)
+
+    def _nothing_to_sell_payload(self) -> OmenWithdrawalPayload:
+        """End a sweep with nothing to sell; unreadable errors leave the result as it is."""
+        errored = self._store.has_errors()
+        if errored and not self._store.errors():
+            self.context.logger.warning(
+                "omen withdrawal: can't read the recorded errors; result unchanged"
+            )
+            return self._withdrawal_done_payload()
+        return self._short_circuit_payload(errored)
 
     def _short_circuit_payload(self, errored: bool) -> OmenWithdrawalPayload:
         """Persist terminal state and build the ``WITHDRAWAL_DONE`` payload.

@@ -28,6 +28,10 @@ from packages.valory.connections.polymarket_client.request_types import (
     RequestType,
 )
 from packages.valory.skills.chatui_abci.models import WITHDRAWAL_STATE_SELLING
+from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
+    POST_STATUS_DELAYED,
+    POST_STATUS_MATCHED,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
     DUST_EPSILON,
     PolymarketWithdrawalBaseBehaviour,
@@ -61,7 +65,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
     1. Persist ``selling`` to the JSON store.
     2. Refresh CLOB balance/allowance (top-level retry).
     3. Fetch unredeemable positions (top-level retry).
-    4. Filter to sellable shares (size > epsilon, has a token id).
+    4. Filter to sellable shares (size > epsilon, numeric token id).
     5. Per position: FAK sell, retry on partial / SDK errors (per-position retry);
        an order whose outcome is unknown stops the position.
     6. Append fill / error records as they happen.
@@ -340,14 +344,16 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             if response is None or response.get(OUTCOME_UNKNOWN):
                 # It may have sold, so another order could sell the shares twice.
                 resp, stop_reason = None, f"order outcome unknown: {last_error}"
-            elif response.get("status") == "delayed" and response.get("order_id"):
+            elif response.get("status") == POST_STATUS_DELAYED and response.get(
+                "order_id"
+            ):
                 order.order_id = response["order_id"]
                 resp, stop_reason = yield from self._resolve_delayed_order(
                     order.order_id, token_id
                 )
-            elif response.get("status") == "delayed" or (
-                response.get("status") == "matched"
-                and not response.get("filled_shares")
+            elif response.get("status") == POST_STATUS_DELAYED or (
+                response.get("status") == POST_STATUS_MATCHED
+                and not (response.get("filled_shares") and response.get("filled_usdc"))
             ):
                 order.order_id = response.get("order_id") or None
                 self.context.logger.error(

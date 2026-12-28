@@ -41,6 +41,9 @@ from packages.valory.skills.decision_maker_abci.states.check_benchmarking import
 )
 
 DEPOSIT_WALLET_STORE = "deposit_wallet.json"
+# ``post_order``'s statuses for an order matched on the spot, or still being matched.
+POST_STATUS_MATCHED = "matched"
+POST_STATUS_DELAYED = "delayed"
 # get_order returns ORDER_STATUS_* enum strings (different vocabulary than
 # post_order's lowercase ``matched``/``delayed``/``unmatched``). LIVE is the
 # only non-terminal value; everything else means we can stop polling.
