@@ -760,6 +760,31 @@ class TestWithdrawalFieldsMigration:
         assert state._chatui_config.withdrawal_fills == []
         assert state._chatui_config.withdrawal_errors == []
 
+    def test_store_with_planned_fpmms_keeps_the_user_settings(self) -> None:
+        """The markets an Omen sweep saved must not reset the user's settings."""
+        settings = {
+            "trading_strategy": "user-strategy",
+            "initial_trading_strategy": DEFAULT_TRADING_STRATEGY,
+            "allowed_tools": ["tool-a"],
+            "fixed_bet_size": DEFAULT_MIN_BET_SIZE + 1,
+            "max_bet_size": DEFAULT_MAX_BET_SIZE + 1,
+        }
+        state = _make_shared_state(
+            {
+                **settings,
+                "withdrawal_mode": True,
+                "withdrawal_state": WITHDRAWAL_STATE_COMPLETE,
+                "planned_fpmms": ["0xfpmm"],
+            }
+        )
+        with patch.object(BaseSharedState, "setup", return_value=None):
+            state.setup()
+
+        persisted: dict = state._set_json_store.call_args[0][0]  # type: ignore[attr-defined]
+        assert {key: persisted[key] for key in settings} == settings
+        assert persisted["planned_fpmms"] == ["0xfpmm"]
+        assert persisted["withdrawal_mode"] is False
+
     def test_first_persist_writes_withdrawal_keys(self) -> None:
         """After load with no withdrawal keys, the persisted JSON includes them."""
         state = _make_shared_state({})
