@@ -790,7 +790,7 @@ class TestWithdrawalFieldsMigration:
     def test_empty_planned_fpmms_is_not_saved(
         self, withdrawal_mode: bool, stored: Dict[str, Any]
     ) -> None:
-        """No boot-time save may add a key that the previous release rejects."""
+        """No boot-time save may add a key that releases without it reject."""
         state = _make_shared_state({**stored, "withdrawal_mode": withdrawal_mode})
         with patch.object(BaseSharedState, "setup", return_value=None):
             state.setup()
