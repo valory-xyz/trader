@@ -9,17 +9,17 @@
         "contract/valory/deposit_wallet/0.1.0": "bafybeiba74oz5wxq3kxtdksngv3qgl4vbynprcimsnriqfk6h5puecbtxq",
         "connection/valory/polymarket_client/0.1.0": "bafybeifymi3mi65bxodb7q2pmvcknfes5wgtv6hvfsvzpbcx3seesk2h7u",
         "skill/valory/market_manager_abci/0.1.0": "bafybeido5vtqkvdpjf7ns7w6zoadv6m2bxqa4htsz5ol34r47dhydgcbqi",
-        "skill/valory/decision_maker_abci/0.1.0": "bafybeibbdfvz2n4yju6x56n7yxrnyrkcwyv75oawmzst7shkkzageian7y",
-        "skill/valory/trader_abci/0.1.0": "bafybeialjvnjxtbpzdwabbbpg7f2er7pxiilrwqhxgds6iz7ptgkjfq32y",
-        "skill/valory/tx_settlement_multiplexer_abci/0.1.0": "bafybeifgygjdfj3nzuxwkm5zp2zl2hxwqv434vafujwtqiyboyejxiqclm",
+        "skill/valory/decision_maker_abci/0.1.0": "bafybeieed4y5rajssyt2n22oths2c2tb2xaxolbbdpqx3s2xpa7oihdb2e",
+        "skill/valory/trader_abci/0.1.0": "bafybeie6olle6wz34dp3ygs2cvrno3fr2ym2o5zh5frm4phfoilldc4c7a",
+        "skill/valory/tx_settlement_multiplexer_abci/0.1.0": "bafybeibij3arg6yi3wj46roanp42hth7fax6jqyhre6ly27mwrjkotqaxy",
         "skill/valory/staking_abci/0.1.0": "bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi",
         "skill/valory/agent_topup_abci/0.1.0": "bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a",
         "skill/valory/agent_performance_summary_abci/0.1.0": "bafybeiaafi3puppl5hrkuu5b3ileznmg4cfmk3mknkf56mgc2gy6twgcl4",
         "skill/valory/check_stop_trading_abci/0.1.0": "bafybeie66b55a2b6rnhmxlqh6g3a5eb6rr3nka4fpkus362x2iris6xhjm",
         "skill/valory/chatui_abci/0.1.0": "bafybeia3zle33ewnbhk4zh4sqa3v2zcsxuoxz2fppeu3lfneczjthdmmhu",
-        "agent/valory/trader/0.1.0": "bafybeicdgroilphmpm3f5tkxm53w4l5vjw2fhegtecn2tanvdlowna2pl4",
-        "service/valory/trader_pearl/0.1.0": "bafybeibcdbbq63zrfqkqrxlp5sfw22zmsl7kozgcdpuz3hvwn7xdpabpri",
-        "service/valory/polymarket_trader/0.1.0": "bafybeicvexqssu3cmkikvomcunbt5k4wdvyjpbofz7k4qja2bim2mehdqa"
+        "agent/valory/trader/0.1.0": "bafybeiekqxmq2udesido7we3qpxzvxxktgqtqrri3gk3zwvlon4adqkg4e",
+        "service/valory/trader_pearl/0.1.0": "bafybeih66cn6kxbbhwyolb3m5jza5ne2upa3gu4efiniqvenji7nlachzm",
+        "service/valory/polymarket_trader/0.1.0": "bafybeicmfnn45gqsicsbq22cntjslwa3dir2qrq4smymt7ata727tc2uti"
     },
     "third_party": {
         "protocol/valory/acn_data_share/0.1.0": "bafybeieqisfr6lhaaesq37lk7vyaxza2h6nucshksgyo2djqfyf2saqo4i",

@@ -4740,10 +4740,10 @@ class TestPolymarketOrderWithoutOutcome:
     _SOLD_6 = {"status": "matched", "filled_shares": 6.0, "filled_usdc": 3.0}
 
     @staticmethod
-    def _ended(sold: int) -> Dict[str, str]:
+    def _ended(sold: int, status: str = "ORDER_STATUS_MATCHED") -> Dict[str, str]:
         """Return the lookup reply of an order that ended after selling these shares."""
         return {
-            "status": "ORDER_STATUS_MATCHED",
+            "status": status,
             "size_matched": str(sold * 10**6),
             "price": "0.5",
         }
@@ -4787,7 +4787,7 @@ class TestPolymarketOrderWithoutOutcome:
         self, tmp_path: Path
     ) -> None:
         """The lookup contradicts itself, so the shares are not offered again."""
-        ended = {"status": "ORDER_STATUS_MATCHED", "size_matched": "0", "price": "0.5"}
+        ended = self._ended(0)
         behaviour, sale, sent = self._start(tmp_path, [self._DELAYED] * 3, [ended])
         list(sale)
         sells = [
@@ -4978,11 +4978,13 @@ class TestPolymarketOrderWithoutOutcome:
         assert store["withdrawal_state"] == state
         assert behaviour.context.state.polymarket_unanswered_sells == unanswered
 
-    def test_timeout_keeps_the_shares_of_an_open_order(self, tmp_path: Path) -> None:
-        """They are noted before the sell is sent, not only after its reply."""
+    def test_timeout_keeps_the_shares_of_open_orders(self, tmp_path: Path) -> None:
+        """They are noted before the sell is sent; orders can cover the same shares."""
         behaviour, sale, _ = self._start(tmp_path, [])
-        order = UnresolvedOrder(TOK_A, 12.0, "0xo", 12.0)
-        behaviour.context.state.polymarket_unresolved_orders = [order]
+        behaviour.context.state.polymarket_unresolved_orders = [
+            UnresolvedOrder(TOK_A, 10.0, "0xo", 10.0),
+            UnresolvedOrder(TOK_A, 12.0, "0xp", 12.0),
+        ]
         next(sale)
         sale.close()
         assert behaviour.context.state.polymarket_unanswered_sells == {TOK_A: 12.0}
@@ -5128,8 +5130,7 @@ class TestPolymarketOrderWithoutOutcome:
         self, tmp_path: Path, status: str, matched: int, left: List[float]
     ) -> None:
         """A permanent status, or a timeout before the retry, keeps what was sold."""
-        size_matched = str(matched * 10**6)
-        ended = {"status": status, "size_matched": size_matched, "price": "0.5"}
+        ended = self._ended(matched, status)
         behaviour, sale, _ = self._start(tmp_path, [self._DELAYED], [ended])
         for _ in range(4):  # sell, first poll's sleep and lookup, then the outcome
             next(sale, None)
