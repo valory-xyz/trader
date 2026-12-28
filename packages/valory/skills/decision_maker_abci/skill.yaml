@@ -51,7 +51,7 @@ fingerprint:
   handlers.py: bafybeificxuzivwb5nxcunjzampluwkxnxhmrjjjmadooq2lf4brr36h7a
   io_/__init__.py: bafybeifxgmmwjqzezzn3e6keh2bfo4cyo7y5dq2ept3stfmgglbrzfl5rq
   io_/loader.py: bafybeidxedelj7gmprur3oriwdinxjnutroxttt5ltnhi6uglhxfawzgmq
-  models.py: bafybeieky7wjmj5a4ym47kkpnhosd4m4v6tkls7hpkszgque2euhb2p7uy
+  models.py: bafybeic4fcz6sgbxbkwsepaaxrq4fxw4ukkhu6xibm2gl7q3nyrkoewd4m
   payloads.py: bafybeie4knecscknqwmm2hneiwtqojgacssfi25sslzrfht7qpjzmhiory
   policy.py: bafybeigiczejrlln5jnumrjsowbzq5ibcavox56mfsyf2dfv7hvfdjow6i
   redeem_info.py: bafybeihssy2mx3z5pcxpkyt3y265futflpihd3boa5l6qkwrjvyjtee4f4
@@ -153,7 +153,7 @@ fingerprint:
   tests/test_rounds.py: bafybeih3vltq6l6mvdi5ospwebc6fpppfscdjjkzrjazciq3xr5hofk5kq
   tests/test_score_gated_tags.py: bafybeielv22mt3epe5isbjml7kknye36tw4cifm6xb776m7pzww5mcl72i
   tests/test_strategy_pointer_consistency.py: bafybeibeotb6wxwkn66tv4vadwgg5jqdx26m24hqrbs5is4ueyh7r6z5u4
-  tests/test_withdrawal_rounds.py: bafybeiempy2zjqgkwe7lfbzrpupx7un3sji4nwkz2ukdauncyg7itrflom
+  tests/test_withdrawal_rounds.py: bafybeieo2jzmpw7m3hp6a6rbhgneapasa56kkltr5x4wzifduk3panqx6u
   tests/utils/__init__.py: bafybeifksn3c47zjmxyxcppflnmy3oezqa6ikjqejgfj6uewclbrca7ety
   tests/utils/test_general.py: bafybeihlviccbs5276hft722hmoejz4sg7sct2sexn7tfjwvpxnnypun3i
   tests/utils/test_scaling.py: bafybeigezaswd7tmhpp2y6ntlwgbp5paxaqahhlgjylgqat2ieq2lw54t4

@@ -247,8 +247,7 @@ class UnresolvedOrder:
     token_id: str
     shares: float
     order_id: str
-    # How many of the token's shares may be sold without a recorded fill, by this
-    # order or by those sent before it.
+    # Shares that this order or earlier sells may have sold without a recorded fill.
     unrecorded: float
 
 

@@ -4739,6 +4739,15 @@ class TestPolymarketOrderWithoutOutcome:
     _DELAYED = {"status": "delayed", "order_id": "0xo"}
     _SOLD_6 = {"status": "matched", "filled_shares": 6.0, "filled_usdc": 3.0}
 
+    @staticmethod
+    def _ended(sold: int) -> Dict[str, str]:
+        """Return the lookup reply of an order that ended after selling these shares."""
+        return {
+            "status": "ORDER_STATUS_MATCHED",
+            "size_matched": str(sold * 10**6),
+            "price": "0.5",
+        }
+
     def test_only_the_shares_of_the_open_order_are_kept(self, tmp_path: Path) -> None:
         """An earlier partial fill is not part of the order that stays open."""
         behaviour, sale, _ = self._start(
@@ -4928,8 +4937,11 @@ class TestPolymarketOrderWithoutOutcome:
             # The order sold only after the same shares were offered again.
             ([10.0, 10.0], [_DELAYED, None], 10, "complete", {}),
             ([10.0, 10.0, 6.0], [_DELAYED, None, _SOLD_6], 4, "complete", {}),
+            # A recorded fill between the two sells leaves only 4 shares open.
+            ([10.0, 10.0, 4.0], [_DELAYED, _SOLD_6, None], 4, "complete", {}),
             # Without an unanswered sell, what the order did not sell is no concern.
             ([10.0], [_DELAYED], 4, "complete", {}),
+            ([10.0, 10.0], [_DELAYED, {"error": "no match"}], 4, "complete", {}),
         ],
     )
     def test_late_fill_of_an_order_beside_an_unanswered_sell(
@@ -4948,15 +4960,10 @@ class TestPolymarketOrderWithoutOutcome:
         fetches: List[Any] = []
         for size in sizes:
             fetches += [[_make_position(TOK_A, size=size)], []]
-        ended = {
-            "status": "ORDER_STATUS_MATCHED",
-            "size_matched": str(sold * 10**6),
-            "price": "0.5",
-        }
         router, _ = _make_request_router(
             fetch_responses=fetches,
             sell_responses=replies,
-            get_order_responses=[None] * 6 + [ended],
+            get_order_responses=[None] * 6 + [self._ended(sold)],
         )
         behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
         for _ in sizes:
@@ -4971,6 +4978,15 @@ class TestPolymarketOrderWithoutOutcome:
         assert store["withdrawal_state"] == state
         assert behaviour.context.state.polymarket_unanswered_sells == unanswered
 
+    def test_timeout_keeps_the_shares_of_an_open_order(self, tmp_path: Path) -> None:
+        """They are noted before the sell is sent, not only after its reply."""
+        behaviour, sale, _ = self._start(tmp_path, [])
+        order = UnresolvedOrder(TOK_A, 12.0, "0xo", 12.0)
+        behaviour.context.state.polymarket_unresolved_orders = [order]
+        next(sale)
+        sale.close()
+        assert behaviour.context.state.polymarket_unanswered_sells == {TOK_A: 12.0}
+
     def test_fill_of_one_order_does_not_account_for_another(
         self, tmp_path: Path
     ) -> None:
@@ -4980,21 +4996,14 @@ class TestPolymarketOrderWithoutOutcome:
         _wire_helpers(behaviour, {}, [])
         other = UnresolvedOrder(TOK_B, 90.0, "0xb", 90.0)
         behaviour.context.state.polymarket_unresolved_orders = [other]
-
-        def ended(sold: int) -> Dict[str, str]:
-            return {
-                "status": "ORDER_STATUS_MATCHED",
-                "size_matched": str(sold * 10**6),
-                "price": "0.5",
-            }
-
         router, _ = _make_request_router(
             sell_responses=[
                 self._DELAYED,
                 {"status": "delayed", "order_id": "0xp"},
                 None,
             ],
-            get_order_responses=[None] * 13 + [ended(5), None, None, ended(3)],
+            get_order_responses=[None] * 13
+            + [self._ended(5), None, None, self._ended(3)],
         )
         behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
         for size in (10.0, 5.0):
