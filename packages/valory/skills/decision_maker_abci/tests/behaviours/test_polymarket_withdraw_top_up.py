@@ -470,14 +470,15 @@ class TestWithdrawalResult:
     )
     def test_unreadable_position_is_not_complete(self, tmp_path, wallet, row) -> None:  # type: ignore[no-untyped-def]
         """The wallet still holds something, so the check reports an error."""
-        event, store, _, context = self._check(
-            tmp_path, **{wallet: [row]}, withdrawal_state="armed"
+        event, store, shared, context = self._check(
+            tmp_path, **{wallet: [row]}, unsold={"2"}, withdrawal_state="armed"
         )
         assert event == Event.WITHDRAWAL_DONE.value
         assert store["withdrawal_state"] == "errored"
         (error,) = store["withdrawal_errors"]
         assert error["token_id"] == (row.get("asset") or "")
         assert "Unreadable position" in str(context.logger.warning.call_args)
+        assert shared.withdrawal_unsold_positions == {"2"}
 
     def test_unreadable_position_keeps_a_finished_result(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """As with a failed read, a completed sale stays as it is."""
@@ -493,7 +494,7 @@ class TestWithdrawalResult:
             withdrawal_state="armed",
         )
         assert event == Event.PREPARE_TX.value
-        assert shared.withdrawal_unsold_positions == {"123", "2"}
+        assert shared.withdrawal_unsold_positions == {"123", "2", ""}
 
     def test_no_deposit_wallet_and_empty_safe_completes(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """Without a DepositWallet there is no second wallet to check."""
@@ -583,3 +584,64 @@ class TestWithdrawalResult:
         assert store == {"withdrawal_state": "errored"}
         assert shared.polymarket_unresolved_orders == {}
         assert shared.withdrawal_unsold_positions == {"8"}
+
+    @pytest.mark.parametrize(
+        "matched,left", [("1000000", {"8"}), ("1980000", {"8"}), ("1995000", set())]
+    )
+    def test_partly_sold_order_leaves_the_rest_expected(  # type: ignore[no-untyped-def]
+        self, tmp_path, matched, left
+    ) -> None:
+        """Only a remainder below the dust threshold counts as sold."""
+        with patch.object(PolymarketWithdrawTopUpBehaviour, "_record_positions_sold"):
+            _, store, shared, _ = self._check(
+                tmp_path,
+                orders={"0xo": ("8", 2.0)},
+                order_reply={
+                    "status": "ORDER_STATUS_MATCHED",
+                    "size_matched": matched,
+                    "price": "0.4",
+                },
+                unsold={"8"},
+                moved=True,
+                withdrawal_state="errored",
+            )
+        assert store["withdrawal_fills"][0]["shares_sold"] == int(matched) / 10**6
+        assert shared.withdrawal_unsold_positions == left
+
+    @pytest.mark.parametrize(
+        "first",
+        [
+            {"status": "ORDER_STATUS_LIVE"},
+            {"status": "ORDER_STATUS_MATCHED", "size_matched": "x"},
+        ],
+    )
+    def test_each_order_is_looked_up(self, tmp_path, first) -> None:  # type: ignore[no-untyped-def]
+        """One order without an outcome does not hold back the next."""
+        behaviour = _make_behaviour(tmp_path)
+        orders = {"0xa": ("8", 2.0), "0xb": ("9", 1.0)}
+        behaviour.context.state.polymarket_unresolved_orders = orders
+        replies = iter(
+            [first, {"status": "ORDER_STATUS_MATCHED", "size_matched": "1000000"}]
+        )
+
+        def send(_payload):  # type: ignore[no-untyped-def]
+            yield
+            return next(replies)
+
+        behaviour.send_polymarket_connection_request = send  # type: ignore[method-assign]
+        list(behaviour._settle_unresolved_orders())
+
+        assert list(orders) == ["0xa"]
+        assert [fill["token_id"] for fill in behaviour._store.fills()] == ["9"]
+        logged = str(behaviour.context.logger.mock_calls)
+        assert "order 0xa for 8 is still unresolved" in logged
+
+    def test_unsaved_fill_is_shared_with_the_sell_step(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """The sell step saves a fill that this check could not."""
+        behaviour = _make_behaviour(tmp_path)
+        with patch.object(behaviour._store, "write", return_value=False):
+            behaviour._record_fill("8", 2.0, 0.4)
+
+        sell_step = _make_behaviour(tmp_path)
+        sell_step.context.state = behaviour.context.state
+        assert [fill["token_id"] for fill in sell_step._store.fills()] == ["8"]

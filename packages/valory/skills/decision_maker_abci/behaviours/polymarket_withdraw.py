@@ -28,12 +28,13 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal
     DUST_EPSILON,
     PolymarketWithdrawalBaseBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
+    TOP_LEVEL_ERROR_TOKEN_ID,
+)
 from packages.valory.skills.decision_maker_abci.payloads import WithdrawalPayload
 from packages.valory.skills.decision_maker_abci.states.polymarket_withdraw import (
     PolymarketWithdrawRound,
 )
-
-TOP_LEVEL_ERROR_TOKEN_ID = ""  # nosec B105
 
 # Backoffs for polling get_order after a post_order ``delayed`` response.
 # CLOB defers async matching for FAK orders; the post reply returns before
@@ -150,12 +151,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 "withdrawal: DepositWallet address unknown; skipping sweep."
             )
             return
-        payload = {
-            "request_type": RequestType.SWEEP_DW.value,
-            "params": {"dw_address": dw_address, "token_ids": token_ids or []},
-        }
-        response = yield from self.send_polymarket_connection_request(payload)
-        self._note_position_move(response)
+        response = yield from self._send_dw_sweep(dw_address, token_ids or [])
         if response is None or (isinstance(response, dict) and response.get("error")):
             self.context.logger.warning(
                 "withdrawal: DepositWallet sweep failed; residual reclaimed next cycle."
@@ -417,6 +413,8 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             ``return``; otherwise ``fill_resp`` is the terminal fill payload to
             process normally.
         """
+        # Before polling: the round can time out while it waits.
+        self._keep_unresolved(order_id, token_id, residual)
         terminal, poll_error = yield from self._poll_order_until_terminal_cooperative(
             order_id, DELAYED_ORDER_POLL_BACKOFFS_S, "withdrawal: "
         )
@@ -425,7 +423,6 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             # Polymarket API was unreachable for the entire poll window, so
             # retrying the SELL would race whatever the chain settled. Record a
             # distinct reason so the diagnostic doesn't masquerade as a match.
-            self._keep_unresolved(order_id, token_id, residual)
             self._flush_position_records(
                 token_id,
                 total_filled,
@@ -444,7 +441,6 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 f"withdrawal: order {order_id} in-flight after poll exhausted; "
                 f"deferring {token_id} to next sweep cycle"
             )
-            self._keep_unresolved(order_id, token_id, residual)
             self._flush_position_records(
                 token_id,
                 total_filled,
@@ -462,7 +458,6 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         # on-chain state is now ambiguous, so retrying with the full residual
         # would risk racing whatever the chain settled. Record and move on.
         if resp.get("error"):
-            self._keep_unresolved(order_id, token_id, residual)
             self._flush_position_records(
                 token_id,
                 total_filled,
@@ -471,6 +466,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 error_reason=f"sdk error: {resp['error']}",
             )
             return None, True
+        del self.shared_state.polymarket_unresolved_orders[order_id]
         # Permanent-failure terminal statuses: retrying is mathematically
         # guaranteed to fail. INVALID = signer mismatch (re-signing yields an
         # identical payload, same rejection). MARKET_RESOLVED = market settled,

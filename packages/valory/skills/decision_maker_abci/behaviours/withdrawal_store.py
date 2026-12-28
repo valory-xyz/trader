@@ -31,15 +31,13 @@ from packages.valory.skills.chatui_abci.models import WITHDRAWAL_STATE_COMPLETE
 
 FILLS_KEY = "withdrawal_fills"
 ERRORS_KEY = "withdrawal_errors"
+STATE_KEY = "withdrawal_state"
+# The ``token_id`` of a row that is not about one identifiable position.
+TOP_LEVEL_ERROR_TOKEN_ID = ""  # nosec B105
 
 
 class WithdrawalStore:
-    """Reads and writes the withdrawal's fields, never losing the user's settings.
-
-    The file also holds the settings, so one that can't be read is never written
-    over. Fills and errors that could not be saved are kept in ``unsaved`` and go
-    out with the next successful write.
-    """
+    """The withdrawal's fields in the settings file, which is never written over if unreadable."""
 
     log_prefix = "withdrawal"
 
@@ -149,11 +147,11 @@ class WithdrawalStore:
         :param state: the new state.
         :return: whether it was saved.
         """
-        if not self.update({"withdrawal_state": state}):
+        if not self.update({STATE_KEY: state}):
             return False
         self._logger.info(f"{self.log_prefix}: state -> {state}")
         return True
 
     def is_complete(self) -> bool:
         """Return whether an earlier sweep already finished the withdrawal."""
-        return self.read().get("withdrawal_state") == WITHDRAWAL_STATE_COMPLETE
+        return self.read().get(STATE_KEY) == WITHDRAWAL_STATE_COMPLETE

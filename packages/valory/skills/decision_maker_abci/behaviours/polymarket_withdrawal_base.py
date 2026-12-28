@@ -62,8 +62,7 @@ TERMINAL_STATUS_MAP = {
     ORDER_STATUS_INVALID: "invalid",
     ORDER_STATUS_CANCELED_MARKET_RESOLVED: "market_resolved",
 }
-# CTF positions are 6-decimal fixed-point (mirrors USDC/pUSD), so 1.0 share is
-# 1_000_000 base units, also in the get_order payload's ``size_matched``.
+# Position amounts and get_order's ``size_matched`` are fixed-point, like pUSD.
 CTF_DECIMAL_FACTOR = 10**6
 
 
@@ -140,6 +139,10 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
                 continue
             result = self._fill_from_terminal_get_order(order, order_id)
             if result.get("error"):
+                self.context.logger.error(
+                    f"withdrawal: order {order_id} for {token_id} is still "
+                    f"unresolved: {result['error']}"
+                )
                 continue
             del unresolved[order_id]
             filled = result["filled_shares"]

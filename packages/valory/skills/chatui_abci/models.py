@@ -98,7 +98,7 @@ class ChatuiConfig:
     withdrawal_errors: List[Dict[str, Any]] = field(default_factory=list)
     # Trades per staking epoch; ``None`` means the ``default_activity_goal`` param.
     activity_goal: Optional[int] = None
-    # Markets the last Omen withdrawal sweep planned to sell on.
+    # Markets whose Omen withdrawal sales may be recorded.
     planned_fpmms: List[str] = field(default_factory=list)
 
 

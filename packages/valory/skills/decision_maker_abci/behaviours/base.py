@@ -804,7 +804,7 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
         if self.shared_state.positions_sold_recorded:
             return
         if not complete and not fills:
-            # Not finished and nothing sold: leave the card to a later sweep.
+            # Leave the withdrawal's one card to a later sweep.
             return
         try:
             sold = {self._swept_position(fill) for fill in fills}

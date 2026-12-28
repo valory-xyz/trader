@@ -118,7 +118,7 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
     def _send_dw_sweep(
         self, dw_address: Optional[str], token_ids: List[int]
     ) -> Generator[None, None, Optional[Any]]:
-        """Ask the relayer to move the DepositWallet's pUSD and positions to the Safe.
+        """Move the DepositWallet's pUSD and positions to the Safe, and note the move.
 
         :param dw_address: the DepositWallet.
         :param token_ids: the position token ids to move.
@@ -128,19 +128,14 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
         response = yield from self._send_polymarket_request(
             RequestType.SWEEP_DW, {"dw_address": dw_address, "token_ids": token_ids}
         )
-        self._note_position_move(response)
-        return response
-
-    def _note_position_move(self, sweep_response: Any) -> None:
-        """Remember a sweep, so the next check that finds nothing does not complete yet.
-
-        A failed request counts too: the relayer may have accepted the sweep.
-
-        :param sweep_response: the connection's response to a ``SWEEP_DW``.
-        """
-        is_unknown = not isinstance(sweep_response, dict) or "error" in sweep_response
-        if is_unknown or sweep_response.get("swept"):
+        # A failed request counts too: the relayer may have accepted the sweep.
+        if (
+            not isinstance(response, dict)
+            or "error" in response
+            or response.get("swept")
+        ):
             self.shared_state.position_move_submitted = True
+        return response
 
     def _position_token_ids(self) -> list:
         """Best-effort integer CTF outcome token ids of the sampled bet.

@@ -93,12 +93,22 @@ class TestStoreIO:
         assert unsaved == {}
 
     def test_cleared_errors_drop_the_unsaved_ones(self, tmp_path: Path) -> None:
-        """An unsaved error of the last sweep does not reach the next one."""
+        """An unsaved error of the last sweep goes, an unsaved fill stays."""
         store = _make_store(tmp_path)
         with patch.object(store, "write", return_value=False):
             store.record_top_level_error("boom")
+            store.append("withdrawal_fills", {"x": 1})
         store.clear_errors()
         assert store.has_errors() is False
+        assert store.read()["withdrawal_fills"] == [{"x": 1}]
+
+    def test_failed_write_keeps_the_file(self, tmp_path: Path) -> None:
+        """A write that fails partway leaves the user's settings as they were."""
+        store = _make_store(tmp_path)
+        store.write({"trading_strategy": "risky"})
+        with patch("json.dump", side_effect=OSError("disk full")):
+            assert store.write({"withdrawal_state": "errored"}) is False
+        assert store.read() == {"trading_strategy": "risky"}
 
     def test_write_then_read_roundtrip(self, tmp_path: Path) -> None:
         """Write a dict, read it back unchanged."""

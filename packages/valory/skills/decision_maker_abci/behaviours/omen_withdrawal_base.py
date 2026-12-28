@@ -32,6 +32,7 @@ from packages.valory.protocols.contract_api import ContractApiMessage
 from packages.valory.skills.chatui_abci.models import CHATUI_PARAM_STORE
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     DecisionMakerBaseBehaviour,
+    ZERO_ADDRESS,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_store import (
     OmenWithdrawalStore,
@@ -64,10 +65,7 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
         return self._store_cache
 
     def _record_sale(self, tx_hash: str) -> Generator[None, None, Optional[str]]:
-        """Record the fills of a settled sweep.
-
-        The tx stays in ``omen_unread_sales`` until its outcome is known, so the
-        next sweep can read it again.
+        """Record a settled sweep's fills, or keep its tx for the next sweep to read.
 
         :param tx_hash: the settled sweep's tx hash.
         :yield: framework yields between the receipt fetch and parse.
@@ -138,9 +136,7 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
         # parse_sell_events doesn't read on-chain state — it decodes the
         # receipt we already have. Use any FPMM address in the receipt for
         # contract dispatch (or the zero address; the method ignores it).
-        contract_address = self._first_fpmm_in_receipt(receipt) or (
-            "0x0000000000000000000000000000000000000000"
-        )
+        contract_address = self._first_fpmm_in_receipt(receipt) or ZERO_ADDRESS
         response_msg = yield from self.get_contract_api_response(
             performative=ContractApiMessage.Performative.GET_STATE,  # type: ignore
             contract_address=contract_address,

@@ -147,16 +147,16 @@ class TestSweepDwToSafe:
         b = _make_behaviour()
         captured: dict = {}
 
-        def _send(payload):  # type: ignore[no-untyped-def]
-            captured["payload"] = payload
+        def _send(_request_type, params):  # type: ignore[no-untyped-def]
+            captured.update(params)
             yield
             return {"swept": True, "amount": 5}
 
-        b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
+        b._send_polymarket_request = _send  # type: ignore[method-assign]
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe([42, 43]))
         b.context.logger.info.assert_called()
-        assert captured["payload"]["params"]["token_ids"] == [42, 43]
+        assert captured["token_ids"] == [42, 43]
         assert b.context.state.position_move_submitted is True
 
     def test_default_token_ids_empty(self) -> None:
@@ -164,15 +164,15 @@ class TestSweepDwToSafe:
         b = _make_behaviour()
         captured: dict = {}
 
-        def _send(payload):  # type: ignore[no-untyped-def]
-            captured["payload"] = payload
+        def _send(_request_type, params):  # type: ignore[no-untyped-def]
+            captured.update(params)
             yield
             return {"swept": False}
 
-        b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
+        b._send_polymarket_request = _send  # type: ignore[method-assign]
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe())
-        assert captured["payload"]["params"]["token_ids"] == []
+        assert captured["token_ids"] == []
         assert b.context.state.position_move_submitted is False
 
     @pytest.mark.parametrize("reply", [None, {"error": "timed out"}])
@@ -180,11 +180,11 @@ class TestSweepDwToSafe:
         """The relayer may have accepted a sweep whose reply was lost."""
         b = _make_behaviour()
 
-        def _send(_payload):  # type: ignore[no-untyped-def]
+        def _send(*_request):  # type: ignore[no-untyped-def]
             yield
             return reply
 
-        b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
+        b._send_polymarket_request = _send  # type: ignore[method-assign]
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe([42]))
         assert b.context.state.position_move_submitted is True
@@ -194,12 +194,12 @@ class TestSweepDwToSafe:
         b = _make_behaviour()
         called = []
 
-        def _send(payload):  # type: ignore[no-untyped-def]
-            called.append(payload)
+        def _send(_request_type, params):  # type: ignore[no-untyped-def]
+            called.append(params)
             yield
             return None
 
-        b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
+        b._send_polymarket_request = _send  # type: ignore[method-assign]
         with patch.object(
             PolymarketWithdrawBehaviour,
             "synchronized_data",
@@ -226,7 +226,7 @@ class TestSweepDwToSafe:
     def test_none_response_warns(self) -> None:
         """A missing sweep response logs a warning (non-fatal)."""
         b = _make_behaviour()
-        b.send_polymarket_connection_request = lambda p: ((yield) or None)  # type: ignore[method-assign]
+        b._send_polymarket_request = lambda *_: ((yield) or None)  # type: ignore[method-assign]
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe())
         b.context.logger.warning.assert_called()
@@ -234,7 +234,7 @@ class TestSweepDwToSafe:
     def test_error_response_warns(self) -> None:
         """An error sweep response logs a warning (non-fatal)."""
         b = _make_behaviour()
-        b.send_polymarket_connection_request = lambda p: (  # type: ignore[method-assign]
+        b._send_polymarket_request = lambda *_: (  # type: ignore[method-assign]
             (yield) or {"error": "boom"}
         )
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
@@ -266,4 +266,16 @@ class TestPositionsSoldOnFinish:
         behaviour._record_positions_sold = MagicMock()  # type: ignore[method-assign]
 
         behaviour._finish_withdrawal(complete=True)
+        behaviour._record_positions_sold.assert_not_called()  # type: ignore[attr-defined]
+
+    def test_unsaved_result_is_not_reported(self, tmp_path: Path) -> None:
+        """The one feed card is not spent on a result that was not saved."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.store_path = tmp_path
+        behaviour._record_positions_sold = MagicMock()  # type: ignore[method-assign]
+        (tmp_path / "chatui_param_store.json").write_text(
+            json.dumps({"withdrawal_fills": [{"token_id": "1"}]})
+        )
+        with patch.object(behaviour._store, "write", return_value=False):
+            behaviour._finish_withdrawal(complete=True)
         behaviour._record_positions_sold.assert_not_called()  # type: ignore[attr-defined]

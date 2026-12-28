@@ -459,8 +459,13 @@ def _wire_helpers(
         captured_sleep.append(int(s))
         yield
 
+    def fake_dw_sweep(*_: Any) -> Generator[None, None, Dict[str, Any]]:
+        yield
+        return {"swept": False, "amount": 0, "transaction_id": None}
+
     behaviour.finish_behaviour = fake_finish  # type: ignore[method-assign,assignment]
     behaviour.sleep = fake_sleep  # type: ignore[method-assign,assignment]
+    behaviour._send_polymarket_request = fake_dw_sweep  # type: ignore[method-assign,assignment]
 
 
 def _make_request_router(
@@ -494,10 +499,6 @@ def _make_request_router(
             return sell.pop(0) if sell else None
         if rt == RequestType.GET_ORDER.value:
             return get_order.pop(0) if get_order else None
-        if rt == RequestType.SWEEP_DW.value:
-            # CLOB v2: the behaviour sweeps the DepositWallet back to the Safe
-            # after the sell-loop; a benign success keeps the loop tests focused.
-            return {"swept": False, "amount": 0, "transaction_id": None}
         raise AssertionError(f"unexpected request_type: {rt}")
 
     def gen_router(payload: Dict[str, Any]) -> Generator[None, None, Any]:
@@ -3662,13 +3663,14 @@ def _omen_settle(
     unread_sales: Optional[List[str]] = None,
     decodes: bool = True,
     tx_hash: Optional[str] = "0xtx",
+    unsaved: Optional[Dict[str, List[Dict[str, Any]]]] = None,
 ) -> MagicMock:
     """Run the post-settlement step of a sweep; return the feed mock."""
     behaviour = object.__new__(_TestablePostOmenWithdraw)
     behaviour.context = MagicMock()  # type: ignore[assignment]
     behaviour.context.params.store_path = tmp_path
     behaviour.context.state.positions_sold_recorded = False
-    behaviour.context.state.withdrawal_unsaved_records = {}
+    behaviour.context.state.withdrawal_unsaved_records = unsaved or {}
     behaviour.context.state.omen_unread_sales = (
         [] if unread_sales is None else unread_sales
     )
@@ -3974,16 +3976,74 @@ class TestOmenWithdrawalResult:
         assert unread == []
         feed.assert_called_once()
 
-    def test_new_sweep_keeps_the_markets_of_an_unread_sale(
-        self, tmp_path: Path
+    @pytest.mark.parametrize("unread,kept", [(["0xtx"], ["0xold"]), ([], [])])
+    def test_new_sweep_keeps_only_the_markets_of_an_unread_sale(
+        self, tmp_path: Path, unread: List[str], kept: List[str]
     ) -> None:
         """The unread sale must still pass the planned-market filter."""
         _seed_store(tmp_path, withdrawal_state="errored", planned_fpmms=["0xold"])
 
-        _omen_sweep(tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION, unread_sales=["0xtx"])
+        _omen_sweep(tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION, unread_sales=unread)
 
         planned = _read_store(tmp_path)["planned_fpmms"]
-        assert sorted(planned) == sorted(["0xold", str(_SALE["fpmm"]).lower()])
+        assert sorted(planned) == sorted([*kept, str(_SALE["fpmm"]).lower()])
+
+    @pytest.mark.parametrize("state", ["complete", "errored"])
+    def test_sweep_without_saved_markets_is_not_sent(
+        self, tmp_path: Path, state: str
+    ) -> None:
+        """Its fills would be dropped, so nothing is sold this cycle."""
+        _seed_store(tmp_path, withdrawal_state=state, planned_fpmms=["0xold"])
+        with patch.object(
+            OmenWithdrawalStore, "record_planned_fpmms", return_value=False
+        ):
+            payload, _ = _omen_sweep(tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION)
+
+        store = _read_store(tmp_path)
+        assert payload.event == Event.WITHDRAWAL_DONE.value
+        assert store["withdrawal_state"] == state
+        reasons = [error["reason"] for error in store["withdrawal_errors"]]
+        assert reasons == (
+            [] if state == "complete" else ["could not save the planned markets"]
+        )
+
+    def test_settlement_keeps_the_error_of_a_dropped_position(
+        self, tmp_path: Path
+    ) -> None:
+        """One position sold and one dropped is a partial sale."""
+        dropped = {"token_id": "7", "reason": "calcSellAmount reverted"}
+        _seed_store(tmp_path, withdrawal_state="selling", withdrawal_errors=[dropped])
+
+        _omen_settle(tmp_path, _SOLD_RECEIPT)
+
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "errored"
+        assert len(store["withdrawal_fills"]) == 1
+        assert store["withdrawal_errors"] == [dropped]
+
+    def test_unsaved_sweep_error_reaches_the_settlement(self, tmp_path: Path) -> None:
+        """The settlement counts an error the sweep could not save."""
+        _seed_store(tmp_path, withdrawal_state="selling")
+        dropped = {"token_id": "7", "reason": "calcSellAmount reverted"}
+
+        _omen_settle(tmp_path, _SOLD_RECEIPT, unsaved={"withdrawal_errors": [dropped]})
+
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "errored"
+        assert store["withdrawal_errors"] == [dropped]
+
+    def test_sale_is_noted_before_its_receipt_is_read(self) -> None:
+        """A round that times out during the read must not lose the sale."""
+        behaviour = object.__new__(_TestablePostOmenWithdraw)
+        behaviour.context = MagicMock()
+        behaviour.context.state.omen_unread_sales = []
+        _stub_receipt(behaviour, _SOLD_RECEIPT)
+
+        reading = behaviour._record_sale("0xtx")
+        next(reading)
+        reading.close()
+
+        assert behaviour.context.state.omen_unread_sales == ["0xtx"]
 
     @pytest.mark.parametrize(
         "receipt,reason",
@@ -4421,7 +4481,7 @@ class TestOmenWithdrawalFlow:
         ]
 
     def test_sales_are_decoded_without_an_emitter_address(self) -> None:
-        """Logs without an address, or a reply without events, give no sales."""
+        """The zero address is called, and a reply without events gives no sales."""
         behaviour = object.__new__(_TestablePostOmenWithdraw)
         behaviour.context = MagicMock()
         requests: List[Dict[str, Any]] = []
@@ -4440,3 +4500,56 @@ class TestOmenWithdrawalFlow:
         except StopIteration as stop:
             assert stop.value == []
         assert int(requests[0]["contract_address"], 16) == 0
+
+
+class TestPolymarketOrderWithoutOutcome:
+    """What the sell loop remembers of an order it could not follow to the end."""
+
+    def test_only_the_shares_of_the_open_order_are_kept(self, tmp_path: Path) -> None:
+        """An earlier partial fill is not part of the order that stays open."""
+        _seed_store(tmp_path)
+        behaviour = _make_behaviour(tmp_path)
+        _wire_helpers(behaviour, {}, [])
+        router, _ = _make_request_router(
+            sell_responses=[
+                {"filled_shares": 4.0, "filled_usdc": 2.0},
+                {"status": "delayed", "order_id": "0xo"},
+            ],
+            get_order_responses=[{"status": "ORDER_STATUS_LIVE"}] * 10,
+        )
+        behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
+
+        list(behaviour._sell_one_position_with_retry(_make_position(TOK_A, size=10.0)))
+
+        orders = behaviour.context.state.polymarket_unresolved_orders
+        assert orders == {"0xo": (TOK_A, 6.0)}
+
+    def test_order_is_kept_while_it_is_polled(self, tmp_path: Path) -> None:
+        """A round that times out during the poll must not lose the order."""
+        behaviour = _make_behaviour(tmp_path)
+        _wire_helpers(behaviour, {}, [])
+        polling = behaviour._resolve_delayed_order("0xo", TOK_A, 0.0, 0.0, 10.0)
+        next(polling)
+        polling.close()
+
+        orders = behaviour.context.state.polymarket_unresolved_orders
+        assert orders == {"0xo": (TOK_A, 10.0)}
+
+    def test_resolved_order_is_forgotten(self, tmp_path: Path) -> None:
+        """An order that ended in time needs no later lookup."""
+        behaviour = _make_behaviour(tmp_path)
+        _wire_helpers(behaviour, {}, [])
+        router, _ = _make_request_router(
+            get_order_responses=[
+                {
+                    "status": "ORDER_STATUS_MATCHED",
+                    "size_matched": "10000000",
+                    "price": "0.5",
+                }
+            ]
+        )
+        behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
+
+        list(behaviour._resolve_delayed_order("0xo", TOK_A, 0.0, 0.0, 10.0))
+
+        assert behaviour.context.state.polymarket_unresolved_orders == {}

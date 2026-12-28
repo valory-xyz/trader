@@ -148,21 +148,21 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             lambda: self.fetch_user_positions(safe),
         )
         if user_positions is None:
-            return self._failed_read_payload("fetch_user_positions: retries exhausted")
+            return self._failed_sweep_payload("fetch_user_positions: retries exhausted")
 
         creator_rows = yield from self._with_top_level_retry(
             "fetch_withdrawal_creator_fpmms",
             lambda: self.fetch_withdrawal_creator_fpmms(safe),
         )
         if creator_rows is None:
-            return self._failed_read_payload(
+            return self._failed_sweep_payload(
                 "fetch_withdrawal_creator_fpmms: retries exhausted"
             )
 
         if creator_rows and not user_positions:
             # The subgraph keeps a row per position even at zero balance, so a
             # Safe with trades and no rows has not been indexed yet.
-            return self._failed_read_payload(
+            return self._failed_sweep_payload(
                 "conditional tokens subgraph has no positions for a Safe with trades"
             )
 
@@ -201,8 +201,6 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             )
             return self._short_circuit_payload(errored=self._store.has_errors())
 
-        self._store.set_state(WITHDRAWAL_STATE_SELLING)
-
         # Persist the planned-FPMM allowlist so the post-settlement
         # receipt parser can reject FPMMSell events from any non-target
         # FPMM that lands in the same receipt (e.g. via a future
@@ -210,7 +208,10 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         if unread_sales:
             # Their fills still have to pass the filter.
             planned_fpmms += self._store.planned_fpmms()
-        self._store.record_planned_fpmms(planned_fpmms)
+        if not self._store.record_planned_fpmms(planned_fpmms):
+            # The settlement would drop this sweep's fills as unplanned.
+            return self._failed_sweep_payload("could not save the planned markets")
+        self._store.set_state(WITHDRAWAL_STATE_SELLING)
 
         # Stage batches on the base behaviour so the existing
         # _build_multisend_* helpers see them.
@@ -230,8 +231,8 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             event=Event.PREPARE_TX.value,
         )
 
-    def _failed_read_payload(self, reason: str) -> OmenWithdrawalPayload:
-        """End a sweep that could not read the Safe's positions.
+    def _failed_sweep_payload(self, reason: str) -> OmenWithdrawalPayload:
+        """End a sweep that failed before it could sell anything.
 
         :param reason: complete reason string for the FE row.
         :return: the ``WITHDRAWAL_DONE`` payload.

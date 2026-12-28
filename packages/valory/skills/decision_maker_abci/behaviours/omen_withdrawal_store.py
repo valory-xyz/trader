@@ -31,18 +31,12 @@ from packages.valory.skills.chatui_abci.models import (
 from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
     ERRORS_KEY,
     FILLS_KEY,
+    TOP_LEVEL_ERROR_TOKEN_ID,
     WithdrawalStore,
 )
 from packages.valory.skills.market_manager_abci.graph_tooling.utils import (
     WithdrawablePosition,
 )
-
-# Sentinel ``token_id`` for store rows that don't map to a single
-# position (top-level errors that affected the whole sweep). Bandit
-# flags any bare string named with a ``TOKEN`` substring as a
-# potential credential — it isn't one, it's the absence of a
-# venue-specific identifier.
-TOP_LEVEL_ERROR_TOKEN_ID = ""  # nosec B105
 
 
 class OmenWithdrawalStore(WithdrawalStore):
@@ -162,8 +156,8 @@ parse_sell_events`.
         )
         self._logger.error(f"omen withdrawal: top-level failure: {reason}")
 
-    def record_planned_fpmms(self, fpmms: List[str]) -> None:
-        """Persist the FPMM addresses the sweep planned to sell against.
+    def record_planned_fpmms(self, fpmms: List[str]) -> bool:
+        """Persist the FPMM addresses whose sales may be recorded.
 
         Used as the allowlist for post-settlement receipt parsing —
         without it, an FPMMSell event emitted by a non-target FPMM in
@@ -172,9 +166,12 @@ parse_sell_events`.
         Addresses are stored lower-cased so receipt-side comparisons
         don't need to worry about checksum casing.
 
-        :param fpmms: FPMM addresses the multisend will sell on.
+        :param fpmms: FPMM addresses of this sweep and of any sale still unread.
+        :return: whether they were saved.
         """
-        self.update({"planned_fpmms": sorted({addr.lower() for addr in fpmms if addr})})
+        return self.update(
+            {"planned_fpmms": sorted({addr.lower() for addr in fpmms if addr})}
+        )
 
     def planned_fpmms(self) -> List[str]:
         """Return the persisted planned-FPMM allowlist (or empty if missing)."""

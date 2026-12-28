@@ -38,6 +38,9 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal
     DUST_EPSILON,
     PolymarketWithdrawalBaseBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
+    TOP_LEVEL_ERROR_TOKEN_ID,
+)
 from packages.valory.skills.decision_maker_abci.payloads import PolymarketTopUpPayload
 from packages.valory.skills.decision_maker_abci.states.base import Event
 from packages.valory.skills.decision_maker_abci.states.polymarket_withdraw_top_up import (
@@ -50,11 +53,10 @@ SAFE_BATCH_TRANSFER_SELECTOR = keccak(
 
 
 class SellablePositions(NamedTuple):
-    """A wallet's positions worth selling."""
+    """A wallet's positions, split into sellable and unreadable rows."""
 
     # Each position's ledger, token id and amount in base units.
     sellable: List[Tuple[str, int, int]]
-    # The rows whose token id or size could not be read.
     unreadable: List[Dict[str, Any]]
 
 
@@ -85,7 +87,7 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
 
         :param address: the wallet to read; the Safe by default.
         :yield: framework yields between dispatch and the connection response.
-        :return: the positions to sell, or ``None`` on error.
+        :return: the sellable and unreadable positions, or ``None`` on error.
         """
         params: Dict[str, Any] = {"redeemable": False}
         if address:
@@ -208,7 +210,9 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         self.shared_state.position_move_submitted = True
         self.shared_state.withdrawal_unsold_positions |= {
             str(token_id) for _, token_id, _ in sellable
-        } | {str(p["asset"]) for p in in_safe.unreadable if p.get("asset")}
+        } | {
+            str(p.get("asset") or TOP_LEVEL_ERROR_TOKEN_ID) for p in in_safe.unreadable
+        }
         self._set_payload(Event.PREPARE_TX, self.tx_hex)
 
     def _handle_failed_read(self, wallet: str) -> None:
@@ -277,7 +281,9 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
             self._store.clear_errors()
             for position in unreadable:
                 self._record_error(
-                    str(position.get("asset") or ""), 0.0, "malformed position record"
+                    str(position.get("asset") or TOP_LEVEL_ERROR_TOKEN_ID),
+                    0.0,
+                    "malformed position record",
                 )
             self._finish_withdrawal(complete=not unreadable)
         if not unreadable:
