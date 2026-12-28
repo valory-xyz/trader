@@ -22,7 +22,7 @@
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Generator, List, Literal, Optional
+from typing import Any, Callable, Dict, Generator, List, Literal, Optional, Set
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -458,6 +458,7 @@ def _make_behaviour(
     behaviour.context.state.withdrawal_has_unreadable_position = False
     behaviour.context.state.withdrawal_unsaved_records = {}
     behaviour.context.state.polymarket_unresolved_orders = []
+    behaviour.context.state.polymarket_unanswered_sells = frozenset()
     return behaviour
 
 
@@ -4878,6 +4879,52 @@ class TestPolymarketOrderWithoutOutcome:
         assert _open_orders(behaviour) == [("0xo", TOK_A, 10.0)]
         (error,) = _read_store(tmp_path)["withdrawal_errors"]
         assert error["reason"] == "order outcome unknown: unreadable amounts"
+
+    @pytest.mark.parametrize(
+        "reply,unanswered",
+        [
+            (None, {TOK_A}),
+            ({"error": "lost", "outcome_unknown": True}, {TOK_A}),
+            ({"status": "delayed"}, {TOK_A}),
+            ({"error": "lost", "outcome_unknown": True, "order_id": "0xo"}, set()),
+            ({"error": "no match"}, set()),
+            ({"status": "matched", "filled_shares": 9.0, "filled_usdc": 4.0}, set()),
+        ],
+    )
+    def test_sell_is_noted_until_it_is_answered(
+        self, tmp_path: Path, reply: Any, unanswered: Set[str]
+    ) -> None:
+        """Before it is sent, and after it only if nothing can tell what it sold."""
+        behaviour, sale, _ = self._start(tmp_path, [reply])
+        shared = behaviour.context.state
+        next(sale)
+        assert shared.polymarket_unanswered_sells == {TOK_A}
+        next(sale, None)
+        assert shared.polymarket_unanswered_sells == unanswered
+
+    def test_other_sales_do_not_hide_an_unanswered_sell(self, tmp_path: Path) -> None:
+        """Selling the rest does not make the withdrawal complete."""
+        _seed_store(tmp_path)
+        behaviour = _make_behaviour(tmp_path, backoff=[])
+        behaviour.context.state.polymarket_unanswered_sells = frozenset({TOK_A})
+        _wire_helpers(behaviour, {}, [])
+        router, _ = _make_request_router(
+            fetch_responses=[[_make_position(TOK_B, size=10.0)], []],
+            sell_responses=[
+                {"status": "matched", "filled_shares": 10.0, "filled_usdc": 4.0}
+            ],
+        )
+        behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
+        list(behaviour.async_act())
+
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "errored"
+        assert [fill["token_id"] for fill in store["withdrawal_fills"]] == [TOK_B]
+        (error,) = store["withdrawal_errors"]
+        assert (error["token_id"], error["reason"]) == (
+            TOK_A,
+            "a sale's outcome is unknown",
+        )
 
     def test_next_sell_off_goes_by_the_shares_left(self, tmp_path: Path) -> None:
         """After a sell without an answer, only what is still held is offered."""

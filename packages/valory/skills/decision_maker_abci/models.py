@@ -285,6 +285,8 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         # The withdrawal's fills and errors that could not be saved yet, by store key.
         self.withdrawal_unsaved_records: Dict[RowsKey, List[Dict[str, Any]]] = {}
         self.polymarket_unresolved_orders: List[UnresolvedOrder] = []
+        # Token ids whose last sell got no answer, nor an order id to look it up by.
+        self.polymarket_unanswered_sells: FrozenSet[str] = frozenset()
         # Settled Omen sweeps whose receipt has not been read, by tx hash.
         self.omen_unread_sales: List[str] = []
         # Keys of the last paper trade (period_count, bet id, token id), prediction

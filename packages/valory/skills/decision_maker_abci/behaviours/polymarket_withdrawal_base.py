@@ -85,8 +85,20 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
     def _finish_withdrawal(self, complete: bool) -> None:
         """Persist the check's result and tell the feed what was sold, if anything.
 
+        Shares that are gone after a sell without an answer were probably sold, but
+        no fill tells it, so the result is then an error instead of ``complete``.
+
         :param complete: whether nothing is left to sell and nothing failed.
         """
+        unanswered = self.shared_state.polymarket_unanswered_sells
+        if complete and unanswered:
+            self.context.logger.warning(
+                f"withdrawal: nothing is left to sell, but the sells of "
+                f"{sorted(unanswered)} got no answer"
+            )
+            for token_id in sorted(unanswered):
+                self._record_error(token_id, 0.0, "a sale's outcome is unknown")
+            complete = False
         state = WITHDRAWAL_STATE_COMPLETE if complete else WITHDRAWAL_STATE_ERRORED
         if not self._store.set_state(state):
             return

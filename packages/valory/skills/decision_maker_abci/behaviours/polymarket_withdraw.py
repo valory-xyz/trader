@@ -339,6 +339,8 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         self.context.logger.info(f"withdrawal: selling {token_id} size={residual}")
 
         for attempt in range(max_attempts):
+            # Noted before sending: the round can time out while it waits.
+            self.shared_state.polymarket_unanswered_sells |= {token_id}
             response, last_error = yield from self._request_sell(token_id, residual)
             reply = response or {}
             resp: Optional[Dict[str, Any]] = reply
@@ -350,6 +352,8 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 # Noted before polling: the round can time out while it waits.
                 order = UnresolvedOrder(token_id, residual, order_id)
                 self.shared_state.polymarket_unresolved_orders.append(order)
+            if order_id or (response is not None and not self._needs_lookup(reply)):
+                self.shared_state.polymarket_unanswered_sells -= {token_id}
             if response is None or reply.get(OUTCOME_UNKNOWN):
                 # It may have sold, so another order could sell the shares twice.
                 resp, stop_reason = None, f"order outcome unknown: {last_error}"
