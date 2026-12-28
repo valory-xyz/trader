@@ -4458,7 +4458,7 @@ class TestPolymarketUnlistedPositions:
         """Selling the rest does not finish while an earlier order is unresolved."""
         _seed_store(tmp_path, withdrawal_state="errored")
 
-        order = UnresolvedOrder(TOK_B, 3.0, 1, 1, "0xo")
+        order = UnresolvedOrder(TOK_B, 3.0, "0xo")
         behaviour = self._sell(
             tmp_path, moved=[TOK_A], listed=[TOK_A], unresolved=[order]
         )
@@ -4751,20 +4751,6 @@ class TestPolymarketOrderWithoutOutcome:
         list(sale)
         assert _open_orders(behaviour) == [("0xo", TOK_A, 6.0)]
 
-    def test_open_order_has_its_own_and_the_sell_off_times(
-        self, tmp_path: Path
-    ) -> None:
-        """The sell-off starts with the first attempt; each order has its own time."""
-        behaviour, sale, _ = self._start(
-            tmp_path, [{"filled_shares": 4.0, "filled_usdc": 2.0}, None]
-        )
-        with patch("time.time", return_value=100.0):
-            next(sale)  # the first attempt is sent
-        with patch("time.time", return_value=130.0):
-            list(sale)
-        (order,) = behaviour.context.state.polymarket_unresolved_orders
-        assert (order.selling_since, order.placed_at) == (100, 130)
-
     @pytest.mark.parametrize(
         "reply,order_id",
         [
@@ -4777,11 +4763,12 @@ class TestPolymarketOrderWithoutOutcome:
     def test_contradictory_reply_is_not_a_failed_sell(
         self, tmp_path: Path, reply: Any, order_id: Optional[str]
     ) -> None:
-        """The order may have sold, so it is kept and the position is not offered again."""
+        """The order may have sold, so the position is not offered again; an id allows a lookup."""
         behaviour, sale, sent = self._start(tmp_path, [reply] * 3)
         list(sale)
         assert len(sent) == 1
-        assert _open_orders(behaviour) == [(order_id, TOK_A, 10.0)]
+        kept = [(order_id, TOK_A, 10.0)] if order_id else []
+        assert _open_orders(behaviour) == kept
         (error,) = _read_store(tmp_path)["withdrawal_errors"]
         assert error["reason"] == (
             f"order outcome unknown: contradictory '{reply['status']}' reply"
@@ -4838,34 +4825,31 @@ class TestPolymarketOrderWithoutOutcome:
         (error,) = _read_store(tmp_path)["withdrawal_errors"]
         assert error["reason"] == "order outcome unknown"
 
-    @pytest.mark.parametrize(
-        "order_id,named", [("0xo", "order 0xo"), (None, "order without a reply")]
-    )
-    def test_open_order_is_an_error_of_the_next_sell_off(
-        self, tmp_path: Path, order_id: Optional[str], named: str
-    ) -> None:
-        """Its error names the order, or says that there was no reply."""
+    def test_open_order_is_an_error_of_the_next_sell_off(self, tmp_path: Path) -> None:
+        """Its error names the order."""
         _seed_store(tmp_path)
         behaviour = _make_behaviour(tmp_path)
         _wire_helpers(behaviour, {}, [])
         router, _ = _make_request_router(fetch_responses=[[]])
         behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
-        order = UnresolvedOrder(TOK_A, 10.0, 0, 0, order_id)
+        order = UnresolvedOrder(TOK_A, 10.0, "0xo")
         behaviour.context.state.polymarket_unresolved_orders = [order]
         list(behaviour.async_act())
         (error,) = _read_store(tmp_path)["withdrawal_errors"]
-        assert error["reason"] == f"{named} is still unresolved"
+        assert error["reason"] == "order 0xo is still unresolved"
 
-    @pytest.mark.parametrize("steps,order_id", [(1, None), (2, "0xo")])
-    def test_order_is_kept_while_it_is_waited_for(
-        self, tmp_path: Path, steps: int, order_id: Optional[str]
+    @pytest.mark.parametrize(
+        "steps,kept", [(1, []), (2, [("0xo", TOK_A, 10.0)])], ids=["sell", "poll"]
+    )
+    def test_order_is_kept_while_it_is_polled(
+        self, tmp_path: Path, steps: int, kept: List[Any]
     ) -> None:
-        """A round that times out during the sell or the poll must not lose the order."""
+        """A round that times out loses only an order that has no id yet."""
         behaviour, sale, _ = self._start(tmp_path, [self._DELAYED])
         for _ in range(steps):
             next(sale)
         sale.close()
-        assert _open_orders(behaviour) == [(order_id, TOK_A, 10.0)]
+        assert _open_orders(behaviour) == kept
 
     @pytest.mark.parametrize(
         "reply", [None, {"error": "lost", "outcome_unknown": True}]
@@ -4873,13 +4857,45 @@ class TestPolymarketOrderWithoutOutcome:
     def test_sell_without_an_answer_is_not_repeated(
         self, tmp_path: Path, reply: Any
     ) -> None:
-        """It may have sold, so it is remembered instead of sent again."""
+        """It may have sold, so it ends as an error; without an id it can't be looked up."""
         behaviour, sale, sent = self._start(tmp_path, [reply])
         list(sale)
         assert len(sent) == 1
-        assert _open_orders(behaviour) == [(None, TOK_A, 10.0)]
+        assert _open_orders(behaviour) == []
         (error,) = _read_store(tmp_path)["withdrawal_errors"]
         assert error["shares_remaining"] == 10.0
+
+    def test_next_sell_off_goes_by_the_shares_left(self, tmp_path: Path) -> None:
+        """After a sell without an answer, only what is still held is offered."""
+        _seed_store(tmp_path)
+        behaviour = _make_behaviour(tmp_path, backoff=[])
+        _wire_helpers(behaviour, {}, [])
+        sale = {"status": "matched", "filled_shares": 6.0, "filled_usdc": 3.0}
+        router, sent = _make_request_router(
+            fetch_responses=[
+                [_make_position(TOK_A, size=10.0)],
+                [],
+                [_make_position(TOK_A, size=6.0)],
+                [],
+            ],
+            sell_responses=[None, sale],
+        )
+        behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
+        list(behaviour.async_act())
+        assert _read_store(tmp_path)["withdrawal_state"] == "errored"
+        list(behaviour.async_act())
+
+        amounts = [
+            payload["params"]["amount"]
+            for payload in sent
+            if payload["request_type"] == RequestType.SELL_POSITION.value
+        ]
+        store = _read_store(tmp_path)
+        assert amounts == [10.0, 6.0]
+        assert (store["withdrawal_state"], store["withdrawal_errors"]) == (
+            "complete",
+            [],
+        )
 
     def test_refused_sell_leaves_nothing_to_look_up(self, tmp_path: Path) -> None:
         """A definite refusal is retried and then forgotten."""

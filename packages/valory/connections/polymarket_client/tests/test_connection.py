@@ -3804,13 +3804,6 @@ class TestTradesReads:
             "taker_only": expected,
         }
 
-    def test_trades_of_another_wallet(self) -> None:
-        """An address replaces the Safe in the query."""
-        conn = _make_connection()
-        with patch("requests.get", return_value=_v2_response([])) as mock_get:
-            conn._fetch_all_trades(address="0xDW")
-        assert _sent_params(mock_get)["user"] == "0xDW"
-
     def test_fetch_all_reads_every_page(self) -> None:
         """Trades on later pages are not dropped."""
         conn = _make_connection()

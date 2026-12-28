@@ -19,7 +19,6 @@
 
 """Polymarket withdrawal behaviour — sells unredeemable positions on FAK."""
 
-import time
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
 from packages.valory.connections.polymarket_client.connection import V2_BALANCE_KEY
@@ -84,7 +83,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             self._record_error(
                 order.token_id,
                 order.shares,
-                f"order {order.order_id or 'without a reply'} is still unresolved",
+                f"order {order.order_id} is still unresolved",
             )
         fills_before = self._store.fills()
 
@@ -333,7 +332,6 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         """
         token_id = position["asset"]
         residual = float(position["size"])
-        selling_since = int(time.time())
         last_error: Optional[str] = None
 
         max_attempts = self.context.params.withdrawal_max_fak_attempts
@@ -341,29 +339,24 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         self.context.logger.info(f"withdrawal: selling {token_id} size={residual}")
 
         for attempt in range(max_attempts):
-            # Noted before sending: the round can time out while it waits.
-            order = UnresolvedOrder(
-                token_id, residual, selling_since, placed_at=int(time.time())
-            )
-            self.shared_state.polymarket_unresolved_orders.append(order)
             response, last_error = yield from self._request_sell(token_id, residual)
             resp: Optional[Dict[str, Any]] = response or {}
             stop_reason: Optional[str] = None
             status = (response or {}).get("status")
             order_id = (response or {}).get("order_id") or None
+            order: Optional[UnresolvedOrder] = None
+            if order_id and self._needs_lookup(response or {}):
+                # Noted before polling: the round can time out while it waits.
+                order = UnresolvedOrder(token_id, residual, order_id)
+                self.shared_state.polymarket_unresolved_orders.append(order)
             if response is None or response.get(OUTCOME_UNKNOWN):
                 # It may have sold, so another order could sell the shares twice.
                 resp, stop_reason = None, f"order outcome unknown: {last_error}"
             elif status == POST_STATUS_DELAYED and order_id:
-                order.order_id = order_id
                 resp, stop_reason = yield from self._resolve_delayed_order(
                     order_id, token_id
                 )
-            elif status == POST_STATUS_DELAYED or (
-                status == POST_STATUS_MATCHED
-                and not (response.get("filled_shares") and response.get("filled_usdc"))
-            ):
-                order.order_id = order_id
+            elif self._needs_lookup(response):
                 self.context.logger.error(
                     f"withdrawal: contradictory sell reply for {token_id}: {response!r}"
                 )
@@ -372,7 +365,8 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 )
 
             if resp is not None:
-                self.shared_state.polymarket_unresolved_orders.remove(order)
+                if order is not None:
+                    self.shared_state.polymarket_unresolved_orders.remove(order)
                 filled = float(resp.get("filled_shares") or 0.0)
                 if filled > 0:
                     filled_usdc = float(resp.get("filled_usdc") or 0.0)
@@ -387,7 +381,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 stop_reason = stop_reason or "order outcome unknown"
                 self.context.logger.warning(
                     f"withdrawal: stopped selling {token_id} residual={residual} "
-                    f"order={order.order_id} reason={stop_reason!r}"
+                    f"order={order_id} reason={stop_reason!r}"
                 )
                 self._record_error(token_id, residual, stop_reason)
                 return
@@ -406,6 +400,15 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             f"withdrawal: stuck {residual} of {token_id} reason={reason!r}"
         )
         self._record_error(token_id, residual, reason)
+
+    @staticmethod
+    def _needs_lookup(response: Dict[str, Any]) -> bool:
+        """Return whether only the order's own status can tell what it sold."""
+        status = response.get("status")
+        return status == POST_STATUS_DELAYED or (
+            status == POST_STATUS_MATCHED
+            and not (response.get("filled_shares") and response.get("filled_usdc"))
+        )
 
     def _resolve_delayed_order(
         self, order_id: str, token_id: str

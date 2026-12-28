@@ -48,15 +48,15 @@ skills:
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
-- valory/market_manager_abci:0.1.0:bafybeiakbzttkpq62m5asogc4hire3ahbmp5r3wwvxhirjbckt3abc2pli
-- valory/decision_maker_abci:0.1.0:bafybeihlpep5bloxw3bxvy37meuwfkp3fi5a5ezcwka7tzzthjipsjpdtm
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeifpt5pwgiwfyokscs64omhnwsglnvhvay7v6wu7lzwsyyeqwptskq
+- valory/market_manager_abci:0.1.0:bafybeibgcwurnto2x7g6uylzopclgv4aiy2ig3o3nurfcyx6dg25mdo6jq
+- valory/decision_maker_abci:0.1.0:bafybeiejhyz34kgmcpiziv56w6u232ovlgu7dfojj5wtcqtkkex4qzpbry
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeialu3lf5eteuceuh2pbexbm2akgtjrcbn5mxsw2na77a46s56fdgm
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeidnvjprbnimahszebqevn454uydv6y6y2ietsfzu7axglvpesb62e
+- valory/check_stop_trading_abci:0.1.0:bafybeif6zlrip6s5llnaxxwbxzc7oepd6rpxfqvvxswcvy56qursxanrlm
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
-- valory/chatui_abci:0.1.0:bafybeiablogwsk2jgf5wyvy7mnm6bqktvlborbxp7dxd6qyzbnqvb2flhm
-- valory/agent_performance_summary_abci:0.1.0:bafybeidgrfq3cl2cmy4k35gab3rkgh4fngaujzwksbnaaeyhebmc543jsi
+- valory/chatui_abci:0.1.0:bafybeicgj7q72s2csv4ojgo757y6w74ceilyxuinhtcw57c5bcp6sc5eqq
+- valory/agent_performance_summary_abci:0.1.0:bafybeib5t3y6uhwikqijjm6yggdmgza35nmbghtdm3zeiqryexfdbf35ea
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 behaviours:
   main:

@@ -246,10 +246,7 @@ class UnresolvedOrder:
 
     token_id: str
     shares: float
-    selling_since: int
-    placed_at: int
-    # None until a reply to the order names it.
-    order_id: Optional[str] = None
+    order_id: str
 
 
 class SharedState(ChatUISharedState, MechInteractSharedState):

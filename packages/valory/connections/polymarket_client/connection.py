@@ -1995,18 +1995,15 @@ class PolymarketClientConnection(BaseSyncConnection):
         )
         return positions, None
 
-    def _trades_params(
-        self, limit: int, taker_only: bool, address: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """Build the Data API v2 query for a wallet's trades.
+    def _trades_params(self, limit: int, taker_only: bool) -> Dict[str, Any]:
+        """Build the Data API v2 query for the Safe's trades.
 
         :param limit: page size
-        :param taker_only: only trades where the wallet was taker
-        :param address: the wallet; defaults to the Safe
+        :param taker_only: only trades where the Safe was taker
         :return: the query parameters
         """
         return {
-            "user": address or self.safe_address,
+            "user": self.safe_address,
             "limit": limit,
             "taker_only": _bool_param(taker_only),
         }
@@ -2037,15 +2034,13 @@ class PolymarketClientConnection(BaseSyncConnection):
     def _fetch_all_trades(
         self,
         taker_only: bool = True,
-        address: Optional[str] = None,
     ) -> Tuple[Any, Any]:
-        """Fetch all trades of a wallet from Polymarket by paginating through all results.
+        """Fetch all trades from Polymarket by paginating through all results for the safe address.
 
         :param taker_only: Only show trades where user was taker (default: True)
-        :param address: the wallet to query; defaults to the Safe
         :return: Tuple of (all_trades_data, error_message)
         """
-        params = self._trades_params(DATA_API_PAGE_LIMIT, taker_only, address)
+        params = self._trades_params(DATA_API_PAGE_LIMIT, taker_only)
         rows, error = self._get_all_data_api_pages(DATA_API_TRADES_URL, params)
         if error:
             return None, error
@@ -2054,7 +2049,7 @@ class PolymarketClientConnection(BaseSyncConnection):
             self._to_v1_fields(row, TRADE_FIELDS_V2_TO_V1) for row in rows or []
         ]
         self.logger.info(
-            f"Fetched total of {len(all_trades)} trades for {params['user']} "
+            f"Fetched total of {len(all_trades)} trades for {self.safe_address} "
             f"(takerOnly={taker_only})"
         )
         if all_trades:
