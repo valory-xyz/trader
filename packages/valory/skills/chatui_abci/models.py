@@ -101,6 +101,14 @@ class ChatuiConfig:
     # Markets whose Omen withdrawal sales may be recorded.
     planned_fpmms: List[str] = field(default_factory=list)
 
+    def to_store(self) -> Dict[str, Any]:
+        """Return the config as it is saved on disk."""
+        store = asdict(self)
+        # A release that does not know this key resets every setting when it finds it.
+        if not self.planned_fpmms:
+            del store["planned_fpmms"]
+        return store
+
 
 def apply_chatui_bet_sizes(
     strategies_kwargs: Dict[str, Any], config: ChatuiConfig
@@ -267,7 +275,7 @@ class SharedState(BaseSharedState):
             )
             cfg.withdrawal_mode = False
             cfg.withdrawal_state = WITHDRAWAL_STATE_IDLE
-            self._set_json_store(asdict(cfg))
+            self._set_json_store(cfg.to_store())
 
     @property
     def chatui_config(self) -> ChatuiConfig:
@@ -491,7 +499,7 @@ class SharedState(BaseSharedState):
             self._chatui_config.withdrawal_state = WITHDRAWAL_STATE_IDLE
             self._chatui_config.withdrawal_mode = False
 
-        self._set_json_store(asdict(self._chatui_config))
+        self._set_json_store(self._chatui_config.to_store())
 
 
 class ChatuiParams(BaseParams):

@@ -785,6 +785,21 @@ class TestWithdrawalFieldsMigration:
         assert persisted["planned_fpmms"] == ["0xfpmm"]
         assert persisted["withdrawal_mode"] is False
 
+    @pytest.mark.parametrize("stored", [{}, {"planned_fpmms": []}])
+    @pytest.mark.parametrize("withdrawal_mode", [False, True])
+    def test_empty_planned_fpmms_is_not_saved(
+        self, withdrawal_mode: bool, stored: Dict[str, Any]
+    ) -> None:
+        """No boot-time save may add a key that the previous release rejects."""
+        state = _make_shared_state({**stored, "withdrawal_mode": withdrawal_mode})
+        with patch.object(BaseSharedState, "setup", return_value=None):
+            state.setup()
+
+        saves = state._set_json_store.call_args_list  # type: ignore[attr-defined]
+        assert len(saves) == (2 if withdrawal_mode else 1)
+        assert all("planned_fpmms" not in save[0][0] for save in saves)
+        assert state.chatui_config.planned_fpmms == []
+
     def test_first_persist_writes_withdrawal_keys(self) -> None:
         """After load with no withdrawal keys, the persisted JSON includes them."""
         state = _make_shared_state({})
