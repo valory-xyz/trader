@@ -4588,7 +4588,7 @@ class TestOmenWithdrawPositionSizing:
         for name, value in helpers.items():
             setattr(behaviour, name, answer(name, value))
         batches = _drive(behaviour._size_and_build_position(self._POSITION))
-        errors = behaviour._store.errors()
+        errors = behaviour._store.errors() or []
         return batches, [error["reason"] for error in errors]
 
     def test_sized_position_gives_both_batches(self, tmp_path: Path) -> None:
