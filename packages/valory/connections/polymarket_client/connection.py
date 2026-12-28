@@ -23,6 +23,7 @@
 import contextlib
 import dataclasses
 import json
+import math
 import time
 import traceback
 from datetime import datetime, timedelta, timezone
@@ -1165,10 +1166,20 @@ class PolymarketClientConnection(BaseSyncConnection):
             # live partial fill on Polygon mainnet where ``balance`` =
             # 11596040, ``sum of matched orders`` = 11590000 confirmed that
             # ``makingAmount: 11.59`` was shares.)
-            taking_amount_raw = resp.get("takingAmount") or 0.0
-            making_amount_raw = resp.get("makingAmount") or 0.0
-            filled_shares = float(making_amount_raw) if making_amount_raw else 0.0
-            filled_usdc = float(taking_amount_raw) if taking_amount_raw else 0.0
+            try:
+                filled_shares = float(resp.get("makingAmount") or 0.0)
+                filled_usdc = float(resp.get("takingAmount") or 0.0)
+                if not (math.isfinite(filled_shares) and math.isfinite(filled_usdc)):
+                    raise ValueError("non-finite amount")
+            except (TypeError, ValueError) as e:
+                error_msg = f"unreadable amounts in the sell reply: {e}"
+                self.logger.error(f"Sell of {token_id}: {error_msg}: {resp!r}")
+                return {
+                    "order_id": order_id,
+                    "status": status,
+                    "error": error_msg,
+                    OUTCOME_UNKNOWN: True,
+                }, error_msg
             fill_price = filled_usdc / filled_shares if filled_shares > 0 else 0.0
             clob_error = resp.get("errorMsg") or None
             if clob_error:

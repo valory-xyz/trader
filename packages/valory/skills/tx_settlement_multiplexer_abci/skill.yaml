@@ -27,8 +27,8 @@ protocols:
 - valory/ledger_api:1.0.0:bafybeiecq56phjfws36rgrefw6niyo4ezesloodsfis647mpm5ygqo4ysi
 skills:
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
-- valory/agent_performance_summary_abci:0.1.0:bafybeidevtjc6jpy2l26oldx6oza3gv4gml7mjxjmlxudiouharpynaxvi
-- valory/decision_maker_abci:0.1.0:bafybeifmzfl5ympugbp4x7tn256ftszwvm5v2c2cbakdc7o42nan4kithu
+- valory/agent_performance_summary_abci:0.1.0:bafybeic2fcudrspolwnvbfq2vep33jczja5xarpjsf6spqnbxtddvpwhdy
+- valory/decision_maker_abci:0.1.0:bafybeiexn3ra3x4kzaobsfx5swh5ni6h6rosqn5ksbo24wr2vktmsu4wva
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4

@@ -340,23 +340,24 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
 
         for attempt in range(max_attempts):
             response, last_error = yield from self._request_sell(token_id, residual)
-            resp: Optional[Dict[str, Any]] = response or {}
+            reply = response or {}
+            resp: Optional[Dict[str, Any]] = reply
             stop_reason: Optional[str] = None
-            status = (response or {}).get("status")
-            order_id = (response or {}).get("order_id") or None
+            status = reply.get("status")
+            order_id = reply.get("order_id") or None
             order: Optional[UnresolvedOrder] = None
-            if order_id and self._needs_lookup(response or {}):
+            if order_id and self._needs_lookup(reply):
                 # Noted before polling: the round can time out while it waits.
                 order = UnresolvedOrder(token_id, residual, order_id)
                 self.shared_state.polymarket_unresolved_orders.append(order)
-            if response is None or response.get(OUTCOME_UNKNOWN):
+            if response is None or reply.get(OUTCOME_UNKNOWN):
                 # It may have sold, so another order could sell the shares twice.
                 resp, stop_reason = None, f"order outcome unknown: {last_error}"
             elif status == POST_STATUS_DELAYED and order_id:
                 resp, stop_reason = yield from self._resolve_delayed_order(
                     order_id, token_id
                 )
-            elif self._needs_lookup(response):
+            elif self._needs_lookup(reply):
                 self.context.logger.error(
                     f"withdrawal: contradictory sell reply for {token_id}: {response!r}"
                 )
@@ -405,9 +406,13 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
     def _needs_lookup(response: Dict[str, Any]) -> bool:
         """Return whether only the order's own status can tell what it sold."""
         status = response.get("status")
-        return status == POST_STATUS_DELAYED or (
-            status == POST_STATUS_MATCHED
-            and not (response.get("filled_shares") and response.get("filled_usdc"))
+        return (
+            bool(response.get(OUTCOME_UNKNOWN))
+            or status == POST_STATUS_DELAYED
+            or (
+                status == POST_STATUS_MATCHED
+                and not (response.get("filled_shares") and response.get("filled_usdc"))
+            )
         )
 
     def _resolve_delayed_order(

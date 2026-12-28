@@ -4861,6 +4861,24 @@ class TestPolymarketOrderWithoutOutcome:
         (error,) = _read_store(tmp_path)["withdrawal_errors"]
         assert error["shares_remaining"] == 10.0
 
+    @pytest.mark.parametrize("status", ["matched", "live", "unmatched"])
+    def test_unknown_outcome_with_an_id_is_kept_for_a_lookup(
+        self, tmp_path: Path, status: str
+    ) -> None:
+        """Whatever the status, the shares are not offered again."""
+        reply = {
+            "order_id": "0xo",
+            "status": status,
+            "error": "unreadable amounts",
+            "outcome_unknown": True,
+        }
+        behaviour, sale, sent = self._start(tmp_path, [reply] * 3)
+        list(sale)
+        assert len(sent) == 1
+        assert _open_orders(behaviour) == [("0xo", TOK_A, 10.0)]
+        (error,) = _read_store(tmp_path)["withdrawal_errors"]
+        assert error["reason"] == "order outcome unknown: unreadable amounts"
+
     def test_next_sell_off_goes_by_the_shares_left(self, tmp_path: Path) -> None:
         """After a sell without an answer, only what is still held is offered."""
         _seed_store(tmp_path)

@@ -1570,6 +1570,43 @@ class TestSellPosition:
         assert error == "partly refused"
         assert (response["filled_shares"], response["filled_usdc"]) == (60.0, 25.8)
 
+    @pytest.mark.parametrize("status", ["matched", "live"])
+    @pytest.mark.parametrize(
+        "amounts",
+        [
+            {"makingAmount": "x", "takingAmount": "1"},
+            {"makingAmount": "1", "takingAmount": ["1"]},
+            {"makingAmount": "NaN", "takingAmount": "1"},
+            {"makingAmount": "1", "takingAmount": "inf"},
+        ],
+    )
+    def test_unreadable_amounts_keep_the_order_id(
+        self, amounts: Dict[str, Any], status: str
+    ) -> None:
+        """The order may have sold, and its id allows a lookup."""
+        conn = _make_connection()
+        conn.client.create_market_order.return_value = self._make_signed_order_v2()
+        conn.client.post_order.return_value = {
+            "orderID": "0xo",
+            "status": status,
+            **amounts,
+        }
+
+        response, error = conn._route_request(
+            {
+                "request_type": RequestType.SELL_POSITION.value,
+                "params": {"token_id": "tok123", "amount": 100.0},  # nosec B105
+            }
+        )
+        assert response == {
+            "order_id": "0xo",
+            "status": status,
+            "error": error,
+            "outcome_unknown": True,
+        }
+        assert "unreadable amounts" in error
+        assert repr(amounts["makingAmount"]) in str(conn.logger.error.call_args.args[0])
+
     # Old test ``test_post_order_none_response`` (which asserted the broken
     # ``return resp, None`` shape on falsy post_order) was replaced by
     # ``test_sell_position_returns_error_on_none_post_order`` further down,
