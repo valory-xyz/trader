@@ -40,6 +40,9 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdraw i
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdraw_top_up import (
     PolymarketWithdrawTopUpBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
+    WithdrawalStore,
+)
 from packages.valory.skills.decision_maker_abci.models import UnresolvedOrder
 from packages.valory.skills.decision_maker_abci.states.base import Event
 
@@ -534,19 +537,19 @@ class TestWithdrawalResult:
 
     @pytest.mark.parametrize("wallet", ["safe", "dw"])
     @pytest.mark.parametrize(
-        "row,shares",
+        "row,shares,field",
         [
-            ({"asset": "2", "size": "bad"}, 0.0),
-            ({"asset": "2", "size": "nan"}, 0.0),
-            ({"asset": "2", "size": "inf"}, 0.0),
-            ({"asset": "2", "size": None}, 0.0),
-            ({"asset": "2"}, 0.0),
-            ({"asset": "x", "size": 5.0}, 5.0),
-            ({"asset": None, "size": 5.0}, 5.0),
-            ({"size": 5.0}, 5.0),
+            ({"asset": "2", "size": "bad"}, 0.0, "size"),
+            ({"asset": "2", "size": "nan"}, 0.0, "size"),
+            ({"asset": "2", "size": "inf"}, 0.0, "size"),
+            ({"asset": "2", "size": None}, 0.0, "size"),
+            ({"asset": "2"}, 0.0, "size"),
+            ({"asset": "x", "size": 5.0}, 5.0, "asset"),
+            ({"asset": None, "size": 5.0}, 5.0, "asset"),
+            ({"size": 5.0}, 5.0, "asset"),
         ],
     )
-    def test_unreadable_position_is_not_complete(self, tmp_path, wallet, row, shares) -> None:  # type: ignore[no-untyped-def]
+    def test_unreadable_position_is_not_complete(self, tmp_path, wallet, row, shares, field) -> None:  # type: ignore[no-untyped-def]
         """The wallet still holds something, so the check reports an error."""
         event, store, shared, context = self._check(
             tmp_path, **{wallet: [row]}, unsold={"2"}, withdrawal_state="armed"
@@ -556,7 +559,10 @@ class TestWithdrawalResult:
         (error,) = store["withdrawal_errors"]
         assert error["token_id"] == (row.get("asset") or "")
         assert error["shares_remaining"] == shares
-        assert "Unreadable position" in str(context.logger.warning.call_args)
+        reason = f"malformed position record (missing or non-numeric {field})"
+        assert error["reason"] == reason
+        warning = context.logger.warning.call_args.args[0]
+        assert "Unreadable position" in warning and reason in warning
         assert shared.withdrawal_unsold_positions == {"2"}
 
     def test_unreadable_position_keeps_a_finished_result(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -564,6 +570,26 @@ class TestWithdrawalResult:
         before = {"withdrawal_state": "complete", "withdrawal_fills": [_FILL]}
         _, store, _, _ = self._check(tmp_path, safe=[{"size": "bad"}], **before)
         assert store == before
+
+    @pytest.mark.parametrize("safe", [[{"size": "bad"}], None])
+    def test_unreadable_state_keeps_the_result(self, tmp_path, safe) -> None:  # type: ignore[no-untyped-def]
+        """A failed read of the state doesn't make the withdrawal unfinished."""
+        before = {
+            "withdrawal_state": "complete",
+            "withdrawal_fills": [_FILL],
+            "withdrawal_errors": [_ERROR],
+        }
+        is_complete = WithdrawalStore.is_complete
+
+        def unreadable(store):  # type: ignore[no-untyped-def]
+            with patch.object(store, "_load", return_value=None):
+                return is_complete(store)
+
+        with patch.object(WithdrawalStore, "is_complete", unreadable):
+            event, store, _, context = self._check(tmp_path, safe=safe, **before)
+        assert event == Event.WITHDRAWAL_DONE.value
+        assert store == before
+        assert context.feed_calls == 0
 
     def test_unreadable_position_beside_a_sellable_one(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """The sellable one is sold, but the sell step can't finish the withdrawal."""
@@ -613,6 +639,7 @@ class TestWithdrawalResult:
             {"status": "ORDER_STATUS_MATCHED", "size_matched": "x"},
             {"status": "ORDER_STATUS_MATCHED", "price": "0.4"},
             {"status": "ORDER_STATUS_MATCHED", "size_matched": "1000000"},
+            {"status": "ORDER_STATUS_MATCHED", "size_matched": "0", "price": "0.4"},
         ],
     )
     def test_unresolved_order_is_not_complete(self, tmp_path, reply) -> None:  # type: ignore[no-untyped-def]
@@ -790,11 +817,16 @@ class TestWithdrawalResult:
     )
     def test_trades_that_decide_nothing_yet(self, tmp_path, ages, trades) -> None:  # type: ignore[no-untyped-def]
         """A failed read, or a recent order of the token, leaves its orders open."""
-        _, store, shared, _ = self._check(
+        _, store, shared, context = self._check(
             tmp_path,
             orders=[_order(None, age=age) for age in ages],
             trades=trades,
             withdrawal_state="errored",
+        )
+        no_answer = "no answer for the DepositWallet's trades"
+        logged = context.logger.warning.call_args_list
+        assert any(no_answer in str(call.args[0]) for call in logged) is (
+            trades is None
         )
         assert store == {"withdrawal_state": "errored"}
         assert len(shared.polymarket_unresolved_orders) == len(ages)
@@ -911,12 +943,20 @@ class TestWithdrawalResult:
         assert (new["shares_sold"], new["fill_price"]) == (1.0, 0.0)
         assert "get the price 0" in str(context.logger.warning.call_args_list)
 
-    @pytest.mark.parametrize("age,is_open", [(599, True), (600, False)])
-    def test_recent_fill_keeps_an_older_order_open(self, tmp_path, age, is_open) -> None:  # type: ignore[no-untyped-def]
-        """The listed trade may be the old order's, and the fill's not listed yet."""
+    @pytest.mark.parametrize(
+        "token_id,age,is_open",
+        [("8", 599, True), ("8", 600, False), ("7", 599, False)],
+    )
+    def test_recent_fill_keeps_an_older_order_open(self, tmp_path, token_id, age, is_open) -> None:  # type: ignore[no-untyped-def]
+        """The listed trade may be the old order's, and the token's fill not listed yet."""
         with patch.object(time, "time", return_value=10_000.0):
             order = _order(None, shares=10.0, age=1000)
-            fill = {**_FILL, "token_id": "8", "shares_sold": 5.0, "ts": 10_000 - age}
+            fill = {
+                **_FILL,
+                "token_id": token_id,
+                "shares_sold": 5.0,
+                "ts": 10_000 - age,
+            }
             _, _, shared, _ = self._check(
                 tmp_path,
                 orders=[order],

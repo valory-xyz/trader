@@ -110,13 +110,14 @@ class TestEncoders:
         conn.w3.eth.call.assert_not_called()
 
     def test_dw_collateral_balance_rpc_error_returns_none(self) -> None:
-        """An RPC failure logs a warning and reports the balance as unknown."""
+        """An RPC failure is logged without the RPC address; the balance is unknown."""
         conn = _make_conn()
         conn.w3.keccak.return_value.hex.return_value = "deadbeef"
         conn.w3.to_checksum_address.side_effect = lambda a: a
-        conn.w3.eth.call.side_effect = RuntimeError("rpc down")
+        conn.w3.eth.call.side_effect = RuntimeError("/v2/KEY")
         assert conn._read_dw_collateral_balance(DW) is None
-        conn.logger.warning.assert_called_once()
+        conn.logger.error.assert_called_once()
+        assert "KEY" not in str(conn.logger.mock_calls)
 
     def test_erc1155_balance_of(self) -> None:
         """_erc1155_balance_of decodes the eth_call result as a big-endian int."""
@@ -280,6 +281,19 @@ class TestExecWalletBatch:
             resp, err = conn._exec_wallet_batch(transactions=[])
         assert err
 
+    def test_failed_nonce_read_sends_nothing(self) -> None:
+        """An RPC failure is an error that never names the RPC."""
+        conn = _make_conn()
+        with patch.object(
+            _Conn, "_dw_nonce", side_effect=requests.HTTPError("/v2/KEY")
+        ):
+            resp, err = conn._exec_wallet_batch(transactions=[], dw_address=DW)
+        dw = to_checksum_address(DW)
+        assert err == f"Can't read the nonce of {dw}: HTTPError"
+        assert resp == {"error": err}
+        assert "KEY" not in str(conn.logger.mock_calls)
+        conn.relayer_proxy.exec_wallet_batch.assert_not_called()
+
     def test_relayer_error_body_is_logged(self) -> None:
         """A 4xx relayer reply logs the first 500 characters of its body."""
         conn = _make_conn()
@@ -401,7 +415,7 @@ class TestSweepDw:
     def test_relay_error_tells_whether_it_may_have_been_accepted(
         self, error: Exception, is_unknown: bool
     ) -> None:
-        """Only a definite refusal rules out a move."""
+        """Only a relayer error that is not a definite refusal leaves the move unknown."""
         conn = _make_conn()
         conn.dw_address = DW
         conn.relayer_proxy.exec_wallet_batch.side_effect = error
@@ -466,6 +480,14 @@ class TestExtractDwFromReceipt:
         }
         conn.w3.eth.get_transaction_receipt.return_value = receipt
         assert conn._extract_dw_from_receipt("0xtx") == to_checksum_address(DW)
+
+    def test_failed_receipt_read_returns_none(self) -> None:
+        """An RPC failure is logged without the RPC address."""
+        conn = _make_conn()
+        conn.w3.eth.get_transaction_receipt.side_effect = requests.HTTPError("/v2/KEY")
+        assert conn._extract_dw_from_receipt("0xtx") is None
+        conn.logger.error.assert_called_once()
+        assert "KEY" not in str(conn.logger.mock_calls)
 
     def test_no_factory_log_returns_none(self) -> None:
         """A receipt without a factory log yields None."""

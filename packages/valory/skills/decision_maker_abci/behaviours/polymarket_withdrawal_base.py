@@ -29,6 +29,8 @@ from packages.valory.connections.polymarket_client.connection import CTF_DECIMAL
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.chatui_abci.models import (
     CHATUI_PARAM_STORE,
+    ERRORS_KEY,
+    FILLS_KEY,
     WITHDRAWAL_STATE_COMPLETE,
     WITHDRAWAL_STATE_ERRORED,
 )
@@ -41,8 +43,6 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wa
     PolymarketDepositWalletBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
-    ERRORS_KEY,
-    FILLS_KEY,
     WithdrawalStore,
 )
 from packages.valory.skills.decision_maker_abci.models import UnresolvedOrder
@@ -93,9 +93,15 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         state = WITHDRAWAL_STATE_COMPLETE if complete else WITHDRAWAL_STATE_ERRORED
         if not self._store.set_state(state):
             return
-        fills = self._store.fills()
+        fills, errors = self._store.fills(), self._store.errors()
+        if fills is None or errors is None:
+            self.context.logger.error(
+                "withdrawal: can't read the fills or errors, so the feed card of this "
+                "withdrawal was not recorded"
+            )
+            return
         if fills:
-            self._record_positions_sold(fills, self._store.errors(), complete)
+            self._record_positions_sold(fills, errors, complete)
 
     def _record_fill(
         self,
@@ -316,7 +322,7 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         :param order: terminal ``get_order`` payload.
         :param order_id: order id (passthrough; ``order['id']`` may be unset).
         :return: response dict with the keys of a sell response, or only
-            ``error`` when the order's fill can't be read.
+            ``error`` when the order's fill can't be read or contradicts its status.
         """
         size_matched_raw = order.get("size_matched")
         try:
@@ -326,6 +332,10 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
                 f"size_matched={size_matched_raw!r} not parseable as "
                 f"6-decimal fixed-point int: {e}"
             )
+            self.context.logger.error(error_msg)
+            return {"error": error_msg}
+        if order.get("status") == ORDER_STATUS_MATCHED and not filled_shares:
+            error_msg = f"order {order_id} is matched, but nothing was filled"
             self.context.logger.error(error_msg)
             return {"error": error_msg}
         price_str = order.get("price") if filled_shares else "0"

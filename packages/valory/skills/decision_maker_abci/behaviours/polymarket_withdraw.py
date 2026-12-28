@@ -130,13 +130,21 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         :param fills_before: the withdrawal's fills before it, ``None`` if unreadable.
         """
         errors = self._store.errors()
+        if errors is None:
+            # Any moved position may be unsold, so all of them stay expected.
+            self.context.logger.error(
+                "withdrawal: can't read the recorded errors, so the result is not "
+                "complete"
+            )
+            self._finish_withdrawal(complete=False)
+            return
         unlisted = self.shared_state.withdrawal_unsold_positions - {
             str(p.get("asset")) for p in listed
         }
         self.shared_state.withdrawal_unsold_positions = unlisted | {
             e["token_id"] for e in errors if e["token_id"]
         }
-        if self._store.has_errors():
+        if errors:
             self._finish_withdrawal(complete=False)
             return
         has_unreadable = self.shared_state.withdrawal_has_unreadable_position
@@ -341,26 +349,26 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             response, last_error = yield from self._request_sell(token_id, residual)
             resp: Optional[Dict[str, Any]] = response or {}
             stop_reason: Optional[str] = None
+            status = (response or {}).get("status")
+            order_id = (response or {}).get("order_id") or None
             if response is None or response.get(OUTCOME_UNKNOWN):
                 # It may have sold, so another order could sell the shares twice.
                 resp, stop_reason = None, f"order outcome unknown: {last_error}"
-            elif response.get("status") == POST_STATUS_DELAYED and response.get(
-                "order_id"
-            ):
-                order.order_id = response["order_id"]
+            elif status == POST_STATUS_DELAYED and order_id:
+                order.order_id = order_id
                 resp, stop_reason = yield from self._resolve_delayed_order(
-                    order.order_id, token_id
+                    order_id, token_id
                 )
-            elif response.get("status") == POST_STATUS_DELAYED or (
-                response.get("status") == POST_STATUS_MATCHED
+            elif status == POST_STATUS_DELAYED or (
+                status == POST_STATUS_MATCHED
                 and not (response.get("filled_shares") and response.get("filled_usdc"))
             ):
-                order.order_id = response.get("order_id") or None
+                order.order_id = order_id
                 self.context.logger.error(
                     f"withdrawal: contradictory sell reply for {token_id}: {response!r}"
                 )
                 resp, stop_reason = None, (
-                    f"order outcome unknown: contradictory {response['status']!r} reply"
+                    f"order outcome unknown: contradictory {status!r} reply"
                 )
 
             if resp is not None:

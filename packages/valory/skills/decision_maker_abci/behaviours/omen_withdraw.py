@@ -104,15 +104,16 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
     Lifecycle:
       1. Clear the previous sweep's errors, and record earlier sales whose
          receipt could not be read.
-      2. Fetch CT ``user_positions`` (positions, which can lag the chain) and omen
-         ``fpmmTrades`` (FPMM metadata) — top-level retries.
+      2. Fetch CT ``user_positions`` and omen ``fpmmTrades`` (FPMM metadata),
+         with top-level retries.
       3. Filter via :func:`get_withdrawable_positions` (OPEN bucket only), then
          by on-chain balance: the subgraph can still list what was just sold.
       4. Per position: size the sell via marginal-price + calcSellAmount
          halve-retry, drop on revert or sizing exhaustion.
-      5. If nothing sellable: persist ``complete`` (or ``errored``), emit
-         ``WITHDRAWAL_DONE`` (short-circuit; no tx settles, so no
-         ``PostOmenWithdrawRound`` runs this cycle).
+      5. If nothing sellable: persist ``complete`` (or ``errored``), or nothing
+         when the recorded errors can't be read; emit ``WITHDRAWAL_DONE``
+         (short-circuit; no tx settles, so no ``PostOmenWithdrawRound`` runs
+         this cycle).
       6. Else: persist ``selling``, build the (setApprovalForAll, sell)*N
          multisend, compute the Safe tx hash, emit ``PREPARE_TX`` to route
          through tx settlement and on to ``PostOmenWithdrawRound``.
@@ -242,9 +243,9 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         :param reason: complete reason string for the FE row.
         :return: the ``WITHDRAWAL_DONE`` payload.
         """
-        if self._store.is_complete():
+        if self._store.is_complete() is not False:
             self.context.logger.warning(
-                f"omen withdrawal: {reason}; keeping the finished result"
+                f"omen withdrawal: {reason}; keeping the saved result"
             )
             return self._withdrawal_done_payload()
         self._store.record_top_level_error(reason)
@@ -252,13 +253,13 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
 
     def _nothing_to_sell_payload(self) -> OmenWithdrawalPayload:
         """End a sweep with nothing to sell; unreadable errors leave the result as it is."""
-        errored = self._store.has_errors()
-        if errored and not self._store.errors():
+        errors = self._store.errors()
+        if errors is None:
             self.context.logger.warning(
                 "omen withdrawal: can't read the recorded errors; result unchanged"
             )
             return self._withdrawal_done_payload()
-        return self._short_circuit_payload(errored)
+        return self._short_circuit_payload(errored=bool(errors))
 
     def _short_circuit_payload(self, errored: bool) -> OmenWithdrawalPayload:
         """Persist terminal state and build the ``WITHDRAWAL_DONE`` payload.
@@ -268,7 +269,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         """
         if errored:
             self._store.set_state(WITHDRAWAL_STATE_ERRORED)
-        elif not self._store.is_complete():
+        elif self._store.is_complete() is False:
             self._store.set_state(WITHDRAWAL_STATE_COMPLETE)
         return self._withdrawal_done_payload()
 

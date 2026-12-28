@@ -59,8 +59,8 @@ class SellablePositions(NamedTuple):
 
     # Each position's ledger, token id and amount in base units.
     sellable: List[Tuple[str, int, int]]
-    # Each unreadable row's token id and shares, as far as they could be read.
-    unreadable: List[Tuple[str, float]]
+    # Each unreadable row's token id and shares, as far as they could be read, and why.
+    unreadable: List[Tuple[str, float, str]]
 
 
 class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
@@ -105,11 +105,13 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         for position in response:
             size = self._position_size(position) or 0.0
             asset = str(position.get("asset") or TOP_LEVEL_ERROR_TOKEN_ID)
-            if self._unreadable_reason(position) is not None:
+            reason = self._unreadable_reason(position)
+            if reason is not None:
                 self.context.logger.warning(
-                    f"Unreadable position in {address or 'the Safe'}: {position!r}"
+                    f"Unreadable position in {address or 'the Safe'}: {reason}: "
+                    f"{position!r}"
                 )
-                positions.unreadable.append((asset, size))
+                positions.unreadable.append((asset, size, reason))
                 continue
             if size <= DUST_EPSILON:
                 continue
@@ -215,19 +217,19 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         self._set_payload(Event.PREPARE_TX, self.tx_hex)
 
     def _handle_failed_read(self, wallet: str) -> None:
-        """Retry a failed positions read, or leave a finished withdrawal's to the next cycle.
+        """Retry a failed positions read, or leave a result to keep to the next cycle.
 
         :param wallet: the name of the wallet that could not be read.
         """
-        is_complete = self._store.is_complete()
-        outcome = "keeping the finished result" if is_complete else "retrying"
+        is_unfinished = self._store.is_complete() is False
+        outcome = "retrying" if is_unfinished else "keeping the saved result"
         self.context.logger.warning(
             f"Failed to fetch the {wallet}'s positions for withdrawal; {outcome}."
         )
-        self._set_payload(Event.WITHDRAWAL_DONE if is_complete else Event.NONE, None)
+        self._set_payload(Event.NONE if is_unfinished else Event.WITHDRAWAL_DONE, None)
 
     def _finish_without_selling(
-        self, dw_address: Optional[str], unreadable: List[Tuple[str, float]]
+        self, dw_address: Optional[str], unreadable: List[Tuple[str, float, str]]
     ) -> Generator[None, None, None]:
         """End a check that found nothing in the Safe, completing the withdrawal if it can.
 
@@ -274,13 +276,13 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
             return
 
         unreadable = unreadable + in_deposit_wallet.unreadable
-        if self._store.is_complete():
-            self.context.logger.info("No new sellable positions; result unchanged.")
-        else:
+        if self._store.is_complete() is False:
             self._store.clear_errors()
-            for token_id, shares in unreadable:
-                self._record_error(token_id, shares, "malformed position record")
+            for token_id, shares, reason in unreadable:
+                self._record_error(token_id, shares, reason)
             self._finish_withdrawal(complete=not unreadable)
+        else:
+            self.context.logger.info("No new sellable positions; result unchanged.")
         if not unreadable:
             self.shared_state.withdrawal_unsold_positions = frozenset()
 

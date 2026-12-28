@@ -3643,10 +3643,13 @@ def _omen_settle(
     decodes: bool = True,
     tx_hash: Optional[str] = "0xtx",
     unsaved: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+    logger: Optional[MagicMock] = None,
 ) -> MagicMock:
     """Run the post-settlement step of a sweep; return the feed mock."""
     behaviour = object.__new__(_TestablePostOmenWithdraw)
     behaviour.context = MagicMock()  # type: ignore[assignment]
+    if logger is not None:
+        behaviour.context.logger = logger
     behaviour.context.params.store_path = tmp_path
     behaviour.context.state.positions_sold_recorded = False
     behaviour.context.state.withdrawal_unsaved_records = unsaved or {}
@@ -3865,7 +3868,7 @@ class TestOmenWithdrawalResult:
         assert _read_store(tmp_path) == before
         feed.assert_not_called()
         warnings = str(logger.warning.call_args_list)
-        assert ("keeping the finished result" in warnings) is is_failure
+        assert ("keeping the saved result" in warnings) is is_failure
 
     def test_sold_position_still_listed_keeps_the_result(self, tmp_path: Path) -> None:
         """After a sale, an outdated subgraph row is not taken for something to sell."""
@@ -3911,17 +3914,45 @@ class TestOmenWithdrawalResult:
 
         assert [position.balance for position in batches] == [7]
 
+    def test_unreadable_state_keeps_the_result(self, tmp_path: Path) -> None:
+        """A failed sweep can't tell that the withdrawal is unfinished."""
+        _seed_store(tmp_path, withdrawal_state="complete", withdrawal_fills=[_OLD_FILL])
+        before = _read_store(tmp_path)
+        is_complete = OmenWithdrawalStore.is_complete
+
+        def unreadable(store: OmenWithdrawalStore) -> Optional[bool]:
+            with patch.object(store, "_load", return_value=None):
+                return is_complete(store)
+
+        with patch.object(OmenWithdrawalStore, "is_complete", unreadable):
+            for creator_rows, pages in (
+                (None, [_NO_ROWS]),
+                ([_OMEN_CREATOR_ROW], [_omen_positions_page("0"), _NO_ROWS]),
+            ):
+                payload, feed = _omen_sweep(tmp_path, creator_rows, pages)
+                assert payload.event == Event.WITHDRAWAL_DONE.value
+                assert _read_store(tmp_path) == before
+                feed.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "held,sizing", [(0, "ok"), (10**18, "dust")], ids=["none-held", "only-dust"]
+    )
     @pytest.mark.parametrize("state", ["complete", "errored"])
     def test_unreadable_errors_keep_the_result(
-        self, tmp_path: Path, state: str
+        self, tmp_path: Path, state: str, held: int, sizing: Literal["ok", "dust"]
     ) -> None:
         """One failed read must not turn a finished withdrawal into a failed one."""
         _seed_store(tmp_path, withdrawal_state=state)
         before = _read_store(tmp_path)
         logger = MagicMock()
-        with patch.object(OmenWithdrawalStore, "has_errors", return_value=True):
+        with patch.object(OmenWithdrawalStore, "errors", return_value=None):
             payload, _ = _omen_sweep(
-                tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION, held=0, logger=logger
+                tmp_path,
+                [_OMEN_CREATOR_ROW],
+                _ONE_POSITION,
+                held=held,
+                sizing=sizing,
+                logger=logger,
             )
         assert payload.event == Event.WITHDRAWAL_DONE.value
         assert _read_store(tmp_path) == before
@@ -4158,6 +4189,20 @@ class TestOmenWithdrawalResult:
         assert store["withdrawal_state"] == "errored"
         assert len(store["withdrawal_fills"]) == 1
         assert store["withdrawal_errors"] == [dropped]
+
+    def test_settlement_with_unreadable_errors_is_not_complete(
+        self, tmp_path: Path
+    ) -> None:
+        """The build step may have saved an error; the log tells why it is ``errored``."""
+        _seed_store(tmp_path, withdrawal_state="selling")
+        logger = MagicMock()
+
+        with patch.object(OmenWithdrawalStore, "errors", return_value=None):
+            feed = _omen_settle(tmp_path, _SOLD_RECEIPT, logger=logger)
+
+        assert _read_store(tmp_path)["withdrawal_state"] == "errored"
+        assert "can't read the recorded errors" in str(logger.error.mock_calls)
+        feed.assert_not_called()
 
     def test_unsaved_sweep_error_reaches_the_settlement(self, tmp_path: Path) -> None:
         """The settlement counts an error the sweep could not save."""
@@ -4743,6 +4788,23 @@ class TestPolymarketOrderWithoutOutcome:
         )
         assert repr(reply) in str(behaviour.context.logger.error.call_args.args[0])
 
+    def test_delayed_order_matched_without_a_fill_stays_open(
+        self, tmp_path: Path
+    ) -> None:
+        """The lookup contradicts itself, so the shares are not offered again."""
+        ended = {"status": "ORDER_STATUS_MATCHED", "size_matched": "0", "price": "0.5"}
+        behaviour, sale, sent = self._start(tmp_path, [self._DELAYED] * 3, [ended])
+        list(sale)
+        sells = [
+            payload
+            for payload in sent
+            if payload["request_type"] == RequestType.SELL_POSITION.value
+        ]
+        assert len(sells) == 1
+        assert _open_orders(behaviour) == [("0xo", TOK_A, 10.0)]
+        (error,) = _read_store(tmp_path)["withdrawal_errors"]
+        assert "nothing was filled" in error["reason"]
+
     def test_unmatched_sell_is_retried(self, tmp_path: Path) -> None:
         """A zero fill with a status that explains it leaves nothing open."""
         reply = {"status": "unmatched", "filled_shares": 0.0, "order_id": "0xo"}
@@ -4842,9 +4904,17 @@ def test_unreadable_errors_do_not_complete_the_sell_off(tmp_path: Path) -> None:
     """The file may hold an error, so a failed read is not a clean result."""
     _seed_store(tmp_path, withdrawal_state="selling")
     behaviour = _make_behaviour(tmp_path)
-    with patch.object(behaviour._store, "_rows", return_value=None):
-        behaviour._set_result([], [])
+    behaviour.context.state.withdrawal_unsold_positions = frozenset({TOK_A})
+    with (
+        patch.object(behaviour._store, "errors", return_value=None),
+        patch.object(behaviour, "_record_positions_sold") as record,
+    ):
+        behaviour._set_result([_make_position(TOK_A)], [])
     assert _read_store(tmp_path)["withdrawal_state"] == "errored"
+    assert behaviour.context.state.withdrawal_unsold_positions == {TOK_A}
+    record.assert_not_called()
+    logged = str(behaviour.context.logger.error.mock_calls)
+    assert "can't read the recorded errors" in logged and "feed card" in logged
 
 
 def test_unreadable_earlier_fills_leave_the_feed_card(tmp_path: Path) -> None:

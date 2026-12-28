@@ -1169,6 +1169,9 @@ class PolymarketClientConnection(BaseSyncConnection):
             filled_shares = float(making_amount_raw) if making_amount_raw else 0.0
             filled_usdc = float(taking_amount_raw) if taking_amount_raw else 0.0
             fill_price = filled_usdc / filled_shares if filled_shares > 0 else 0.0
+            clob_error = resp.get("errorMsg") or None
+            if clob_error:
+                self.logger.error(f"Sell of {token_id}: CLOB error: {clob_error}")
 
             return (
                 {
@@ -1179,7 +1182,7 @@ class PolymarketClientConnection(BaseSyncConnection):
                     "fill_price": fill_price,
                     "raw": resp,
                 },
-                None,
+                clob_error,
             )
 
         except PolyApiException as e:
@@ -1811,8 +1814,15 @@ class PolymarketClientConnection(BaseSyncConnection):
         """
         error = f"{message}: {type(e).__name__}"
         status = getattr(getattr(e, "response", None), "status_code", None)
+        rpc_response = getattr(e, "rpc_response", None)
+        rpc_error = (
+            rpc_response.get("error") if isinstance(rpc_response, dict) else None
+        )
+        code = rpc_error.get("code") if isinstance(rpc_error, dict) else None
         frames = "".join(traceback.format_tb(e.__traceback__))
-        self.logger.error(f"{error} (HTTP status: {status})\n{frames}")
+        self.logger.error(
+            f"{error} (HTTP status: {status}, RPC error code: {code})\n{frames}"
+        )
         return error
 
     def _select_positions(
@@ -2251,7 +2261,7 @@ class PolymarketClientConnection(BaseSyncConnection):
         try:
             return self._erc20_balance_of(self.collateral_address, dw) / 10**6
         except Exception as e:  # noqa: BLE001 - best-effort on-chain read
-            self.logger.warning(f"Could not read DepositWallet pUSD balance ({e}).")
+            self._log_rpc_error("Could not read DepositWallet pUSD balance", e)
             return None
 
     def _erc20_balance_of(self, token_address: str, owner: str) -> int:
@@ -2346,7 +2356,11 @@ class PolymarketClientConnection(BaseSyncConnection):
                     "DepositWallet address not available"
                 )
             calls = [{"target": t["to"], "data": t["data"]} for t in transactions]
-            nonce = self._dw_nonce(dw)
+            try:
+                nonce = self._dw_nonce(dw)
+            except Exception as e:  # pylint: disable=broad-except
+                error = self._log_rpc_error(f"Can't read the nonce of {dw}", e)
+                return {"error": error}, error
             tx_id = self.relayer_proxy.exec_wallet_batch(dw, nonce, calls)
             return {"transaction_id": tx_id, "dw_address": dw}, None
         except (RelayerProxyError, ValueError, TypeError, KeyError) as e:
@@ -2441,8 +2455,8 @@ class PolymarketClientConnection(BaseSyncConnection):
         """
         try:
             receipt = self.w3.eth.get_transaction_receipt(tx_hash)
-        except Exception as e:  # pragma: no cover - defensive RPC guard
-            self.logger.warning(f"Could not fetch deploy receipt {tx_hash}: {e}")
+        except Exception as e:  # pylint: disable=broad-except
+            self._log_rpc_error(f"Could not fetch deploy receipt {tx_hash}", e)
             return None
         # The RPC returns ``None`` (not an exception) when the tx is not yet
         # indexed; treat it as "address not available yet", not a crash.
@@ -2764,9 +2778,7 @@ class PolymarketClientConnection(BaseSyncConnection):
             return approval_status, None
 
         except Exception as e:
-            error_msg = f"Error checking approvals: {str(e)}"
-            self.logger.exception(error_msg)
-            return None, error_msg
+            return None, self._log_rpc_error("Error checking approvals", e)
 
     def _fetch_order_book(self, token_id: str) -> Tuple[Any, Any]:
         """Fetch the order book for a given token from the CLOB.

@@ -25,21 +25,20 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from packages.valory.skills.chatui_abci.models import (
+    ERRORS_KEY,
+    FILLS_KEY,
+    PLANNED_FPMMS_KEY,
     RowsKey,
     WITHDRAWAL_STATE_COMPLETE,
     WITHDRAWAL_STATE_ERRORED,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
-    ERRORS_KEY,
-    FILLS_KEY,
     TOP_LEVEL_ERROR_TOKEN_ID,
     WithdrawalStore,
 )
 from packages.valory.skills.market_manager_abci.graph_tooling.utils import (
     WithdrawablePosition,
 )
-
-PLANNED_FPMMS_KEY = "planned_fpmms"
 
 
 class OmenWithdrawalStore(WithdrawalStore):
@@ -63,14 +62,15 @@ class OmenWithdrawalStore(WithdrawalStore):
         :param filename: store filename.
         :param logger: skill logger.
         :param unsaved: see :class:`WithdrawalStore`.
-        :param on_finished: called when ``complete`` or ``errored`` is saved, with the
-            withdrawal's fills, the sweep's errors and whether it is ``complete``.
+        :param on_finished: called when ``complete`` or ``errored`` is saved and the rows
+            can be read, with the withdrawal's fills, the sweep's errors and whether
+            it is ``complete``.
         """
         super().__init__(store_dir, filename, logger, unsaved)
         self._on_finished = on_finished
 
     def set_state(self, state: str) -> bool:
-        """Save the state, and report the result when it is a final one.
+        """Save the state, and report a final result whose rows can be read.
 
         :param state: the new state.
         :return: whether it was saved.
@@ -80,14 +80,14 @@ class OmenWithdrawalStore(WithdrawalStore):
         finished = state in (WITHDRAWAL_STATE_COMPLETE, WITHDRAWAL_STATE_ERRORED)
         if not finished or self._on_finished is None:
             return True
-        fills = self.fills()
-        if fills is None:
+        fills, errors = self.fills(), self.errors()
+        if fills is None or errors is None:
             self._logger.error(
-                f"{self.log_prefix}: can't read the fills, so the feed card of this "
-                "withdrawal was not recorded"
+                f"{self.log_prefix}: can't read the fills or errors, so the feed card of "
+                "this withdrawal was not recorded"
             )
             return True
-        self._on_finished(fills, self.errors(), state == WITHDRAWAL_STATE_COMPLETE)
+        self._on_finished(fills, errors, state == WITHDRAWAL_STATE_COMPLETE)
         return True
 
     def record_fill(self, event: Dict[str, Any]) -> None:

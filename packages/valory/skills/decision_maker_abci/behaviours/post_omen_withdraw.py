@@ -97,10 +97,15 @@ class PostOmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, APTQueryingBehaviou
         if error is not None:
             self._store.record_top_level_error(error)
         # The build step's per-position errors count too.
+        errors = self._store.errors()
+        if errors is None:
+            self.context.logger.error(
+                "omen withdrawal: can't read the recorded errors, so the result is "
+                "not complete"
+            )
+        is_complete = errors == []
         self._store.set_state(
-            WITHDRAWAL_STATE_ERRORED
-            if self._store.has_errors()
-            else WITHDRAWAL_STATE_COMPLETE
+            WITHDRAWAL_STATE_COMPLETE if is_complete else WITHDRAWAL_STATE_ERRORED
         )
 
     # ------------------------------------------------------------------ #

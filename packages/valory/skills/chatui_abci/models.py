@@ -69,8 +69,10 @@ ANSWERING_TIMEOUT_SECONDS = 300
 
 FILE_READ_MODE = "r"
 
-# The settings that hold the withdrawal's rows.
 RowsKey = Literal["withdrawal_fills", "withdrawal_errors"]
+FILLS_KEY: Literal["withdrawal_fills"] = "withdrawal_fills"
+ERRORS_KEY: Literal["withdrawal_errors"] = "withdrawal_errors"
+PLANNED_FPMMS_KEY = "planned_fpmms"
 WITHDRAWAL_STATE_IDLE = "idle"
 WITHDRAWAL_STATE_ARMED = "armed"
 WITHDRAWAL_STATE_SELLING = "selling"
@@ -118,7 +120,7 @@ class ChatuiConfig:
         store = asdict(self)
         # A release that does not know this key resets every setting when it finds it.
         if not self.planned_fpmms:
-            del store["planned_fpmms"]
+            del store[PLANNED_FPMMS_KEY]
         return store
 
 

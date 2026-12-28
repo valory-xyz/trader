@@ -35,6 +35,7 @@ from hexbytes import HexBytes
 from py_clob_client_v2 import ClobClient
 from py_clob_client_v2.exceptions import PolyApiException
 from web3 import Web3
+from web3.exceptions import Web3RPCError
 
 from packages.valory.connections.polymarket_client.connection import (
     API_REQUEST_TIMEOUT,
@@ -1531,6 +1532,25 @@ class TestSellPosition:
         assert response["filled_shares"] == 0.0
         assert response["filled_usdc"] == 0.0
         assert response["fill_price"] == 0.0
+
+    def test_refusal_in_a_normal_reply_is_an_error(self) -> None:
+        """The CLOB's own reason is returned and logged."""
+        conn = _make_connection()
+        conn.client.create_market_order.return_value = self._make_signed_order_v2()
+        conn.client.post_order.return_value = {
+            "success": False,
+            "errorMsg": "market is paused",
+            "orderID": "",
+            "status": "",
+        }
+
+        response, error = conn._sell_position(
+            token_id="tok123", amount=100.0  # nosec B106
+        )
+        assert error == "market is paused"
+        assert response["filled_shares"] == 0.0
+        assert "outcome_unknown" not in response
+        assert "market is paused" in str(conn.logger.error.call_args)
 
     # Old test ``test_post_order_none_response`` (which asserted the broken
     # ``return resp, None`` shape on falsy post_order) was replaced by
@@ -3256,19 +3276,39 @@ def test_ctf_decimal_factor() -> None:
     assert CTF_DECIMAL_FACTOR == 10**6
 
 
+@pytest.mark.parametrize(
+    "failure,logged",
+    [
+        (
+            requests.HTTPError(
+                "429 for url: https://rpc/v2/KEY", response=MagicMock(status_code=429)
+            ),
+            "HTTP status: 429, RPC error code: None",
+        ),
+        (
+            Web3RPCError("KEY", rpc_response={"error": {"code": -32005}}),  # type: ignore[typeddict-item]
+            "HTTP status: None, RPC error code: -32005",
+        ),
+        (
+            Web3RPCError("KEY", rpc_response={"error": "KEY"}),  # type: ignore[typeddict-item]
+            "HTTP status: None, RPC error code: None",
+        ),
+    ],
+)
 @pytest.mark.parametrize("row", [V1_OPEN, V2_OPEN])
-def test_onchain_read_fails_without_the_chain(row: Dict[str, Any]) -> None:
+def test_onchain_read_fails_without_the_chain(
+    row: Dict[str, Any], failure: Exception, logged: str
+) -> None:
     """An RPC failure is an error, not an empty wallet, and never names the RPC."""
     with _safe_world(row) as conn:
-        conn.w3.eth.call.side_effect = requests.HTTPError(
-            "429 for url: https://rpc/v2/KEY", response=MagicMock(status_code=429)
-        )
+        conn.w3.eth.call.side_effect = failure
         positions, error = conn._route_request(
             {"request_type": "fetch_all_positions", "params": {"onchain": True}}
         )
     assert positions == {"error": error}
-    assert error == f"Can't read the balances of {V2_SAFE}: HTTPError"
-    assert "HTTP status: 429" in str(conn.logger.error.call_args)
+    assert error == f"Can't read the balances of {V2_SAFE}: {type(failure).__name__}"
+    message = conn.logger.error.call_args.args[0]
+    assert logged in message and "_erc1155_balance_of_batch" in message
     assert "KEY" not in str(conn.logger.mock_calls)
     conn.logger.exception.assert_not_called()
 
@@ -4469,11 +4509,12 @@ class TestCheckApproval:
         """Returns (None, error) on generic exception."""
         conn = _make_connection()
         conn.configuration.config.get.return_value = {"polygon": SAFE_ADDRESS}
-        conn._check_erc20_allowance = MagicMock(side_effect=RuntimeError("web3 fail"))
+        conn._check_erc20_allowance = MagicMock(side_effect=RuntimeError("/v2/KEY"))
 
         result, error = conn._check_approval()
         assert result is None
-        assert "Error checking approvals" in error
+        assert error == "Error checking approvals: RuntimeError"
+        assert "KEY" not in str(conn.logger.mock_calls)
 
     def test_usdc_allowances_and_ctf_approvals_structure(self) -> None:
         """Response dict contains expected keys."""

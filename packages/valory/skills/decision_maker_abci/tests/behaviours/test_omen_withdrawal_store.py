@@ -101,7 +101,7 @@ class TestStoreIO:
             store.append("withdrawal_fills", {"x": 2})
             store.record_top_level_error("boom")
         assert store.read() == {"withdrawal_fills": [{"x": 1}]}
-        assert store.has_errors() is True
+        assert len(store.errors() or []) == 1
 
         other = OmenWithdrawalStore(
             tmp_path, "chatui_param_store.json", MagicMock(), unsaved=unsaved
@@ -118,7 +118,7 @@ class TestStoreIO:
             store.record_top_level_error("boom")
             store.append("withdrawal_fills", {"x": 1})
         store.clear_errors()
-        assert store.has_errors() is False
+        assert store.errors() == []
         assert store.read()["withdrawal_fills"] == [{"x": 1}]
 
     def test_failed_write_keeps_the_file(self, tmp_path: Path) -> None:
@@ -283,25 +283,24 @@ class TestRecordTopLevelError:
         store._logger.error.assert_called_once()  # type: ignore[attr-defined]
 
 
-class TestHasErrors:
-    """Tests for ``has_errors``."""
+class TestErrors:
+    """Tests for ``errors``."""
 
-    def test_no_errors_returns_false(self, tmp_path: Path) -> None:
-        """Empty store -> False."""
+    @pytest.mark.parametrize(
+        "content,errors",
+        [
+            ({}, []),
+            ({"withdrawal_errors": []}, []),
+            ({"withdrawal_errors": [{"reason": "x"}]}, [{"reason": "x"}]),
+        ],
+    )
+    def test_saved_errors_are_returned(
+        self, tmp_path: Path, content: Dict[str, Any], errors: List[Dict[str, Any]]
+    ) -> None:
+        """A store without the key has no errors."""
         store = _make_store(tmp_path)
-        assert store.has_errors() is False
-
-    def test_empty_error_list_returns_false(self, tmp_path: Path) -> None:
-        """Initialised but empty list -> False."""
-        store = _make_store(tmp_path)
-        store._write({"withdrawal_errors": []})
-        assert store.has_errors() is False
-
-    def test_non_empty_errors_returns_true(self, tmp_path: Path) -> None:
-        """Any persisted error -> True."""
-        store = _make_store(tmp_path)
-        store._write({"withdrawal_errors": [{"reason": "x"}]})
-        assert store.has_errors() is True
+        store._write(content)
+        assert store.errors() == errors
 
 
 class TestPlannedFpmms:
@@ -346,19 +345,34 @@ class TestPlannedFpmms:
         assert data["planned_fpmms"] == ["0xaaa"]
 
 
-class TestUnreadableErrors:
-    """What the error reads answer when the file can't be read."""
+class TestUnreadableStore:
+    """What the reads answer when the file can't be read."""
 
-    def test_unreadable_file_counts_as_errors(self, tmp_path: Path) -> None:
-        """Saved errors can't be ruled out, and the unsaved ones are still returned."""
+    def test_unreadable_is_neither_empty_nor_unfinished(self, tmp_path: Path) -> None:
+        """Each read answers ``None``, also with an unsaved row."""
         store = _make_store(tmp_path)
-        assert store.has_errors() is False
-        row = {"token_id": "1", "reason": "stuck"}
+        store._write({"withdrawal_state": "complete"})
+        assert store.is_complete() is True
         with patch.object(store, "_load", return_value=None):
-            assert store.has_errors() is True
-            assert store.errors() == []
-            store.append("withdrawal_errors", row)
-            assert store.errors() == [row]
+            store.append("withdrawal_errors", {"token_id": "1", "reason": "stuck"})
+            assert store.is_complete() is None
+            assert store.errors() is None
+            assert store.fills() is None
+
+    @pytest.mark.parametrize("unreadable", ["fills", "errors"])
+    def test_unreadable_rows_give_no_feed_card(
+        self, tmp_path: Path, unreadable: str
+    ) -> None:
+        """The card would claim that nothing was sold, or that nothing was left."""
+        on_finished = MagicMock()
+        store = OmenWithdrawalStore(
+            tmp_path, "chatui.json", MagicMock(), {}, on_finished=on_finished
+        )
+        store._write({"withdrawal_fills": [{}], "withdrawal_errors": [{}]})
+        with patch.object(store, unreadable, return_value=None):
+            assert store.set_state("errored") is True
+        on_finished.assert_not_called()
+        assert "feed card" in str(store._logger.error.call_args)  # type: ignore[attr-defined]
 
 
 class TestWriteFailureLogsAndContinues:

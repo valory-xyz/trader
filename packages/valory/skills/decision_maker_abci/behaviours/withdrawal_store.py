@@ -22,18 +22,18 @@
 import json
 from logging import Logger
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Optional
 
 from packages.valory.skills.agent_performance_summary_abci.models import (
     write_json_atomically,
 )
 from packages.valory.skills.chatui_abci.models import (
+    ERRORS_KEY,
+    FILLS_KEY,
     RowsKey,
     WITHDRAWAL_STATE_COMPLETE,
 )
 
-FILLS_KEY: Literal["withdrawal_fills"] = "withdrawal_fills"
-ERRORS_KEY: Literal["withdrawal_errors"] = "withdrawal_errors"
 STATE_KEY = "withdrawal_state"
 # The ``token_id`` of a row that is not about one identifiable position.
 TOP_LEVEL_ERROR_TOKEN_ID = ""  # nosec B105
@@ -134,15 +134,9 @@ class WithdrawalStore:
         """Return every fill of the withdrawal, or ``None`` when they can't be read."""
         return self._rows(FILLS_KEY)
 
-    def errors(self) -> List[Dict[str, Any]]:
-        """Return the latest sweep's errors."""
-        rows = self._rows(ERRORS_KEY)
-        return self._unsaved.get(ERRORS_KEY, []) if rows is None else rows
-
-    def has_errors(self) -> bool:
-        """Return whether the latest sweep recorded errors, or they can't be read."""
-        rows = self._rows(ERRORS_KEY)
-        return rows is None or bool(rows)
+    def errors(self) -> Optional[List[Dict[str, Any]]]:
+        """Return the latest sweep's errors, or ``None`` when they can't be read."""
+        return self._rows(ERRORS_KEY)
 
     def clear_errors(self) -> None:
         """Clear the last sweep's errors; fills accumulate until a new withdrawal."""
@@ -160,6 +154,9 @@ class WithdrawalStore:
         self._logger.info(f"{self.log_prefix}: state -> {state}")
         return True
 
-    def is_complete(self) -> bool:
-        """Return whether an earlier sweep already finished the withdrawal."""
-        return self.read().get(STATE_KEY) == WITHDRAWAL_STATE_COMPLETE
+    def is_complete(self) -> Optional[bool]:
+        """Return whether the withdrawal is finished, or ``None`` when it can't be read."""
+        store = self._load()
+        return (
+            None if store is None else store.get(STATE_KEY) == WITHDRAWAL_STATE_COMPLETE
+        )
