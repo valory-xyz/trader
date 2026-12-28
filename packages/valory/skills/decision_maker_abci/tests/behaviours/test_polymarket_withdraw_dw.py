@@ -38,6 +38,8 @@ def _make_behaviour():  # type: ignore[no-untyped-def]
     behaviour = object.__new__(PolymarketWithdrawBehaviour)
     context = MagicMock()
     context.agent_address = "agent"
+    context.state.position_move_submitted = False
+    context.state.withdrawal_unsaved_records = {}
     behaviour.__dict__["_context"] = context
     return behaviour
 
@@ -143,7 +145,6 @@ class TestSweepDwToSafe:
     def test_success_logs_info(self) -> None:
         """A successful sweep logs the result, forwards the token ids and counts as a move."""
         b = _make_behaviour()
-        b.context.state.position_move_submitted = False
         captured: dict = {}
 
         def _send(payload):  # type: ignore[no-untyped-def]
@@ -161,7 +162,6 @@ class TestSweepDwToSafe:
     def test_default_token_ids_empty(self) -> None:
         """No token ids forwards an empty list; a sweep of nothing is not a move."""
         b = _make_behaviour()
-        b.context.state.position_move_submitted = False
         captured: dict = {}
 
         def _send(payload):  # type: ignore[no-untyped-def]
@@ -179,7 +179,6 @@ class TestSweepDwToSafe:
     def test_failed_sweep_counts_as_a_move(self, reply: Optional[dict]) -> None:
         """The relayer may have accepted a sweep whose reply was lost."""
         b = _make_behaviour()
-        b.context.state.position_move_submitted = False
 
         def _send(_payload):  # type: ignore[no-untyped-def]
             yield
@@ -244,7 +243,7 @@ class TestSweepDwToSafe:
 
 
 class TestPositionsSoldOnFinish:
-    """``_set_state`` reports the sell-off once the sweep ends."""
+    """``_finish_withdrawal`` reports the sell-off once the sweep ends."""
 
     def test_terminal_state_reports_the_sweep(self, tmp_path: Path) -> None:
         """Complete or errored hands the sweep's fills and errors to the feed writer."""
@@ -257,7 +256,7 @@ class TestPositionsSoldOnFinish:
             json.dumps({"withdrawal_fills": fills, "withdrawal_errors": errors})
         )
 
-        behaviour._set_state("complete")
+        behaviour._finish_withdrawal(complete=True)
         behaviour._record_positions_sold.assert_called_once_with(fills, errors, True)  # type: ignore[attr-defined]
 
     def test_nothing_sold_leaves_the_card_to_a_real_sale(self, tmp_path: Path) -> None:
@@ -266,5 +265,5 @@ class TestPositionsSoldOnFinish:
         behaviour.context.params.store_path = tmp_path
         behaviour._record_positions_sold = MagicMock()  # type: ignore[method-assign]
 
-        behaviour._set_state("complete")
+        behaviour._finish_withdrawal(complete=True)
         behaviour._record_positions_sold.assert_not_called()  # type: ignore[attr-defined]

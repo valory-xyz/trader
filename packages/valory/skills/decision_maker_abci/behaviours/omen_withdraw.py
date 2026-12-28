@@ -19,7 +19,6 @@
 
 """Omen withdrawal sweep behaviour — builds an (approve, sell)*N multisend."""
 
-from pathlib import Path
 from typing import Any, Callable, Generator, List, Optional
 
 from hexbytes import HexBytes
@@ -32,17 +31,13 @@ from packages.valory.contracts.market_maker.contract import (
 )
 from packages.valory.protocols.contract_api import ContractApiMessage
 from packages.valory.skills.chatui_abci.models import (
-    CHATUI_PARAM_STORE,
     WITHDRAWAL_STATE_COMPLETE,
     WITHDRAWAL_STATE_ERRORED,
     WITHDRAWAL_STATE_SELLING,
 )
-from packages.valory.skills.decision_maker_abci.behaviours.base import (
-    DecisionMakerBaseBehaviour,
-    MultisendBatch,
-)
-from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_store import (
-    OmenWithdrawalStore,
+from packages.valory.skills.decision_maker_abci.behaviours.base import MultisendBatch
+from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_base import (
+    OmenWithdrawalBaseBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.payloads import OmenWithdrawalPayload
 from packages.valory.skills.decision_maker_abci.states.base import Event
@@ -101,16 +96,15 @@ def inflate_for_slippage(amount: int, slippage: float) -> int:
     return amount + extra + 1
 
 
-class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
+class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
     """Builds the Omen withdrawal sweep multisend.
 
     Lifecycle:
-      1. Clear the previous sweep's errors.
+      1. Clear the previous sweep's errors, and record earlier sales whose
+         receipt could not be read.
       2. Fetch CT ``user_positions`` (current ERC1155 balance) and omen
          ``fpmmTrades`` (FPMM metadata) — top-level retries.
       3. Filter via :func:`get_withdrawable_positions` (OPEN bucket only).
-         A Safe with trades and no position rows is not indexed yet, so
-         this is a failed read (:meth:`_failed_read_payload`).
       4. Per position: size the sell via marginal-price + calcSellAmount
          halve-retry, drop on revert or sizing exhaustion.
       5. If nothing sellable: persist ``complete`` (or ``errored``), emit
@@ -122,25 +116,6 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
     """
 
     matching_round = OmenWithdrawRound
-
-    @property
-    def _store(self) -> OmenWithdrawalStore:
-        """Lazily-instantiated chatui JSON-store helper.
-
-        Cached on the instance to avoid rebuilding the helper for every
-        state transition / per-position record.
-
-        :return: the cached :class:`OmenWithdrawalStore` bound to the
-            agent's store directory + logger.
-        """
-        if getattr(self, "_store_cache", None) is None:
-            self._store_cache = OmenWithdrawalStore(
-                store_dir=Path(self.context.params.store_path),
-                filename=CHATUI_PARAM_STORE,
-                logger=self.context.logger,
-                on_finished=self._record_positions_sold,
-            )
-        return self._store_cache
 
     def async_act(self) -> Generator:
         """Run the sweep build."""
@@ -159,6 +134,13 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
     def _build_payload(self) -> Generator[None, None, OmenWithdrawalPayload]:
         """Run the full sweep-build pipeline and return the payload to emit."""
         self._store.clear_errors()
+        unread_sales = self.shared_state.omen_unread_sales
+        for tx_hash in list(unread_sales):
+            error = yield from self._record_sale(tx_hash)
+            if tx_hash in unread_sales:
+                self._store.record_top_level_error(str(error))
+            elif error is not None:
+                self.context.logger.warning(f"omen withdrawal: {error}")
 
         safe = self.synchronized_data.safe_contract_address
         user_positions = yield from self._with_top_level_retry(
@@ -187,7 +169,7 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
         sellable = get_withdrawable_positions(creator_rows, user_positions)
         if not sellable:
             self.context.logger.info("omen withdrawal: no sellable positions found")
-            return self._short_circuit_payload(errored=False)
+            return self._short_circuit_payload(errored=self._store.has_errors())
 
         sellable.sort(key=lambda p: (p.fpmm_address.lower(), p.outcome_index))
         self.context.logger.info(
@@ -225,6 +207,9 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
         # receipt parser can reject FPMMSell events from any non-target
         # FPMM that lands in the same receipt (e.g. via a future
         # cross-contract hook).
+        if unread_sales:
+            # Their fills still have to pass the filter.
+            planned_fpmms += self._store.planned_fpmms()
         self._store.record_planned_fpmms(planned_fpmms)
 
         # Stage batches on the base behaviour so the existing
@@ -562,8 +547,3 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
     # `_build_multisend_data` and `_build_multisend_safe_tx_hash` live on
     # `DecisionMakerBaseBehaviour` and read from `self.multisend_batches`
     # / write to `self.safe_tx_hash` — staged in `_build_payload`.
-
-    # ------------------------------------------------------------------ #
-    # Disk-backed persistence is delegated to                            #
-    # ``OmenWithdrawalStore`` — see ``self._store`` above.               #
-    # ------------------------------------------------------------------ #

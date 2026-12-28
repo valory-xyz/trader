@@ -244,10 +244,7 @@ class PolymarketRedeemBehaviour(
         if not token_ids:
             return
 
-        response = yield from self._send_polymarket_request(
-            RequestType.SWEEP_DW, {"dw_address": dw_address, "token_ids": token_ids}
-        )
-        self._note_position_move(response)
+        response = yield from self._send_dw_sweep(dw_address, token_ids)
         if response is None:
             self.context.logger.warning(
                 "DepositWallet positions sweep failed; retrying next cycle."

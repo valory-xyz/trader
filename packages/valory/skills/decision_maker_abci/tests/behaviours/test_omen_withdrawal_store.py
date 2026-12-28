@@ -17,11 +17,11 @@
 #
 # ------------------------------------------------------------------------------
 
-"""Tests for ``OmenWithdrawalStore`` — the shared chatui JSON-store I/O."""
+"""Tests for ``OmenWithdrawalStore`` and the ``WithdrawalStore`` it extends."""
 
 from pathlib import Path
-from typing import Any
-from unittest.mock import MagicMock
+from typing import Any, Dict, List
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -55,11 +55,50 @@ class TestStoreIO:
         store = _make_store(tmp_path)
         assert store.read() == {}
 
-    def test_read_malformed_file_returns_empty(self, tmp_path: Path) -> None:
-        """Invalid JSON -> empty dict (not a JSONDecodeError)."""
+    @pytest.mark.parametrize("content", ["not-valid-json{", "[1]"])
+    def test_unreadable_file_is_never_written_over(
+        self, tmp_path: Path, content: str
+    ) -> None:
+        """It reads as empty with an error, and every write is skipped."""
         store = _make_store(tmp_path)
-        store.path().write_text("not-valid-json{")
+        store.path().write_text(content)
         assert store.read() == {}
+        store._logger.error.assert_called_once()  # type: ignore[attr-defined]
+        assert store.set_state("complete") is False
+        store.clear_errors()
+        store.record_top_level_error("x")
+        store.record_planned_fpmms(["0xa"])
+        assert store.path().read_text() == content
+        store._logger.info.assert_not_called()  # type: ignore[attr-defined]
+
+    def test_unsaved_rows_go_out_with_the_next_write(self, tmp_path: Path) -> None:
+        """A row that could not be saved still counts, for another store too."""
+        unsaved: Dict[str, List[Dict[str, Any]]] = {}
+        store = OmenWithdrawalStore(
+            tmp_path, "chatui_param_store.json", MagicMock(), unsaved=unsaved
+        )
+        store.write({"withdrawal_fills": [{"x": 1}]})
+        with patch.object(store, "write", return_value=False):
+            store.append("withdrawal_fills", {"x": 2})
+            store.record_top_level_error("boom")
+        assert store.read() == {"withdrawal_fills": [{"x": 1}]}
+        assert store.has_errors() is True
+
+        other = OmenWithdrawalStore(
+            tmp_path, "chatui_param_store.json", MagicMock(), unsaved=unsaved
+        )
+        assert other.set_state("errored") is True
+        assert other.read()["withdrawal_fills"] == [{"x": 1}, {"x": 2}]
+        assert len(other.read()["withdrawal_errors"]) == 1
+        assert unsaved == {}
+
+    def test_cleared_errors_drop_the_unsaved_ones(self, tmp_path: Path) -> None:
+        """An unsaved error of the last sweep does not reach the next one."""
+        store = _make_store(tmp_path)
+        with patch.object(store, "write", return_value=False):
+            store.record_top_level_error("boom")
+        store.clear_errors()
+        assert store.has_errors() is False
 
     def test_write_then_read_roundtrip(self, tmp_path: Path) -> None:
         """Write a dict, read it back unchanged."""

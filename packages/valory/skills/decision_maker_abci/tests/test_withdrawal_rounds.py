@@ -20,14 +20,16 @@
 """Tests for the withdrawal rounds and behaviours in decision_maker_abci."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Generator, List, Optional
+from typing import Any, Callable, Dict, Generator, List, Literal, Optional
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.connections.polymarket_client.tests import test_connection as pm
+from packages.valory.protocols.contract_api import ContractApiMessage
 from packages.valory.skills.abstract_round_abci.base import (
     BaseTxPayload,
     CollectSameUntilThresholdRound,
@@ -42,13 +44,21 @@ from packages.valory.skills.chatui_abci.models import (
 from packages.valory.skills.decision_maker_abci.behaviours.omen_withdraw import (
     OmenWithdrawBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_base import (
+    EXECUTION_FAILURE_TOPIC0,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_store import (
     OmenWithdrawalStore,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdraw import (
-    CTF_DECIMAL_FACTOR,
     PolymarketWithdrawBehaviour,
+)
+from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
+    CTF_DECIMAL_FACTOR,
     TERMINAL_STATUS_MAP,
+)
+from packages.valory.skills.decision_maker_abci.behaviours.post_omen_withdraw import (
+    PostOmenWithdrawBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.round_behaviour import (
     AgentDecisionMakerRoundBehaviour,
@@ -67,6 +77,9 @@ from packages.valory.skills.decision_maker_abci.states.polymarket_withdraw impor
 )
 from packages.valory.skills.decision_maker_abci.states.withdrawal_idle import (
     WithdrawalIdleRound,
+)
+from packages.valory.skills.market_manager_abci.graph_tooling.utils import (
+    WithdrawablePosition,
 )
 
 # ---------------------------------------------------------------------------
@@ -339,6 +352,12 @@ class _TestableOmenWithdraw(OmenWithdrawBehaviour):
     context: Any = None  # type: ignore[assignment]
 
 
+class _TestablePostOmenWithdraw(PostOmenWithdrawBehaviour):
+    """Shadows read-only AEA properties for testing."""
+
+    context: Any = None  # type: ignore[assignment]
+
+
 CHATUI_PARAM_STORE = "chatui_param_store.json"
 
 # Distinct fixtures for the per-position retry-loop tests.
@@ -415,6 +434,8 @@ def _make_behaviour(
     behaviour.context.params.withdrawal_fak_backoff_s = backoff
     behaviour.context.state.positions_sold_recorded = False
     behaviour.context.state.withdrawal_unsold_positions = frozenset()
+    behaviour.context.state.withdrawal_unsaved_records = {}
+    behaviour.context.state.polymarket_unresolved_orders = {}
     return behaviour
 
 
@@ -768,6 +789,7 @@ class TestPolymarketWithdrawBehaviourSellLoop:
         assert "malformed" in store["withdrawal_errors"][0]["reason"].lower()
         # Final state is errored because there's at least one error record.
         assert store["withdrawal_state"] == WITHDRAWAL_STATE_ERRORED
+        assert behaviour.context.state.withdrawal_unsold_positions == frozenset()
 
     def test_single_position_full_fill_first_attempt(self, tmp_path: Path) -> None:
         """One position, one FAK call, one fill record, state complete."""
@@ -1292,29 +1314,41 @@ class TestPolymarketWithdrawBehaviourSellLoop:
         assert "sdk error" in err["reason"].lower()
         assert "circuit broken" in err["reason"]
 
-    def test_read_store_returns_empty_when_file_missing(self, tmp_path: Path) -> None:
-        """A missing chatui store file returns ``{}`` from ``_read_store``."""
-        # Don't seed — file does not exist.
-        behaviour = _make_behaviour(tmp_path)
-        assert behaviour._read_store() == {}
-
-    def test_read_store_returns_empty_on_invalid_json(self, tmp_path: Path) -> None:
-        """Garbage in the chatui store file returns ``{}`` (no crash)."""
-        (tmp_path / CHATUI_PARAM_STORE).write_text("not-json{{")
-        behaviour = _make_behaviour(tmp_path)
-        assert behaviour._read_store() == {}
-
-    def test_write_store_logs_on_oserror(self, tmp_path: Path) -> None:
-        """``_write_store`` swallows OSError and emits an error log."""
+    def test_unsaved_error_still_ends_errored(self, tmp_path: Path) -> None:
+        """A sell error that could not be saved is not taken for a success."""
         _seed_store(tmp_path)
+        behaviour = _make_behaviour(tmp_path, backoff=[])
+        _wire_helpers(behaviour, {}, [])
+        router, _ = _make_request_router(
+            fetch_responses=[[_make_position(TOK_A)]], sell_responses=[None]
+        )
+        behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
+        record_error = behaviour._record_error
+
+        def failing_disk(*args: Any) -> None:
+            with patch.object(behaviour._store, "write", return_value=False):
+                record_error(*args)
+
+        behaviour._record_error = failing_disk  # type: ignore[method-assign,assignment]
+        list(behaviour.async_act())
+
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == WITHDRAWAL_STATE_ERRORED
+        assert [e["token_id"] for e in store["withdrawal_errors"]] == [TOK_A]
+
+    def test_unreadable_store_is_left_alone(self, tmp_path: Path) -> None:
+        """A sweep never writes over a settings file it can't read."""
+        path = tmp_path / CHATUI_PARAM_STORE
+        path.write_text('{"trading_strategy": "ris')
         behaviour = _make_behaviour(tmp_path)
-        # Point store_path at something we can't write — a non-existent dir.
-        behaviour.context.params.store_path = tmp_path / "nonexistent-dir"
-        behaviour._write_store({"x": 1})
-        # Logger was called with an error.
-        assert behaviour.context.logger.error.called
-        msg = str(behaviour.context.logger.error.call_args).lower()
-        assert "withdrawal" in msg and "store" in msg
+        _wire_helpers(behaviour, {}, [])
+        router, _ = _make_request_router(fetch_responses=[[]])
+        behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
+
+        list(behaviour.async_act())
+
+        assert path.read_text() == '{"trading_strategy": "ris'
+        assert "state ->" not in str(behaviour.context.logger.info.call_args_list)
 
     def test_state_transitions_to_selling_at_entry(self, tmp_path: Path) -> None:
         """Behaviour must persist ``selling`` to disk before doing any work."""
@@ -1406,6 +1440,8 @@ class TestPolymarketWithdrawBehaviourSellLoop:
         # No FAK inter-attempt sleep — the only sleeps were the cooperative
         # poll schedule (6 entries summing to 122s).
         assert captured_sleep == [2, 5, 10, 15, 30, 60]
+        orders = behaviour.context.state.polymarket_unresolved_orders
+        assert orders == {"0xpending": (TOK_A, 2.4381)}
 
     def test_in_flight_position_does_not_block_other_positions(
         self, tmp_path: Path
@@ -1740,6 +1776,8 @@ class TestPolymarketWithdrawBehaviourSellLoop:
         # Distinct from in_flight reason: cites API unreachable.
         assert "polymarket api unreachable" in reason
         assert "in-flight" not in reason
+        orders = behaviour.context.state.polymarket_unresolved_orders
+        assert orders == {"0xpending": (TOK_A, 10.0)}
 
     def test_poll_partial_errors_then_terminal_records_fill(
         self, tmp_path: Path
@@ -2217,6 +2255,7 @@ class TestPolymarketWithdrawBehaviourSellLoop:
         assert store["withdrawal_state"] == WITHDRAWAL_STATE_ERRORED
         assert len(store["withdrawal_errors"]) == 1
         assert "price" in store["withdrawal_errors"][0]["reason"]
+        assert behaviour.context.state.polymarket_unresolved_orders
 
     def test_canceled_status_does_not_short_circuit(self, tmp_path: Path) -> None:
         """``ORDER_STATUS_CANCELED`` stays in the retryable bucket.
@@ -3578,11 +3617,77 @@ def _omen_positions_page(balance: str) -> Dict[str, Any]:
     return {"user": {"userPositions": [row]}}
 
 
+_SOLD_RECEIPT = {"status": 1, "logs": [{"address": "0xF", "topics": []}]}
+_SALE = {
+    "fpmm": _OMEN_CREATOR_ROW["fpmm"]["id"],  # type: ignore[index]
+    "outcome_index": 0,
+    "outcome_tokens_sold": 2 * 10**18,
+    "return_amount": 10**18,
+    "fee_amount": 0,
+}
+
+
+def _stub_receipt(
+    behaviour: Any, receipt: Optional[Dict[str, Any]], decodes: bool = True
+) -> None:
+    """Answer the receipt read with ``receipt``, and its decoding with one sale."""
+
+    def get_receipt(*_: Any, **__: Any) -> Generator[None, None, Any]:
+        yield
+        return receipt
+
+    def decode(**_: Any) -> Generator[None, None, MagicMock]:
+        yield
+        ok, failed = (
+            ContractApiMessage.Performative.STATE,
+            ContractApiMessage.Performative.ERROR,
+        )
+        message = MagicMock(performative=ok if decodes else failed)
+        message.state.body = {"events": [_SALE]}
+        return message
+
+    behaviour.get_transaction_receipt = get_receipt
+    behaviour.get_contract_api_response = decode
+
+
+def _returns(value: Any) -> Generator[None, None, Any]:
+    """Return ``value`` from a one-step generator."""
+    yield
+    return value
+
+
+def _omen_settle(
+    tmp_path: Path,
+    receipt: Optional[Dict[str, Any]],
+    unread_sales: Optional[List[str]] = None,
+    decodes: bool = True,
+    tx_hash: Optional[str] = "0xtx",
+) -> MagicMock:
+    """Run the post-settlement step of a sweep; return the feed mock."""
+    behaviour = object.__new__(_TestablePostOmenWithdraw)
+    behaviour.context = MagicMock()  # type: ignore[assignment]
+    behaviour.context.params.store_path = tmp_path
+    behaviour.context.state.positions_sold_recorded = False
+    behaviour.context.state.withdrawal_unsaved_records = {}
+    behaviour.context.state.omen_unread_sales = (
+        [] if unread_sales is None else unread_sales
+    )
+    _stub_receipt(behaviour, receipt, decodes)
+    behaviour._record_feed_event = MagicMock()  # type: ignore[method-assign]
+    synced = MagicMock(final_tx_hash=tx_hash)
+    with patch.object(_TestablePostOmenWithdraw, "synchronized_data", synced):
+        list(behaviour._parse_receipt_and_persist())
+    return behaviour._record_feed_event
+
+
 def _omen_sweep(
     tmp_path: Path,
     creator_rows: Optional[List[Dict[str, Any]]],
     pages: List[Dict[str, Any]],
-    sizing: str = "ok",
+    sizing: Literal["ok", "dust", "error"] = "ok",
+    unread_sales: Optional[List[str]] = None,
+    receipt: Optional[Dict[str, Any]] = None,
+    logger: Optional[MagicMock] = None,
 ) -> Any:
     """Run one Omen sweep against canned subgraph pages.
 
@@ -3592,7 +3697,10 @@ def _omen_sweep(
     :param tmp_path: directory holding the chatui store.
     :param creator_rows: the rows the trades subgraph returns; None if it fails.
     :param pages: the bodies' ``data`` for each positions request.
-    :param sizing: how sizing each position ends: "ok", "dust" or "error".
+    :param sizing: how sizing each position ends.
+    :param unread_sales: earlier sweeps whose receipt was not read.
+    :param receipt: the receipt those sweeps now have.
+    :param logger: records the log lines.
     :return: the payload and the mock recording the feed events.
     """
     behaviour = object.__new__(_TestableOmenWithdraw)
@@ -3602,6 +3710,13 @@ def _omen_sweep(
     behaviour.context.params.withdrawal_max_fak_attempts = 1
     behaviour.context.params.withdrawal_fak_backoff_s = []
     behaviour.context.state.positions_sold_recorded = False
+    behaviour.context.state.withdrawal_unsaved_records = {}
+    behaviour.context.state.omen_unread_sales = (
+        [] if unread_sales is None else unread_sales
+    )
+    if logger is not None:
+        behaviour.context.logger = logger
+    _stub_receipt(behaviour, receipt)
     subgraph = behaviour.context.conditional_tokens_subgraph
     subgraph.get_spec.return_value = {}
     subgraph.process_response.side_effect = lambda raw: json.loads(raw.body)["data"][
@@ -3617,8 +3732,11 @@ def _omen_sweep(
         yield
         return creator_rows
 
-    def size_position(position: Any, **__: Any) -> Generator[None, None, Any]:
+    def size_position(
+        position: Any, include_approval: bool
+    ) -> Generator[None, None, Any]:
         yield
+        behaviour.context.logger.info(f"sized, approval={include_approval}")
         if sizing == "error":
             behaviour._store.record_error(position, "calcSellAmount reverted")
         return [MagicMock()] if sizing == "ok" else None
@@ -3719,11 +3837,11 @@ class TestOmenWithdrawalResult:
     """What a withdrawal's result becomes when the sweep runs again."""
 
     @pytest.mark.parametrize(
-        "creator_rows,pages",
+        "creator_rows,pages,is_failure",
         [
-            ([_OMEN_CREATOR_ROW], [_omen_positions_page("0"), _NO_ROWS]),
-            ([_OMEN_CREATOR_ROW], [_UNKNOWN_USER]),
-            (None, [_NO_ROWS]),
+            ([_OMEN_CREATOR_ROW], [_omen_positions_page("0"), _NO_ROWS], False),
+            ([_OMEN_CREATOR_ROW], [_UNKNOWN_USER], True),
+            (None, [_NO_ROWS], True),
         ],
         ids=["nothing-left", "positions-not-indexed", "trades-read-fails"],
     )
@@ -3732,16 +3850,20 @@ class TestOmenWithdrawalResult:
         tmp_path: Path,
         creator_rows: Optional[List[Dict[str, Any]]],
         pages: List[Dict[str, Any]],
+        is_failure: bool,
     ) -> None:
         """Finding nothing, or failing to look, changes nothing after ``complete``."""
         _seed_store(tmp_path, withdrawal_state="complete", withdrawal_fills=[_OLD_FILL])
         before = _read_store(tmp_path)
+        logger = MagicMock()
 
-        payload, feed = _omen_sweep(tmp_path, creator_rows, pages)
+        payload, feed = _omen_sweep(tmp_path, creator_rows, pages, logger=logger)
 
         assert payload.event == Event.WITHDRAWAL_DONE.value
         assert _read_store(tmp_path) == before
         feed.assert_not_called()
+        warnings = str(logger.warning.call_args_list)
+        assert ("keeping the finished result" in warnings) is is_failure
 
     def test_failed_trades_read_errors_before_complete(self, tmp_path: Path) -> None:
         """An unfinished withdrawal still reports a failed read."""
@@ -3780,6 +3902,147 @@ class TestOmenWithdrawalResult:
         # Every key a sweep saves must be a setting, or the next boot resets them all.
         assert store["planned_fpmms"]
         ChatuiConfig(**store)
+
+    @pytest.mark.parametrize(
+        "state,fills,errors",
+        [
+            ("complete", [], []),
+            ("errored", [_OLD_FILL], [{"token_id": "", "reason": "old"}]),
+        ],
+        ids=["after-nothing-sold", "after-a-partial-sale"],
+    )
+    def test_later_sale_completes_with_its_fills(
+        self,
+        tmp_path: Path,
+        state: str,
+        fills: List[Dict[str, Any]],
+        errors: List[Dict[str, Any]],
+    ) -> None:
+        """The sweep and its settlement add the new fills and finish."""
+        _seed_store(
+            tmp_path,
+            withdrawal_state=state,
+            withdrawal_fills=fills,
+            withdrawal_errors=errors,
+        )
+        _omen_sweep(tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION)
+        assert _read_store(tmp_path)["withdrawal_state"] == "selling"
+
+        feed = _omen_settle(tmp_path, _SOLD_RECEIPT)
+
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "complete"
+        assert store["withdrawal_errors"] == []
+        assert store["withdrawal_fills"][:-1] == fills
+        new = store["withdrawal_fills"][-1]
+        assert (new["fpmm"], new["shares_sold"], new["fill_price"]) == (
+            _SALE["fpmm"],
+            2.0,
+            0.5,
+        )
+        feed.assert_called_once()
+
+    @pytest.mark.parametrize("receipt,decodes", [(None, True), (_SOLD_RECEIPT, False)])
+    def test_unread_sale_is_recorded_later(
+        self, tmp_path: Path, receipt: Optional[Dict[str, Any]], decodes: bool
+    ) -> None:
+        """A sale whose receipt can't be read stays ``errored`` until it can."""
+        _seed_store(tmp_path, withdrawal_state="selling")
+        unread: List[str] = []
+        nothing_left = [_omen_positions_page("0"), _NO_ROWS]
+
+        _omen_settle(tmp_path, receipt, unread, decodes)
+        assert _read_store(tmp_path)["withdrawal_state"] == "errored"
+        assert unread == ["0xtx"]
+
+        _omen_sweep(tmp_path, [_OMEN_CREATOR_ROW], nothing_left, unread_sales=unread)
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "errored"
+        assert "0xtx" in store["withdrawal_errors"][0]["reason"]
+
+        _, feed = _omen_sweep(
+            tmp_path,
+            [_OMEN_CREATOR_ROW],
+            nothing_left,
+            unread_sales=unread,
+            receipt=_SOLD_RECEIPT,
+        )
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "complete"
+        assert len(store["withdrawal_fills"]) == 1
+        assert store["withdrawal_errors"] == []
+        assert unread == []
+        feed.assert_called_once()
+
+    def test_new_sweep_keeps_the_markets_of_an_unread_sale(
+        self, tmp_path: Path
+    ) -> None:
+        """The unread sale must still pass the planned-market filter."""
+        _seed_store(tmp_path, withdrawal_state="errored", planned_fpmms=["0xold"])
+
+        _omen_sweep(tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION, unread_sales=["0xtx"])
+
+        planned = _read_store(tmp_path)["planned_fpmms"]
+        assert sorted(planned) == sorted(["0xold", str(_SALE["fpmm"]).lower()])
+
+    @pytest.mark.parametrize(
+        "receipt,reason",
+        [
+            ({"status": 0}, "reverted"),
+            (
+                {"status": 1, "logs": [{"topics": [EXECUTION_FAILURE_TOPIC0]}]},
+                "ExecutionFailure",
+            ),
+        ],
+    )
+    def test_failed_sale_is_not_read_again(
+        self, tmp_path: Path, receipt: Dict[str, Any], reason: str
+    ) -> None:
+        """A sweep tx that failed on-chain sold nothing, so it is dropped."""
+        _seed_store(tmp_path, withdrawal_state="selling")
+        unread: List[str] = []
+
+        _omen_settle(tmp_path, receipt, unread)
+
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "errored"
+        assert reason in store["withdrawal_errors"][0]["reason"]
+        assert unread == []
+
+        unread, logger = ["0xtx"], MagicMock()
+        _omen_sweep(
+            tmp_path,
+            [_OMEN_CREATOR_ROW],
+            _ONE_POSITION,
+            unread_sales=unread,
+            receipt=receipt,
+            logger=logger,
+        )
+        assert unread == []
+        assert reason in str(logger.warning.call_args_list)
+        assert _read_store(tmp_path)["withdrawal_errors"] == []
+
+    def test_settlement_without_a_tx_hash_errors(self, tmp_path: Path) -> None:
+        """A missing tx hash is reported, and leaves nothing to read again."""
+        _seed_store(tmp_path, withdrawal_state="selling")
+        unread: List[str] = []
+
+        _omen_settle(tmp_path, None, unread, tx_hash=None)
+
+        assert _read_store(tmp_path)["withdrawal_state"] == "errored"
+        assert unread == []
+
+    def test_settlement_without_sales_is_logged(self, tmp_path: Path) -> None:
+        """A sweep that emitted no sale completes without fills."""
+        _seed_store(tmp_path, withdrawal_state="selling")
+        with patch.object(
+            _TestablePostOmenWithdraw, "_parse_sell_events", return_value=_returns([])
+        ):
+            _omen_settle(tmp_path, _SOLD_RECEIPT)
+
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "complete"
+        assert store["withdrawal_fills"] == []
 
     def test_unsellable_position_after_a_sale_errors(self, tmp_path: Path) -> None:
         """A found position that can't be sold ends ``errored`` with the earlier fills."""
@@ -3827,14 +4090,21 @@ class TestPolymarketUnlistedPositions:
 
     @staticmethod
     def _sell(
-        tmp_path: Path, moved: List[str], listed: List[str], filled: float = 10.0
+        tmp_path: Path,
+        moved: List[str],
+        listed: List[str],
+        filled: float = 10.0,
+        dust: Optional[List[str]] = None,
+        unresolved: Optional[Dict[str, Any]] = None,
     ) -> Any:
         """Run the sell step after ``moved`` left the Safe and ``listed`` arrived."""
         behaviour = _make_behaviour(tmp_path, backoff=[])
         behaviour.context.state.withdrawal_unsold_positions = frozenset(moved)
         behaviour._record_feed_event = MagicMock()  # type: ignore[method-assign]
         _wire_helpers(behaviour, {}, [])
+        behaviour.context.state.polymarket_unresolved_orders = unresolved or {}
         positions = [_make_position(token, size=10.0) for token in listed]
+        positions += [_make_position(token, size=0.001) for token in dust or []]
         sale = {"status": "matched", "filled_shares": filled, "filled_usdc": 4.0}
         router, _ = _make_request_router(
             fetch_responses=[positions, []], sell_responses=[sale] * len(listed)
@@ -3890,3 +4160,283 @@ class TestPolymarketUnlistedPositions:
 
         assert _read_store(tmp_path)["withdrawal_state"] == "errored"
         assert behaviour.context.state.withdrawal_unsold_positions == {TOK_A, TOK_B}
+
+    @pytest.mark.parametrize("listed", [[], [TOK_A]], ids=["alone", "beside-another"])
+    def test_moved_position_listed_as_dust_completes(
+        self, tmp_path: Path, listed: List[str]
+    ) -> None:
+        """A moved position that is only dust now is listed, not missing."""
+        _seed_store(tmp_path, withdrawal_state="selling")
+
+        behaviour = self._sell(
+            tmp_path, moved=[*listed, TOK_B], listed=listed, dust=[TOK_B]
+        )
+
+        assert _read_store(tmp_path)["withdrawal_state"] == "complete"
+        assert behaviour.context.state.withdrawal_unsold_positions == frozenset()
+
+    def test_failed_sale_after_a_completed_one_is_partial(self, tmp_path: Path) -> None:
+        """The earlier check's fill stays beside the new error."""
+        earlier = {"token_id": TOK_B, "shares_sold": 1.0, "fill_price": 0.5}
+        _seed_store(tmp_path, withdrawal_state="complete", withdrawal_fills=[earlier])
+
+        self._sell(tmp_path, moved=[TOK_A], listed=[TOK_A], filled=0.0)
+
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "errored"
+        assert store["withdrawal_fills"] == [earlier]
+        assert [e["token_id"] for e in store["withdrawal_errors"]] == [TOK_A]
+
+    def test_unresolved_order_keeps_the_result_errored(self, tmp_path: Path) -> None:
+        """Selling the rest does not finish while an earlier order is unresolved."""
+        _seed_store(tmp_path, withdrawal_state="errored")
+
+        self._sell(
+            tmp_path, moved=[TOK_A], listed=[TOK_A], unresolved={"0xo": (TOK_B, 3.0)}
+        )
+
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "errored"
+        assert "0xo" in store["withdrawal_errors"][0]["reason"]
+        assert [f["token_id"] for f in store["withdrawal_fills"]] == [TOK_A]
+
+
+class TestOmenWithdrawContractCalls:
+    """The contract reads and encodings behind sizing a sell."""
+
+    _POSITION = WithdrawablePosition(
+        fpmm_address="0xfpmm",
+        outcome_index=1,
+        balance=10**18,
+        condition_id="0xc",
+        index_set=2,
+        token_id="7",
+    )
+
+    @staticmethod
+    def _call(method: str, *args: Any, ok: bool = True, **body: Any) -> Any:
+        """Call a helper against one contract response; return its result and request."""
+        behaviour = object.__new__(_TestableOmenWithdraw)
+        behaviour.context = MagicMock()  # type: ignore[assignment]
+        behaviour.context.params.conditional_tokens_address = "0xct"
+        requests: List[Dict[str, Any]] = []
+
+        def respond(**kwargs: Any) -> Generator[None, None, MagicMock]:
+            requests.append(kwargs)
+            is_raw = kwargs["contract_callable"] == "calc_sell_amount"
+            performatives = ContractApiMessage.Performative
+            success = performatives.RAW_TRANSACTION if is_raw else performatives.STATE
+            message = MagicMock(performative=success if ok else performatives.ERROR)
+            message.state.body = message.raw_transaction.body = body
+            yield
+            return message
+
+        behaviour.get_contract_api_response = respond  # type: ignore[method-assign,assignment]
+        generator = getattr(behaviour, method)(*args)
+        try:
+            while True:
+                next(generator)
+        except StopIteration as stop:
+            return stop.value, requests[0]
+
+    _CALLS = [
+        ("_read_pool_balances", (_POSITION,)),
+        ("_calc_sell_amount_static", ("0xfpmm", 5, 1)),
+        ("_build_set_approval_batch", ("0xfpmm",)),
+        ("_build_sell_batch", (_POSITION, 5, 9)),
+    ]
+
+    @pytest.mark.parametrize("ok", [True, False], ids=["empty-body", "error"])
+    @pytest.mark.parametrize("method,args", _CALLS)
+    def test_unusable_response_gives_none(
+        self, method: str, args: Any, ok: bool
+    ) -> None:
+        """An error, or a response without the value, drops the position."""
+        assert self._call(method, *args, ok=ok)[0] is None
+
+    def test_pool_balances(self) -> None:
+        """The reserves come back as integers."""
+        result, request = self._call(
+            "_read_pool_balances", self._POSITION, balances=["3", 4]
+        )
+        assert result == [3, 4]
+        assert request["condition_id"] == "0xc"
+
+    def test_calc_sell_amount(self) -> None:
+        """The estimate is for the given return amount and outcome."""
+        result, request = self._call(
+            "_calc_sell_amount_static", "0xfpmm", 5, 1, amount="8"
+        )
+        assert result == 8
+        assert (request["return_amount"], request["outcome_index"]) == (5, 1)
+
+    def test_approval_batch(self) -> None:
+        """The approval goes to the conditional tokens, for the market."""
+        batch, request = self._call("_build_set_approval_batch", "0xfpmm", data="0x01")
+        assert (batch.to, bytes(batch.data)) == ("0xct", b"\x01")
+        assert request["operator"] == "0xfpmm"
+
+    def test_sell_batch(self) -> None:
+        """The sell goes to the market, with the slippage cap."""
+        batch, request = self._call(
+            "_build_sell_batch", self._POSITION, 5, 9, data="0x02"
+        )
+        assert (batch.to, bytes(batch.data)) == ("0xfpmm", b"\x02")
+        assert request["max_outcome_tokens_to_sell"] == 9
+
+
+class TestOmenWithdrawPositionSizing:
+    """What sizing one position returns, and what it records when it can't."""
+
+    _POSITION = TestOmenWithdrawContractCalls._POSITION
+
+    def _size(self, tmp_path: Path, **results: Any) -> Any:
+        """Size the position with the given contract results; return batches, errors."""
+        behaviour = object.__new__(_TestableOmenWithdraw)
+        behaviour.context = MagicMock()  # type: ignore[assignment]
+        params = behaviour.context.params
+        params.store_path = tmp_path
+        params.withdrawal_slippage = 0.02
+        params.withdrawal_return_buffer = 0.01
+        params.dust_epsilon_wxdai = 10**15
+        behaviour.context.state.withdrawal_unsaved_records = {}
+        helpers = {
+            "_read_pool_balances": [10**18, 10**18],
+            "_calc_sell_amount_static": 10**17,
+            "_build_set_approval_batch": "approval",
+            "_build_sell_batch": "sell",
+            **results,
+        }
+        for name, value in helpers.items():
+            setattr(behaviour, name, lambda *_, value=value: _returns(value))
+        generator = behaviour._size_and_build_position(self._POSITION)
+        try:
+            while True:
+                next(generator)
+        except StopIteration as stop:
+            errors = behaviour._store.read().get("withdrawal_errors", [])
+            return stop.value, [error["reason"] for error in errors]
+
+    def test_sized_position_gives_both_batches(self, tmp_path: Path) -> None:
+        """The approval comes before the sell."""
+        assert self._size(tmp_path) == (["approval", "sell"], [])
+
+    def test_dust_is_dropped_without_an_error(self, tmp_path: Path) -> None:
+        """A position worth less than the threshold is not a failure."""
+        pool = [1, 10**18]
+        assert self._size(tmp_path, _read_pool_balances=pool) == (None, [])
+
+    @pytest.mark.parametrize(
+        "results,reason",
+        [
+            ({"_read_pool_balances": None}, "pool_balances unavailable"),
+            ({"_read_pool_balances": [0, 0]}, "pool_balances unavailable"),
+            ({"_calc_sell_amount_static": None}, "calcSellAmount reverted"),
+            ({"_calc_sell_amount_static": 0}, "non-positive estimate"),
+            ({"_build_set_approval_batch": None}, "encode setApprovalForAll"),
+            ({"_build_sell_batch": None}, "encode sell calldata"),
+        ],
+    )
+    def test_failure_drops_the_position_with_its_reason(
+        self, tmp_path: Path, results: Dict[str, Any], reason: str
+    ) -> None:
+        """Each failed step records exactly one error naming it."""
+        batches, errors = self._size(tmp_path, **results)
+        assert batches is None
+        assert len(errors) == 1 and reason in errors[0]
+
+
+class TestOmenWithdrawalFlow:
+    """How the Omen withdrawal behaviours run their steps."""
+
+    @pytest.mark.parametrize("cls", [_TestableOmenWithdraw, _TestablePostOmenWithdraw])
+    def test_act_sends_its_payload_and_finishes(self, cls: Any) -> None:
+        """Every step runs once, then the payload goes out and the round ends."""
+        behaviour = object.__new__(cls)
+        behaviour.context = MagicMock()
+        behaviour.context.agent_address = "agent_x"
+        steps: List[str] = []
+
+        def step(name: str, value: Any = None) -> Callable[..., Any]:
+            def run(*_: Any) -> Generator[None, None, Any]:
+                steps.append(name)
+                yield
+                return value
+
+            return run
+
+        sent: List[Any] = []
+        behaviour._build_payload = step("build", "payload")
+        behaviour._parse_receipt_and_persist = step("parse")
+        behaviour._snapshot_funds_locked = step("snapshot")
+        behaviour.wait_until_round_end = step("wait")
+        behaviour.send_a2a_transaction = lambda payload: iter([sent.append(payload)])  # type: ignore[func-returns-value]
+        behaviour.set_done = MagicMock()
+
+        list(behaviour.async_act())
+
+        behaviour.set_done.assert_called_once_with()
+        if cls is _TestableOmenWithdraw:
+            assert (steps, sent) == (["build", "wait"], ["payload"])
+        else:
+            assert steps == ["parse", "snapshot", "wait"]
+            assert (sent[0].sender, sent[0].vote) == ("agent_x", True)
+
+    def test_top_level_retry_waits_between_attempts(self) -> None:
+        """A failed read is retried after the configured backoff."""
+        behaviour = object.__new__(_TestableOmenWithdraw)
+        behaviour.context = MagicMock()  # type: ignore[assignment]
+        behaviour.context.params.withdrawal_max_fak_attempts = 3
+        behaviour.context.params.withdrawal_fak_backoff_s = [4, 5]
+        slept: List[float] = []
+        behaviour.sleep = lambda s: iter([slept.append(s)])  # type: ignore
+        results = iter([None, None, "rows"])
+        generator = behaviour._with_top_level_retry(
+            "read", lambda: _returns(next(results))
+        )
+        try:
+            while True:
+                next(generator)
+        except StopIteration as stop:
+            assert stop.value == "rows"
+        assert slept == [4, 5]
+
+    def test_market_is_approved_once(self, tmp_path: Path) -> None:
+        """Selling both outcomes of a market plans both but approves it once."""
+        _seed_store(tmp_path)
+        position = TestOmenWithdrawContractCalls._POSITION
+        with patch(
+            f"{OmenWithdrawBehaviour.__module__}.get_withdrawable_positions",
+            return_value=[position, replace(position, outcome_index=0)],
+        ):
+            logger = MagicMock()
+            payload, _ = _omen_sweep(
+                tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION, logger=logger
+            )
+        assert payload.event == Event.PREPARE_TX.value
+        logged = [call.args[0] for call in logger.info.call_args_list]
+        assert [line for line in logged if line.startswith("sized")] == [
+            "sized, approval=True",
+            "sized, approval=False",
+        ]
+
+    def test_sales_are_decoded_without_an_emitter_address(self) -> None:
+        """Logs without an address, or a reply without events, give no sales."""
+        behaviour = object.__new__(_TestablePostOmenWithdraw)
+        behaviour.context = MagicMock()
+        requests: List[Dict[str, Any]] = []
+
+        def respond(**kwargs: Any) -> Generator[None, None, MagicMock]:
+            requests.append(kwargs)
+            message = MagicMock(performative=ContractApiMessage.Performative.STATE)
+            message.state.body = {}
+            return _returns(message)
+
+        behaviour.get_contract_api_response = respond  # type: ignore
+        generator = behaviour._parse_sell_events({"logs": [{"topics": []}]})
+        try:
+            while True:
+                next(generator)
+        except StopIteration as stop:
+            assert stop.value == []
+        assert int(requests[0]["contract_address"], 16) == 0

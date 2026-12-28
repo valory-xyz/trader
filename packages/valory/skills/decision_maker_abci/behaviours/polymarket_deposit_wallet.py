@@ -22,7 +22,6 @@
 import json
 import os
 from abc import ABC
-from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional, Tuple, cast
 
 from packages.valory.connections.polymarket_client.connection import (
@@ -31,7 +30,6 @@ from packages.valory.connections.polymarket_client.connection import (
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.protocols.srr.dialogues import SrrDialogues
 from packages.valory.protocols.srr.message import SrrMessage
-from packages.valory.skills.chatui_abci.models import CHATUI_PARAM_STORE
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     DecisionMakerBaseBehaviour,
 )
@@ -117,8 +115,24 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
             return str(decoded["error"])
         return payload
 
+    def _send_dw_sweep(
+        self, dw_address: Optional[str], token_ids: List[int]
+    ) -> Generator[None, None, Optional[Any]]:
+        """Ask the relayer to move the DepositWallet's pUSD and positions to the Safe.
+
+        :param dw_address: the DepositWallet.
+        :param token_ids: the position token ids to move.
+        :yield: framework yields between dispatch and the connection response.
+        :return: the connection's response, or ``None`` on error.
+        """
+        response = yield from self._send_polymarket_request(
+            RequestType.SWEEP_DW, {"dw_address": dw_address, "token_ids": token_ids}
+        )
+        self._note_position_move(response)
+        return response
+
     def _note_position_move(self, sweep_response: Any) -> None:
-        """Remember a sweep, so a withdrawal check waits for it to be listed.
+        """Remember a sweep, so the next check that finds nothing does not complete yet.
 
         A failed request counts too: the relayer may have accepted the sweep.
 
@@ -127,39 +141,6 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
         is_unknown = not isinstance(sweep_response, dict) or "error" in sweep_response
         if is_unknown or sweep_response.get("swept"):
             self.shared_state.position_move_submitted = True
-
-    def _store_path(self) -> Path:
-        """Return the path of the chatui JSON store."""
-        return Path(self.context.params.store_path) / CHATUI_PARAM_STORE
-
-    def _read_store(self) -> Dict[str, Any]:
-        """Load the chatui JSON store, defensive against missing/invalid file."""
-        try:
-            with open(self._store_path(), "r") as f:
-                return json.load(f)
-        except (OSError, json.JSONDecodeError):
-            return {}
-
-    def _write_store(self, store: Dict[str, Any]) -> None:
-        """Persist the chatui JSON store."""
-        try:
-            with open(self._store_path(), "w") as f:
-                json.dump(store, f, indent=4)
-        except OSError as e:
-            self.context.logger.error(f"withdrawal: failed to write store: {e}")
-
-    def _write_withdrawal_state(self, state: str, clear_errors: bool = False) -> None:
-        """Update ``withdrawal_state`` on disk and log the transition.
-
-        :param state: the new state.
-        :param clear_errors: whether to also drop the previous check's errors.
-        """
-        store = self._read_store()
-        store["withdrawal_state"] = state
-        if clear_errors:
-            store["withdrawal_errors"] = []
-        self._write_store(store)
-        self.context.logger.info(f"withdrawal: state -> {state}")
 
     def _position_token_ids(self) -> list:
         """Best-effort integer CTF outcome token ids of the sampled bet.

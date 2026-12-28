@@ -65,6 +65,8 @@ def _make_behaviour(tmp_path, with_dw=True):  # type: ignore[no-untyped-def]
     context.params.polymarket_ctf_address = CTF
     context.state.position_move_submitted = False
     context.state.withdrawal_unsold_positions = frozenset()
+    context.state.withdrawal_unsaved_records = {}
+    context.state.polymarket_unresolved_orders = {}
     behaviour.__dict__["_context"] = context
     if with_dw:
         (tmp_path / DEPOSIT_WALLET_STORE).write_text(
@@ -164,27 +166,6 @@ class TestPolymarketWithdrawTopUpBehaviour:
             payload = _drive(behaviour)
         assert payload.event == Event.WITHDRAWAL_DONE.value
 
-    def test_dust_positions_skipped(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """Dust / asset-less / non-numeric positions are filtered out."""
-        behaviour = _make_behaviour(tmp_path)
-        _install_send(
-            behaviour,
-            deploy_dw={"dw_address": DW},
-            positions=[
-                {"asset": "1", "size": 0.0},  # dust
-                {"asset": None, "size": 5.0},  # no asset
-                {"asset": "2", "size": "bad"},  # non-numeric
-            ],
-        )
-        with patch.object(
-            PolymarketWithdrawTopUpBehaviour,
-            "synchronized_data",
-            new_callable=PropertyMock,
-            return_value=_synced(DW),
-        ):
-            payload = _drive(behaviour)
-        assert payload.event == Event.WITHDRAWAL_DONE.value
-
     def test_fetch_error_emits_none(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A positions fetch error (dict response) → NONE."""
         behaviour = _make_behaviour(tmp_path)
@@ -196,19 +177,6 @@ class TestPolymarketWithdrawTopUpBehaviour:
             "synchronized_data",
             new_callable=PropertyMock,
             return_value=_synced(DW),
-        ):
-            payload = _drive(behaviour)
-        assert payload.event == Event.NONE.value
-
-    def test_unresolvable_dw_emits_none(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """An unresolvable DW → NONE."""
-        behaviour = _make_behaviour(tmp_path, with_dw=False)
-        _install_send(behaviour, deploy_dw={"dw_address": None}, positions=[])
-        with patch.object(
-            PolymarketWithdrawTopUpBehaviour,
-            "synchronized_data",
-            new_callable=PropertyMock,
-            return_value=_synced(None),
         ):
             payload = _drive(behaviour)
         assert payload.event == Event.NONE.value
@@ -349,12 +317,24 @@ class TestWithdrawalResult:
     """What a check that runs before the sell step does to the withdrawal's result."""
 
     @staticmethod
-    def _check(tmp_path, *, safe=(), dw=(), moved=False, unsold=(), **store):  # type: ignore[no-untyped-def]
+    def _check(  # type: ignore[no-untyped-def]
+        tmp_path,
+        *,
+        safe=(),
+        dw=(),
+        moved=False,
+        unsold=(),
+        orders=None,
+        order_reply=None,
+        with_dw=True,
+        **store,
+    ):
         """Run one check; ``safe`` and ``dw`` are each wallet's read, None if it fails."""
         path = tmp_path / CHATUI_PARAM_STORE
         if store:
             path.write_text(json.dumps(store))
-        behaviour = _make_behaviour(tmp_path)
+        behaviour = _make_behaviour(tmp_path, with_dw)
+        behaviour.context.state.polymarket_unresolved_orders = orders or {}
         behaviour.context.state.position_move_submitted = moved
         behaviour.context.state.withdrawal_unsold_positions = frozenset(unsold)
         behaviour._record_feed_event = MagicMock()  # type: ignore[method-assign]
@@ -366,34 +346,43 @@ class TestWithdrawalResult:
             positions = dw if params.get("address") == DW else safe
             return None if positions is None else list(positions)
 
+        def send_order_lookup(_payload):  # type: ignore[no-untyped-def]
+            yield
+            return order_reply
+
         behaviour._send_polymarket_request = send  # type: ignore[method-assign]
+        behaviour.send_polymarket_connection_request = send_order_lookup  # type: ignore[method-assign]
         with patch.multiple(
             PolymarketWithdrawTopUpBehaviour,
             synchronized_data=PropertyMock(return_value=_synced(DW)),
             tx_hex=PropertyMock(return_value="0xsafehash"),
         ):
             event = _drive(behaviour).event
-        behaviour._record_feed_event.assert_not_called()
-        return event, json.loads(path.read_text()), behaviour.context.state
+        behaviour.context.feed_calls = behaviour._record_feed_event.call_count
+        saved = json.loads(path.read_text())
+        return event, saved, behaviour.context.state, behaviour.context
 
     def test_both_wallets_empty_completes(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """Nothing to sell and no recent move finishes the withdrawal, with no fills."""
-        event, store, shared = self._check(
+        event, store, shared, context = self._check(
             tmp_path, unsold={"8"}, withdrawal_state="armed", withdrawal_fills=[]
         )
         assert event == Event.WITHDRAWAL_DONE.value
         assert store["withdrawal_state"] == "complete"
         assert store["withdrawal_fills"] == []
+        assert context.feed_calls == 0
         assert shared.withdrawal_unsold_positions == frozenset()
 
     def test_position_left_in_deposit_wallet_is_not_complete(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """Positions only in the DepositWallet leave the status as it is."""
-        event, store, shared = self._check(
+        event, store, shared, context = self._check(
             tmp_path, dw=[_POSITION], unsold={"123"}, withdrawal_state="armed"
         )
         assert event == Event.WITHDRAWAL_DONE.value
         assert store == {"withdrawal_state": "armed"}
         assert shared.withdrawal_unsold_positions == {"123"}
+        logged = str(context.logger.info.call_args)
+        assert DW in logged and "123" in logged
 
     @pytest.mark.parametrize("state", ["armed", "selling", "errored"])
     def test_recent_move_defers_to_the_next_check(self, tmp_path, state) -> None:  # type: ignore[no-untyped-def]
@@ -403,12 +392,13 @@ class TestWithdrawalResult:
             "withdrawal_fills": [_FILL],
             "withdrawal_errors": [_ERROR],
         }
-        event, store, shared = self._check(tmp_path, moved=True, **before)
+        event, store, shared, context = self._check(tmp_path, moved=True, **before)
         assert event == Event.WITHDRAWAL_DONE.value
         assert store == before
         assert shared.position_move_submitted is False
+        assert "may not be listed yet" in str(context.logger.info.call_args)
 
-        _, store, _ = self._check(tmp_path, moved=shared.position_move_submitted)
+        _, store, _, _ = self._check(tmp_path, moved=shared.position_move_submitted)
         assert store == {
             "withdrawal_state": "complete",
             "withdrawal_fills": [_FILL],
@@ -424,23 +414,25 @@ class TestWithdrawalResult:
     ) -> None:
         """A failed read is retried at once before ``complete`` and next cycle after it."""
         before = {"withdrawal_state": state, "withdrawal_fills": [_FILL]}
-        event, store, shared = self._check(
+        event, store, shared, context = self._check(
             tmp_path, moved=True, **{failed: None}, **before
         )
         assert event == expected.value
         assert store == before
+        wallet = {"safe": "Safe", "dw": "DepositWallet"}[failed]
+        assert wallet in str(context.logger.warning.call_args)
         # A failed read is no check, so the move still counts for the retry.
         assert shared.position_move_submitted is True
 
     def test_finished_sale_is_kept(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A check that finds nothing leaves a completed sale untouched."""
         before = {"withdrawal_state": "complete", "withdrawal_fills": [_FILL]}
-        _, store, _ = self._check(tmp_path, **before)
+        _, store, _, _ = self._check(tmp_path, **before)
         assert store == before
 
     def test_found_position_starts_selling(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A sellable position reopens a finished result and counts as a move."""
-        event, store, shared = self._check(
+        event, store, shared, context = self._check(
             tmp_path,
             safe=[_POSITION],
             unsold={"77"},
@@ -454,3 +446,140 @@ class TestWithdrawalResult:
         assert store["withdrawal_errors"] == []
         assert shared.position_move_submitted is True
         assert shared.withdrawal_unsold_positions == {"77", "123"}
+
+    def test_dust_does_not_hold_back_the_result(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Dust counts as nothing to sell, even in a row without an asset."""
+        _, store, _, context = self._check(
+            tmp_path,
+            safe=[{"asset": "1", "size": 0.001}, {"size": 0.0}],
+            withdrawal_state="armed",
+        )
+        assert store["withdrawal_state"] == "complete"
+        context.logger.warning.assert_not_called()
+
+    @pytest.mark.parametrize("wallet", ["safe", "dw"])
+    @pytest.mark.parametrize(
+        "row",
+        [
+            {"asset": "2", "size": "bad"},
+            {"asset": "2", "size": "nan"},
+            {"asset": "x", "size": 5.0},
+            {"asset": None, "size": 5.0},
+            {"size": 5.0},
+        ],
+    )
+    def test_unreadable_position_is_not_complete(self, tmp_path, wallet, row) -> None:  # type: ignore[no-untyped-def]
+        """The wallet still holds something, so the check reports an error."""
+        event, store, _, context = self._check(
+            tmp_path, **{wallet: [row]}, withdrawal_state="armed"
+        )
+        assert event == Event.WITHDRAWAL_DONE.value
+        assert store["withdrawal_state"] == "errored"
+        (error,) = store["withdrawal_errors"]
+        assert error["token_id"] == (row.get("asset") or "")
+        assert "Unreadable position" in str(context.logger.warning.call_args)
+
+    def test_unreadable_position_keeps_a_finished_result(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """As with a failed read, a completed sale stays as it is."""
+        before = {"withdrawal_state": "complete", "withdrawal_fills": [_FILL]}
+        _, store, _, _ = self._check(tmp_path, safe=[{"size": "bad"}], **before)
+        assert store == before
+
+    def test_unreadable_position_beside_a_sellable_one(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """The sellable one is sold, but the sell step can't finish the withdrawal."""
+        event, _, shared, _ = self._check(
+            tmp_path,
+            safe=[_POSITION, {"asset": "2", "size": "bad"}, {"size": "bad"}],
+            withdrawal_state="armed",
+        )
+        assert event == Event.PREPARE_TX.value
+        assert shared.withdrawal_unsold_positions == {"123", "2"}
+
+    def test_no_deposit_wallet_and_empty_safe_completes(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Without a DepositWallet there is no second wallet to check."""
+        event, store, _, _ = self._check(
+            tmp_path, with_dw=False, dw=None, withdrawal_state="armed"
+        )
+        assert event == Event.WITHDRAWAL_DONE.value
+        assert store["withdrawal_state"] == "complete"
+
+    def test_no_deposit_wallet_defers_a_sale(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Only the next cycle can deploy the wallet, so the round must not repeat."""
+        event, store, _, _ = self._check(
+            tmp_path, with_dw=False, safe=[_POSITION], withdrawal_state="armed"
+        )
+        assert event == Event.WITHDRAWAL_DONE.value
+        assert store == {"withdrawal_state": "armed"}
+
+    def test_unusable_deposit_wallet_record_is_not_complete(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A recorded wallet that can't be resolved may still hold positions."""
+        (tmp_path / DEPOSIT_WALLET_STORE).write_text("{")
+        event, store, _, _ = self._check(
+            tmp_path, with_dw=False, withdrawal_state="armed"
+        )
+        assert event == Event.WITHDRAWAL_DONE.value
+        assert store == {"withdrawal_state": "armed"}
+
+    @pytest.mark.parametrize(
+        "reply",
+        [
+            None,
+            {"error": "down"},
+            {"status": "ORDER_STATUS_LIVE"},
+            {"status": "ORDER_STATUS_MATCHED", "size_matched": "x"},
+        ],
+    )
+    def test_unresolved_order_is_not_complete(self, tmp_path, reply) -> None:  # type: ignore[no-untyped-def]
+        """The order may have sold, so the result stays ``errored``."""
+        before = {"withdrawal_state": "errored", "withdrawal_errors": [_ERROR]}
+        event, store, shared, _ = self._check(
+            tmp_path, orders={"0xo": ("8", 2.0)}, order_reply=reply, **before
+        )
+        assert event == Event.WITHDRAWAL_DONE.value
+        assert store == before
+        assert shared.polymarket_unresolved_orders == {"0xo": ("8", 2.0)}
+
+    def test_order_that_sold_completes_with_its_fill(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """The late fill is recorded and reported to the feed."""
+        with patch.object(
+            PolymarketWithdrawTopUpBehaviour, "_record_positions_sold"
+        ) as record:
+            _, store, shared, _ = self._check(
+                tmp_path,
+                orders={"0xo": ("8", 2.0)},
+                order_reply={
+                    "status": "ORDER_STATUS_MATCHED",
+                    "size_matched": "2000000",
+                    "price": "0.4",
+                },
+                unsold={"8", "9"},
+                safe=None,
+                withdrawal_state="errored",
+                withdrawal_errors=[_ERROR],
+            )
+            assert shared.withdrawal_unsold_positions == {"9"}
+            assert shared.polymarket_unresolved_orders == {}
+            _, store, _, _ = self._check(tmp_path)
+        assert store["withdrawal_state"] == "complete"
+        assert store["withdrawal_errors"] == []
+        (fill,) = store["withdrawal_fills"]
+        assert (fill["token_id"], fill["shares_sold"], fill["fill_price"]) == (
+            "8",
+            2.0,
+            0.4,
+        )
+        record.assert_called_once_with([fill], [], True)
+
+    def test_order_that_did_not_sell_is_dropped(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A canceled order leaves no fill, and its shares are still expected."""
+        _, store, shared, _ = self._check(
+            tmp_path,
+            orders={"0xo": ("8", 2.0)},
+            order_reply={"status": "ORDER_STATUS_CANCELED", "size_matched": "0"},
+            unsold={"8"},
+            moved=True,
+            withdrawal_state="errored",
+        )
+        assert store == {"withdrawal_state": "errored"}
+        assert shared.polymarket_unresolved_orders == {}
+        assert shared.withdrawal_unsold_positions == {"8"}

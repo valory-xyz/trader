@@ -34,7 +34,8 @@ class PolymarketWithdrawTopUpRound(PolymarketTopUpRound):
       - CTF batch transfer Safe→DW built → ``Event.PREPARE_TX`` (settles, then
         returns to ``PolymarketWithdrawRound``).
       - Nothing sellable → ``Event.WITHDRAWAL_DONE`` (straight to
-        ``WithdrawalIdleRound``; no tx settles).
+        ``WithdrawalIdleRound``; no tx settles), also when there is no
+        DepositWallet to sell from yet.
       - Transient failure -> ``Event.NONE`` (loops), or ``Event.WITHDRAWAL_DONE``
         for a failed positions read once the withdrawal is complete.
     """

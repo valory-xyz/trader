@@ -270,6 +270,12 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         self.position_move_submitted: bool = False
         # Token ids the withdrawal has moved for selling and not sold yet.
         self.withdrawal_unsold_positions: FrozenSet[str] = frozenset()
+        # The withdrawal's fills and errors that could not be saved yet, by store key.
+        self.withdrawal_unsaved_records: Dict[str, List[Dict[str, Any]]] = {}
+        # Token id and shares of each sell order whose outcome is unknown, by order id.
+        self.polymarket_unresolved_orders: Dict[str, Tuple[str, float]] = {}
+        # Settled Omen sweeps whose receipt has not been read, by tx hash.
+        self.omen_unread_sales: List[str] = []
         # Keys of the last paper trade (period_count, bet id, token id), prediction
         # (period_count, bet id) and ranking (period_count, request id) this run
         # recorded, so a re-entered round records none twice. In memory: the period

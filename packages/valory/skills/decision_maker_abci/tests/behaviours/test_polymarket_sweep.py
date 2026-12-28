@@ -33,6 +33,7 @@ def _make_behaviour():  # type: ignore[no-untyped-def]
     behaviour = object.__new__(PolymarketSweepBehaviour)
     context = MagicMock()
     context.agent_address = "agent"
+    context.state.position_move_submitted = False
     context.srr_dialogues.create.return_value = (MagicMock(), MagicMock())
     behaviour.__dict__["_context"] = context
     return behaviour
@@ -69,7 +70,6 @@ class TestPolymarketSweepBehaviour:
     def test_sweep_success_emits_done(self) -> None:
         """A successful sweep emits the DONE event and counts as a move."""
         behaviour = _make_behaviour()
-        behaviour.context.state.position_move_submitted = False
         response = MagicMock()
         response.error = None
         response.payload = json.dumps({"swept": True, "amount": 100})
@@ -87,7 +87,6 @@ class TestPolymarketSweepBehaviour:
     def test_sweep_failure_emits_none(self) -> None:
         """A failed sweep loops, and counts as a move since it may have been accepted."""
         behaviour = _make_behaviour()
-        behaviour.context.state.position_move_submitted = False
         behaviour.do_connection_request = lambda m, d: ((yield) or None)  # type: ignore[method-assign]
         with patch.object(
             PolymarketSweepBehaviour,

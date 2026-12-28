@@ -150,7 +150,6 @@ class TestPolymarketTopUpBehaviour:
             payload = _drive(behaviour)
         assert payload.event == Event.PREPARE_TX.value
         assert payload.tx_hash == "0xsafehash"
-        # The opportunistic sweep moved something back to the Safe.
         assert behaviour.context.state.position_move_submitted is True
 
     def test_top_up_paper_sends_done_without_tx(self, tmp_path) -> None:  # type: ignore[no-untyped-def]

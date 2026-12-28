@@ -19,35 +19,20 @@
 
 """Polymarket withdrawal behaviour — sells unredeemable positions on FAK."""
 
-import time
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
 from packages.valory.connections.polymarket_client.connection import V2_BALANCE_KEY
 from packages.valory.connections.polymarket_client.request_types import RequestType
-from packages.valory.skills.chatui_abci.models import (
-    WITHDRAWAL_STATE_COMPLETE,
-    WITHDRAWAL_STATE_ERRORED,
-    WITHDRAWAL_STATE_SELLING,
-)
-from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
-    ORDER_STATUS_CANCELED,
-    ORDER_STATUS_CANCELED_MARKET_RESOLVED,
-    ORDER_STATUS_INVALID,
-    ORDER_STATUS_MATCHED,
-    PolymarketDepositWalletBehaviour,
+from packages.valory.skills.chatui_abci.models import WITHDRAWAL_STATE_SELLING
+from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
+    DUST_EPSILON,
+    PolymarketWithdrawalBaseBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.payloads import WithdrawalPayload
 from packages.valory.skills.decision_maker_abci.states.polymarket_withdraw import (
     PolymarketWithdrawRound,
 )
 
-# Dust threshold for both whole-position filtering and per-position residual
-# completion. 0.01 CTF shares is at most ~1¢ of stuck value at any realistic
-# CTF price (0 < p < 1 USDC/share), and below this the SDK's 6-decimal-fixed
-# maker/taker amount calc can round to 0 — the CLOB rejects such orders with
-# "invalid amounts, maker and taker amount must be higher than 0". Treating
-# such residuals as fully sold avoids a guaranteed-failing retry burn.
-DUST_EPSILON = 1e-2
 TOP_LEVEL_ERROR_TOKEN_ID = ""  # nosec B105
 
 # Backoffs for polling get_order after a post_order ``delayed`` response.
@@ -59,25 +44,10 @@ TOP_LEVEL_ERROR_TOKEN_ID = ""  # nosec B105
 # behaviour signals ``in_flight`` and defers the position to the next sweep
 # cycle rather than racing the in-flight match.
 DELAYED_ORDER_POLL_BACKOFFS_S: Tuple[float, ...] = (2.0, 5.0, 10.0, 15.0, 30.0, 60.0)
-# Terminal status vocabulary observed empirically from get_order responses.
-# Permanent-failure values (``invalid``, ``market_resolved``) short-circuit
-# the per-position retry loop because retrying them is mathematically
-# guaranteed to fail. ``canceled`` stays in the retryable bucket — without
-# production data we cannot distinguish FAK kills from external cancels.
-# Unrecognized values fall through to ``unmatched`` (retryable) defensively.
-TERMINAL_STATUS_MAP = {
-    ORDER_STATUS_MATCHED: "matched",
-    ORDER_STATUS_CANCELED: "canceled",
-    ORDER_STATUS_INVALID: "invalid",
-    ORDER_STATUS_CANCELED_MARKET_RESOLVED: "market_resolved",
-}
 PERMANENT_FAILURE_STATUSES = frozenset({"invalid", "market_resolved"})
-# Polymarket CTF tokens use 6-decimal fixed-point scaling for share amounts
-# in the get_order payload's ``size_matched`` field.
-CTF_DECIMAL_FACTOR = 10**6
 
 
-class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
+class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
     """Sells every unredeemable Polymarket position via market FAK orders.
 
     Lifecycle (see WITHDRAWAL_POLYMARKET_IMPL_SPEC.md §3.1):
@@ -97,14 +67,20 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
     def async_act(self) -> Generator:
         """Run the sell-off."""
         # Stale errors would end every later sweep ``errored``.
-        self._write_withdrawal_state(WITHDRAWAL_STATE_SELLING, clear_errors=True)
+        self._store.clear_errors()
+        self._store.set_state(WITHDRAWAL_STATE_SELLING)
+        for (
+            order_id,
+            unresolved,
+        ) in self.shared_state.polymarket_unresolved_orders.items():
+            self._record_error(*unresolved, f"order {order_id} is still unresolved")
 
         positions = yield from self._with_top_level_retry(
             "fetch_positions",
             self._request_fetch_positions,
         )
         if positions is None:
-            self._set_state(WITHDRAWAL_STATE_ERRORED)
+            self._finish_withdrawal(complete=False)
             yield from self._finish()
             return
 
@@ -137,8 +113,7 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
 
         :param listed: every position the DepositWallet listed for this sell-off.
         """
-        store = self._read_store()
-        errors = store.get("withdrawal_errors") or []
+        errors = self._store.errors()
         unlisted = self.shared_state.withdrawal_unsold_positions - {
             str(p.get("asset")) for p in listed
         }
@@ -146,18 +121,16 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
             e["token_id"] for e in errors if e["token_id"]
         }
         if errors:
-            self._set_state(WITHDRAWAL_STATE_ERRORED)
+            self._finish_withdrawal(complete=False)
             return
         if not unlisted:
-            self._set_state(WITHDRAWAL_STATE_COMPLETE)
+            self._finish_withdrawal(complete=True)
             return
         self.context.logger.info(
-            f"withdrawal: {len(unlisted)} moved position(s) not listed in the "
+            f"withdrawal: moved position(s) {sorted(unlisted)} not listed in the "
             "DepositWallet yet; checking again next cycle"
         )
-        self._record_positions_sold(
-            store.get("withdrawal_fills") or [], errors, complete=False
-        )
+        self._record_positions_sold(self._store.fills(), errors, complete=False)
 
     def _sweep_dw_to_safe(
         self, token_ids: Optional[List[int]] = None
@@ -289,63 +262,6 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
         }
         response = yield from self.send_polymarket_connection_request(payload)
         return self._extract_response_or_error(response)
-
-    def _fill_from_terminal_get_order(
-        self, order: Dict[str, Any], order_id: str
-    ) -> Dict[str, Any]:
-        """Compute fill response fields from a terminal ``get_order`` payload.
-
-        ``size_matched`` is fixed-math 6-decimal shares; ``price`` is decimal
-        USDC/share (the order's price field, used as an approximation of the
-        fill price — for a multi-level fill this may diverge from VWAP, but
-        the value is operator-reporting-only and not used in any decision
-        logic).
-
-        Maps the raw ``ORDER_STATUS_*`` value to a normalized status the
-        per-position retry loop can branch on. Unmapped values fall through
-        to ``"unmatched"`` (retryable) so an SDK contract change introducing
-        a new status doesn't crash the sweep — instead a warning is logged
-        so the new status can be added to the map deliberately.
-
-        :param order: terminal ``get_order`` payload.
-        :param order_id: order id (passthrough; ``order['id']`` may be unset).
-        :return: response dict matching ``_request_sell``'s return shape.
-        """
-        size_matched_raw = order.get("size_matched") or "0"
-        price_str = order.get("price") or "0"
-        try:
-            filled_shares = int(size_matched_raw) / CTF_DECIMAL_FACTOR
-        except (ValueError, TypeError) as e:
-            error_msg = (
-                f"size_matched={size_matched_raw!r} not parseable as "
-                f"6-decimal fixed-point int: {e}"
-            )
-            self.context.logger.error(error_msg)
-            return {"error": error_msg}
-        try:
-            fill_price = float(price_str)
-        except (ValueError, TypeError) as e:
-            error_msg = f"price={price_str!r} not parseable as float: {e}"
-            self.context.logger.error(error_msg)
-            return {"error": error_msg}
-        filled_usdc = filled_shares * fill_price
-        status_raw = order.get("status") or ""
-        status_norm = TERMINAL_STATUS_MAP.get(status_raw)
-        if status_norm is None:
-            self.context.logger.warning(
-                f"withdrawal: unrecognized terminal status {status_raw!r}; "
-                "treating as unmatched (retryable). Possibly an SDK contract "
-                "change — verify against current Polymarket CLOB behaviour."
-            )
-            status_norm = "unmatched"
-        return {
-            "order_id": order_id,
-            "status": status_norm,
-            "filled_shares": filled_shares,
-            "filled_usdc": filled_usdc,
-            "fill_price": fill_price,
-            "raw": order,
-        }
 
     # ------------------------------------------------------------------ #
     # Position filtering                                                 #
@@ -509,6 +425,7 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
             # Polymarket API was unreachable for the entire poll window, so
             # retrying the SELL would race whatever the chain settled. Record a
             # distinct reason so the diagnostic doesn't masquerade as a match.
+            self._keep_unresolved(order_id, token_id, residual)
             self._flush_position_records(
                 token_id,
                 total_filled,
@@ -527,6 +444,7 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
                 f"withdrawal: order {order_id} in-flight after poll exhausted; "
                 f"deferring {token_id} to next sweep cycle"
             )
+            self._keep_unresolved(order_id, token_id, residual)
             self._flush_position_records(
                 token_id,
                 total_filled,
@@ -544,6 +462,7 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
         # on-chain state is now ambiguous, so retrying with the full residual
         # would risk racing whatever the chain settled. Record and move on.
         if resp.get("error"):
+            self._keep_unresolved(order_id, token_id, residual)
             self._flush_position_records(
                 token_id,
                 total_filled,
@@ -616,52 +535,6 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
     def _retry_schedule(self) -> List[float]:
         """Return the FAK backoff schedule from params."""
         return list(self.context.params.withdrawal_fak_backoff_s)
-
-    # ------------------------------------------------------------------ #
-    # Persistence (direct disk read/write — see spec §3.5 option A)      #
-    # ------------------------------------------------------------------ #
-
-    def _set_state(self, state: str) -> None:
-        """Persist the sell-off's final state and tell the feed what was sold."""
-        self._write_withdrawal_state(state)
-        store = self._read_store()
-        fills = store.get("withdrawal_fills") or []
-        if fills:
-            self._record_positions_sold(
-                fills,
-                store.get("withdrawal_errors") or [],
-                state == WITHDRAWAL_STATE_COMPLETE,
-            )
-
-    def _record_fill(self, token_id: str, shares: float, fill_price: float) -> None:
-        """Append a fill record to ``withdrawal_fills`` on disk."""
-        store = self._read_store()
-        fills = store.setdefault("withdrawal_fills", [])
-        fills.append(
-            {
-                "token_id": token_id,
-                "shares_sold": shares,
-                "fill_price": fill_price,
-                "ts": int(time.time()),
-            }
-        )
-        self._write_store(store)
-
-    def _record_error(
-        self, token_id: str, shares_remaining: float, reason: str
-    ) -> None:
-        """Append an error record to ``withdrawal_errors`` on disk."""
-        store = self._read_store()
-        errors = store.setdefault("withdrawal_errors", [])
-        errors.append(
-            {
-                "token_id": token_id,
-                "shares_remaining": shares_remaining,
-                "reason": reason,
-                "ts": int(time.time()),
-            }
-        )
-        self._write_store(store)
 
     def _record_top_level_error(self, op_name: str, reason: str) -> None:
         """Record a top-level error (no token_id) e.g. positions API down."""
