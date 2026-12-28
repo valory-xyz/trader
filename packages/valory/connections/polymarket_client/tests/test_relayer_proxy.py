@@ -150,6 +150,21 @@ class TestRequest:
             with pytest.raises(RelayerProxyError):
                 client._request("GET", "transaction")
 
+    @pytest.mark.parametrize(
+        "status,is_rejection", [(400, True), (429, False), (502, False)]
+    )
+    def test_only_a_4xx_answer_is_a_rejection(
+        self, status: int, is_rejection: bool
+    ) -> None:
+        """Anything else may hide an accepted transaction."""
+        response = requests.Response()
+        response.status_code = status
+        response._content = b"no"
+        with patch.object(requests, "request", return_value=response):
+            with pytest.raises(RelayerProxyError) as excinfo:
+                _make_client()._request("POST", "exec_wallet_batch")
+        assert excinfo.value.is_rejection is is_rejection
+
     def test_request_2xx_non_json_body_is_reported(self) -> None:
         """A 2xx non-JSON reply names the decode error and the capped body."""
         client = _make_client()

@@ -20,6 +20,7 @@
 """Tests for PolymarketWithdrawTopUpBehaviour."""
 
 import json
+import time
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -40,6 +41,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdraw_t
     CTF_DECIMAL_FACTOR,
     PolymarketWithdrawTopUpBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.models import UnresolvedOrder
 from packages.valory.skills.decision_maker_abci.states.base import Event
 
 CTF = "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045"
@@ -65,8 +67,9 @@ def _make_behaviour(tmp_path, with_dw=True):  # type: ignore[no-untyped-def]
     context.params.polymarket_ctf_address = CTF
     context.state.position_move_submitted = False
     context.state.withdrawal_unsold_positions = frozenset()
+    context.state.withdrawal_has_unreadable_position = False
     context.state.withdrawal_unsaved_records = {}
-    context.state.polymarket_unresolved_orders = {}
+    context.state.polymarket_unresolved_orders = []
     behaviour.__dict__["_context"] = context
     if with_dw:
         (tmp_path / DEPOSIT_WALLET_STORE).write_text(
@@ -279,6 +282,7 @@ def test_v2_position_withdrawal_by_position_id(tmp_path) -> None:  # type: ignor
         withdraw.__dict__["_context"] = MagicMock(agent_address="agent")
         withdraw.context.params.store_path = tmp_path
         withdraw.context.state.withdrawal_unsold_positions = frozenset()
+        withdraw.context.state.polymarket_unresolved_orders = []
         withdraw.context.params.withdrawal_max_fak_attempts = 1
         withdraw.finish_behaviour = lambda payload: _ok()  # type: ignore[method-assign]
         conn._sell_position = sell
@@ -313,6 +317,63 @@ _ERROR = {"token_id": "8", "shares_remaining": 1.0, "reason": "stuck"}
 _POSITION = {"asset": "123", "size": 2.0}
 
 
+def _order(order_id="0xo", token_id="8", shares=2.0, age=0, since=None):  # type: ignore[no-untyped-def]
+    """Return an order sent ``age`` seconds ago, by default at the sell-off's start."""
+    placed_at = int(time.time()) - age
+    return UnresolvedOrder(token_id, shares, since or placed_at, placed_at, order_id)
+
+
+@pytest.mark.parametrize("wallet", [pm.V2_SAFE, to_checksum_address(DW)])
+@pytest.mark.parametrize("row", [pm.V1_OPEN, pm.V2_OPEN])
+def test_sold_position_still_listed_keeps_the_result(tmp_path, row, wallet) -> None:  # type: ignore[no-untyped-def]
+    """A sale, then a check where the index still lists the sold position."""
+    path = tmp_path / CHATUI_PARAM_STORE
+    dw = to_checksum_address(DW)
+    with pm._safe_world(row) as conn:
+        _top_up(tmp_path, conn)
+        conn.pages[dw] = conn.pages.pop(pm.V2_SAFE)
+        withdraw = object.__new__(PolymarketWithdrawBehaviour)
+        withdraw.__dict__["_context"] = MagicMock(agent_address="agent")
+        withdraw.context.params.store_path = tmp_path
+        withdraw.context.params.withdrawal_max_fak_attempts = 1
+        shared = withdraw.context.state
+        shared.withdrawal_unsold_positions = frozenset({row["token_id"]})
+        shared.withdrawal_has_unreadable_position = False
+        shared.polymarket_unresolved_orders = []
+        shared.withdrawal_unsaved_records = {}
+        shared.positions_sold_recorded = False
+        withdraw._record_feed_event = MagicMock()  # type: ignore[method-assign]
+        withdraw.finish_behaviour = lambda payload: _ok()  # type: ignore[method-assign]
+
+        def sell(token_id, amount, **_):  # type: ignore[no-untyped-def]
+            conn.balances.clear()
+            return {"filled_shares": amount, "filled_usdc": amount / 2}, None
+
+        conn._sell_position = sell
+        pm._wire(withdraw, conn)
+        list(withdraw.async_act())
+        sold = json.loads(path.read_text())
+        assert sold["withdrawal_state"] == "complete"
+        assert [fill["token_id"] for fill in sold["withdrawal_fills"]] == [
+            row["token_id"]
+        ]
+
+        conn.pages.update({pm.V2_SAFE: [], dw: [], wallet: [row]})
+        check = _make_behaviour(tmp_path)
+        check.context.params.configure_mock(**pm.V2_PARAMS)
+        pm._wire(check, conn)
+        with patch.object(
+            PolymarketWithdrawTopUpBehaviour,
+            "synchronized_data",
+            PropertyMock(return_value=_synced(DW)),
+        ):
+            assert _drive(check).event == Event.WITHDRAWAL_DONE.value
+        list(withdraw.async_act())  # nor does the sell step try to sell it
+    assert check.multisend_batches == []
+    assert "still in the DepositWallet" not in str(check.context.logger.mock_calls)
+    assert json.loads(path.read_text()) == sold
+
+
 class TestWithdrawalResult:
     """What a check that runs before the sell step does to the withdrawal's result."""
 
@@ -326,6 +387,7 @@ class TestWithdrawalResult:
         unsold=(),
         orders=None,
         order_reply=None,
+        trades=None,
         with_dw=True,
         **store,
     ):
@@ -334,15 +396,19 @@ class TestWithdrawalResult:
         if store:
             path.write_text(json.dumps(store))
         behaviour = _make_behaviour(tmp_path, with_dw)
-        behaviour.context.state.polymarket_unresolved_orders = orders or {}
+        behaviour.context.state.polymarket_unresolved_orders = orders or []
         behaviour.context.state.position_move_submitted = moved
         behaviour.context.state.withdrawal_unsold_positions = frozenset(unsold)
         behaviour._record_feed_event = MagicMock()  # type: ignore[method-assign]
         behaviour._build_multisend_data = lambda: _ok()  # type: ignore[method-assign]
         behaviour._build_multisend_safe_tx_hash = lambda: _ok()  # type: ignore[method-assign]
 
-        def send(_request_type, params):  # type: ignore[no-untyped-def]
+        def send(request_type, params):  # type: ignore[no-untyped-def]
             yield
+            if request_type == RequestType.FETCH_ALL_TRADES:
+                assert params == {"address": DW}
+                return trades
+            assert params["onchain"] is True
             positions = dw if params.get("address") == DW else safe
             return None if positions is None else list(positions)
 
@@ -373,11 +439,17 @@ class TestWithdrawalResult:
         assert context.feed_calls == 0
         assert shared.withdrawal_unsold_positions == frozenset()
 
-    def test_position_left_in_deposit_wallet_is_not_complete(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    @pytest.mark.parametrize("moved", [False, True])
+    def test_position_left_in_deposit_wallet_is_not_complete(self, tmp_path, moved) -> None:  # type: ignore[no-untyped-def]
         """Positions only in the DepositWallet leave the status as it is."""
         event, store, shared, context = self._check(
-            tmp_path, dw=[_POSITION], unsold={"123"}, withdrawal_state="armed"
+            tmp_path,
+            dw=[_POSITION],
+            unsold={"123"},
+            moved=moved,
+            withdrawal_state="armed",
         )
+        assert shared.position_move_submitted is False
         assert event == Event.WITHDRAWAL_DONE.value
         assert store == {"withdrawal_state": "armed"}
         assert shared.withdrawal_unsold_positions == {"123"}
@@ -459,16 +531,19 @@ class TestWithdrawalResult:
 
     @pytest.mark.parametrize("wallet", ["safe", "dw"])
     @pytest.mark.parametrize(
-        "row",
+        "row,shares",
         [
-            {"asset": "2", "size": "bad"},
-            {"asset": "2", "size": "nan"},
-            {"asset": "x", "size": 5.0},
-            {"asset": None, "size": 5.0},
-            {"size": 5.0},
+            ({"asset": "2", "size": "bad"}, 0.0),
+            ({"asset": "2", "size": "nan"}, 0.0),
+            ({"asset": "2", "size": "inf"}, 0.0),
+            ({"asset": "2", "size": None}, 0.0),
+            ({"asset": "2"}, 0.0),
+            ({"asset": "x", "size": 5.0}, 5.0),
+            ({"asset": None, "size": 5.0}, 5.0),
+            ({"size": 5.0}, 5.0),
         ],
     )
-    def test_unreadable_position_is_not_complete(self, tmp_path, wallet, row) -> None:  # type: ignore[no-untyped-def]
+    def test_unreadable_position_is_not_complete(self, tmp_path, wallet, row, shares) -> None:  # type: ignore[no-untyped-def]
         """The wallet still holds something, so the check reports an error."""
         event, store, shared, context = self._check(
             tmp_path, **{wallet: [row]}, unsold={"2"}, withdrawal_state="armed"
@@ -477,6 +552,7 @@ class TestWithdrawalResult:
         assert store["withdrawal_state"] == "errored"
         (error,) = store["withdrawal_errors"]
         assert error["token_id"] == (row.get("asset") or "")
+        assert error["shares_remaining"] == shares
         assert "Unreadable position" in str(context.logger.warning.call_args)
         assert shared.withdrawal_unsold_positions == {"2"}
 
@@ -494,7 +570,11 @@ class TestWithdrawalResult:
             withdrawal_state="armed",
         )
         assert event == Event.PREPARE_TX.value
-        assert shared.withdrawal_unsold_positions == {"123", "2", ""}
+        assert shared.withdrawal_unsold_positions == {"123"}
+        assert shared.withdrawal_has_unreadable_position is True
+
+        _, _, shared, _ = self._check(tmp_path, safe=[_POSITION])
+        assert shared.withdrawal_has_unreadable_position is False
 
     def test_no_deposit_wallet_and_empty_safe_completes(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """Without a DepositWallet there is no second wallet to check."""
@@ -528,17 +608,21 @@ class TestWithdrawalResult:
             {"error": "down"},
             {"status": "ORDER_STATUS_LIVE"},
             {"status": "ORDER_STATUS_MATCHED", "size_matched": "x"},
+            {"status": "ORDER_STATUS_MATCHED", "price": "0.4"},
+            {"status": "ORDER_STATUS_MATCHED", "size_matched": "1000000"},
         ],
     )
     def test_unresolved_order_is_not_complete(self, tmp_path, reply) -> None:  # type: ignore[no-untyped-def]
         """The order may have sold, so the result stays ``errored``."""
         before = {"withdrawal_state": "errored", "withdrawal_errors": [_ERROR]}
-        event, store, shared, _ = self._check(
-            tmp_path, orders={"0xo": ("8", 2.0)}, order_reply=reply, **before
+        event, store, shared, context = self._check(
+            tmp_path, orders=[_order()], order_reply=reply, **before
         )
         assert event == Event.WITHDRAWAL_DONE.value
         assert store == before
-        assert shared.polymarket_unresolved_orders == {"0xo": ("8", 2.0)}
+        assert [o.order_id for o in shared.polymarket_unresolved_orders] == ["0xo"]
+        if reply and reply.get("status") == "ORDER_STATUS_LIVE":
+            assert "status: ORDER_STATUS_LIVE" in str(context.logger.mock_calls)
 
     def test_order_that_sold_completes_with_its_fill(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """The late fill is recorded and reported to the feed."""
@@ -547,7 +631,7 @@ class TestWithdrawalResult:
         ) as record:
             _, store, shared, _ = self._check(
                 tmp_path,
-                orders={"0xo": ("8", 2.0)},
+                orders=[_order()],
                 order_reply={
                     "status": "ORDER_STATUS_MATCHED",
                     "size_matched": "2000000",
@@ -559,7 +643,7 @@ class TestWithdrawalResult:
                 withdrawal_errors=[_ERROR],
             )
             assert shared.withdrawal_unsold_positions == {"9"}
-            assert shared.polymarket_unresolved_orders == {}
+            assert shared.polymarket_unresolved_orders == []
             _, store, _, _ = self._check(tmp_path)
         assert store["withdrawal_state"] == "complete"
         assert store["withdrawal_errors"] == []
@@ -575,14 +659,14 @@ class TestWithdrawalResult:
         """A canceled order leaves no fill, and its shares are still expected."""
         _, store, shared, _ = self._check(
             tmp_path,
-            orders={"0xo": ("8", 2.0)},
+            orders=[_order()],
             order_reply={"status": "ORDER_STATUS_CANCELED", "size_matched": "0"},
             unsold={"8"},
             moved=True,
             withdrawal_state="errored",
         )
         assert store == {"withdrawal_state": "errored"}
-        assert shared.polymarket_unresolved_orders == {}
+        assert shared.polymarket_unresolved_orders == []
         assert shared.withdrawal_unsold_positions == {"8"}
 
     @pytest.mark.parametrize(
@@ -595,7 +679,7 @@ class TestWithdrawalResult:
         with patch.object(PolymarketWithdrawTopUpBehaviour, "_record_positions_sold"):
             _, store, shared, _ = self._check(
                 tmp_path,
-                orders={"0xo": ("8", 2.0)},
+                orders=[_order()],
                 order_reply={
                     "status": "ORDER_STATUS_MATCHED",
                     "size_matched": matched,
@@ -618,10 +702,17 @@ class TestWithdrawalResult:
     def test_each_order_is_looked_up(self, tmp_path, first) -> None:  # type: ignore[no-untyped-def]
         """One order without an outcome does not hold back the next."""
         behaviour = _make_behaviour(tmp_path)
-        orders = {"0xa": ("8", 2.0), "0xb": ("9", 1.0)}
+        orders = [_order("0xa"), _order("0xb", token_id="9", shares=1.0)]
         behaviour.context.state.polymarket_unresolved_orders = orders
         replies = iter(
-            [first, {"status": "ORDER_STATUS_MATCHED", "size_matched": "1000000"}]
+            [
+                first,
+                {
+                    "status": "ORDER_STATUS_MATCHED",
+                    "size_matched": "1000000",
+                    "price": "0.4",
+                },
+            ]
         )
 
         def send(_payload):  # type: ignore[no-untyped-def]
@@ -631,15 +722,105 @@ class TestWithdrawalResult:
         behaviour.send_polymarket_connection_request = send  # type: ignore[method-assign]
         list(behaviour._settle_unresolved_orders())
 
-        assert list(orders) == ["0xa"]
+        assert [order.order_id for order in orders] == ["0xa"]
         assert [fill["token_id"] for fill in behaviour._store.fills()] == ["9"]
         logged = str(behaviour.context.logger.mock_calls)
         assert "order 0xa for 8 is still unresolved" in logged
 
+    @pytest.mark.parametrize("order_id", [None, "0xo"])
+    @pytest.mark.parametrize("sold,left", [(2.0, set()), (0.5, {"8"}), (0.0, {"8"})])
+    def test_old_order_is_settled_from_the_trades(  # type: ignore[no-untyped-def]
+        self, tmp_path, order_id, sold, left
+    ) -> None:
+        """With or without an id, the search ends and records what was sold."""
+        order = _order(order_id, age=1000)
+        trade = {"asset": "8", "side": "SELL", "size": sold, "price": 0.4}
+        since = order.selling_since
+        trades = [
+            {**trade, "timestamp": since + 5},
+            {**trade, "timestamp": since - 5, "size": 9.0},
+            {**trade, "timestamp": since + 5, "size": 9.0, "side": "BUY"},
+            {**trade, "timestamp": since + 5, "size": 9.0, "asset": "7"},
+        ]
+        with patch.object(PolymarketWithdrawTopUpBehaviour, "_record_positions_sold"):
+            _, store, shared, _ = self._check(
+                tmp_path,
+                orders=[order],
+                trades=trades,
+                unsold={"8"},
+                dw=[_POSITION],
+                withdrawal_state="errored",
+            )
+        fills = [
+            (fill["shares_sold"], fill["fill_price"], fill["ts"])
+            for fill in store.get("withdrawal_fills", [])
+        ]
+        assert fills == ([(sold, 0.4, since)] if sold else [])
+        assert shared.polymarket_unresolved_orders == []
+        assert shared.withdrawal_unsold_positions == left
+
+    def test_recorded_fills_are_not_counted_twice(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Only what the token's fills since the sell-off don't cover is added."""
+        first = _order(None, shares=5.0, age=2000)
+        second = _order("0xo", shares=3.0, age=1000)
+        since = first.selling_since
+        trades = [
+            {
+                "asset": "8",
+                "side": "SELL",
+                "size": s,
+                "price": p,
+                "timestamp": since + 5,
+            }
+            for s, p in ((2.0, 0.5), (3.0, 0.4))
+        ]
+        fills = [
+            {"token_id": "8", "shares_sold": 7.0, "fill_price": 0.1, "ts": since - 1},
+            {"token_id": "8", "shares_sold": 2.0, "fill_price": 0.5, "ts": since + 5},
+            {"token_id": "7", "shares_sold": 7.0, "fill_price": 0.1, "ts": since + 5},
+        ]
+        _, store, shared, _ = self._check(
+            tmp_path,
+            orders=[first, second],
+            trades=trades,
+            dw=[_POSITION],
+            withdrawal_state="errored",
+            withdrawal_fills=fills,
+        )
+        assert store["withdrawal_fills"][:-1] == fills
+        new = store["withdrawal_fills"][-1]
+        assert (new["shares_sold"], new["fill_price"]) == (3.0, pytest.approx(0.44))
+        assert shared.polymarket_unresolved_orders == []
+
+    @pytest.mark.parametrize(
+        "ages,trades", [((1000,), None), ((1000,), [{"asset": "8"}]), ((1000, 0), [])]
+    )
+    def test_trades_that_decide_nothing_yet(self, tmp_path, ages, trades) -> None:  # type: ignore[no-untyped-def]
+        """A failed read, or a recent order of the token, leaves its orders open."""
+        _, store, shared, _ = self._check(
+            tmp_path,
+            orders=[_order(None, age=age) for age in ages],
+            trades=trades,
+            withdrawal_state="errored",
+        )
+        assert store == {"withdrawal_state": "errored"}
+        assert len(shared.polymarket_unresolved_orders) == len(ages)
+
+    def test_no_deposit_wallet_leaves_the_order_open(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Without the wallet's address its trades can't be read."""
+        _, _, shared, _ = self._check(
+            tmp_path,
+            with_dw=False,
+            orders=[_order(None, age=1000)],
+            trades=[],
+            withdrawal_state="errored",
+        )
+        assert len(shared.polymarket_unresolved_orders) == 1
+
     def test_unsaved_fill_is_shared_with_the_sell_step(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """The sell step saves a fill that this check could not."""
         behaviour = _make_behaviour(tmp_path)
-        with patch.object(behaviour._store, "write", return_value=False):
+        with patch.object(behaviour._store, "_write", return_value=False):
             behaviour._record_fill("8", 2.0, 0.4)
 
         sell_step = _make_behaviour(tmp_path)

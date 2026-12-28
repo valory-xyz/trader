@@ -74,14 +74,16 @@ class TestPolymarketSweepBehaviour:
         response.error = None
         response.payload = json.dumps({"swept": True, "amount": 100})
         behaviour.do_connection_request = lambda m, d: ((yield) or response)  # type: ignore[method-assign]
-        with patch.object(
-            PolymarketSweepBehaviour,
-            "synchronized_data",
-            new_callable=PropertyMock,
-            return_value=_synced("0xDW"),
-        ):
+        behaviour._resolve_deposit_wallet = lambda: "0xDW"  # type: ignore[method-assign]
+        bet = MagicMock(outcome_token_ids={"Yes": "123", "No": "456"})
+        with patch.object(PolymarketSweepBehaviour, "sampled_bet", bet):
             payload = _drive(behaviour)
         assert payload.event == Event.DONE.value
+        sent = behaviour.context.srr_dialogues.create.call_args.kwargs["payload"]
+        assert json.loads(sent) == {
+            "request_type": "sweep_dw",
+            "params": {"dw_address": "0xDW", "token_ids": [123, 456]},
+        }
         assert behaviour.context.state.position_move_submitted is True
 
     def test_sweep_failure_emits_none(self) -> None:
@@ -103,6 +105,7 @@ class TestPolymarketSweepBehaviour:
         behaviour = _make_behaviour()
         response = MagicMock()
         response.error = "boom"
+        response.payload = json.dumps({"error": "boom"})
         behaviour.do_connection_request = lambda m, d: ((yield) or response)  # type: ignore[method-assign]
         with patch.object(
             PolymarketSweepBehaviour,

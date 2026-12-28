@@ -8,13 +8,13 @@ aea_version: '>=2.0.0, <3.0.0'
 fingerprint:
   README.md: bafybeifksmrpr7ngdr532jekqbzaoshsizosjtflmjhrgdzzceiubopfse
   __init__.py: bafybeifwtpqrrwwqh4g3fcvyka4ziz2lumd56t2jmsyprlr2464meqbdja
-  connection.py: bafybeif6a4yt6rjjenloi6dpdsawmq23cstgo62ctvja3jlcq3x7tyu3ly
-  relayer_proxy.py: bafybeihtqh44qrgeyx3vriowxpayz43bmeg5z4wcolrknybrhozfhmuqim
-  request_types.py: bafybeidqxraynxj25vxeszwzvswrjramidr25q2hkquf5qcenj2r6xitwe
+  connection.py: bafybeigrwzmd6zpk75c4upls73frvf6tb6b4elt7kgx3sevtf4yru6tsxm
+  relayer_proxy.py: bafybeieih7sif7xbifkzqoz3iex24sb7gvlbzbf37vpid42d3mf2ufgiqe
+  request_types.py: bafybeia5bb3zlnrkpslkd52xzqxksng4q2jxcfxx6gllw64gg7ojid4hwa
   tests/__init__.py: bafybeidaak6fyuz5yecy5cbpbf3a7zzztkjjbkmqerpamw7lsdihsfvy44
-  tests/test_connection.py: bafybeifaa5xz6ctz4d6htu7hf3f7x7mfsxpu7hbyedgtkb6eigbixvtxxi
-  tests/test_connection_dw.py: bafybeidfzi44zfrl6p7gvsxk5yewdjkuykdqiluqtbyozpbi5hgcpeo6qm
-  tests/test_relayer_proxy.py: bafybeicco4upyejikjpaahdaftxgcy3d3hdvqpxyp5zwaduowhjbzm3o6a
+  tests/test_connection.py: bafybeif2be7p2ijwsuhpj4f6mnjfvjru7hgwceaajdct5qeg5meh3w7lri
+  tests/test_connection_dw.py: bafybeic7bmvbvla454qz3bdskxm5tyomwzkxuwrmo3ypr7zbfgdp5vyh4e
+  tests/test_relayer_proxy.py: bafybeihonbbttguxeu2aepgennrqn6eik4xnptcs6yuhzusbsoro5etacy
 fingerprint_ignore_patterns: []
 connections: []
 protocols:

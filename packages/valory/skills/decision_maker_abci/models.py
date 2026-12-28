@@ -239,6 +239,19 @@ class PaperStrategyCall(NamedTuple):
     results: Dict[str, Any]
 
 
+@dataclass
+class UnresolvedOrder:
+    """A Polymarket sell order whose outcome is not known yet."""
+
+    token_id: str
+    shares: float
+    # When the sell-off of the position began, and when this order was sent.
+    selling_since: int
+    placed_at: int
+    # None when the reply to the order was lost.
+    order_id: Optional[str] = None
+
+
 class SharedState(ChatUISharedState, MechInteractSharedState):
     """Keep the current shared state of the skill."""
 
@@ -270,10 +283,11 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         self.position_move_submitted: bool = False
         # Token ids the withdrawal has moved for selling and not sold yet.
         self.withdrawal_unsold_positions: FrozenSet[str] = frozenset()
+        # Whether the withdrawal's last read of the Safe had a row it could not read.
+        self.withdrawal_has_unreadable_position: bool = False
         # The withdrawal's fills and errors that could not be saved yet, by store key.
         self.withdrawal_unsaved_records: Dict[str, List[Dict[str, Any]]] = {}
-        # Token id and shares of each sell order whose outcome is unknown, by order id.
-        self.polymarket_unresolved_orders: Dict[str, Tuple[str, float]] = {}
+        self.polymarket_unresolved_orders: List[UnresolvedOrder] = []
         # Settled Omen sweeps whose receipt has not been read, by tx hash.
         self.omen_unread_sales: List[str] = []
         # Keys of the last paper trade (period_count, bet id, token id), prediction

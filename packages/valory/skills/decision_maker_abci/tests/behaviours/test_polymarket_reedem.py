@@ -33,6 +33,7 @@ from hexbytes import HexBytes
 from packages.valory.connections.polymarket_client.relayer_proxy import (
     RelayerProxyError,
 )
+from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.connections.polymarket_client.tests import test_connection as pm
 from packages.valory.skills.agent_performance_summary_abci.feed import EventType
 from packages.valory.skills.decision_maker_abci.behaviours.base import ZERO_ADDRESS
@@ -356,7 +357,11 @@ def _sweep_dw(*responses):  # type: ignore[no-untyped-def]
         yield
         return next(replies)
 
+    def send_raw(request):  # type: ignore[no-untyped-def]
+        return send(RequestType(request["request_type"]), request["params"])
+
     behaviour._send_polymarket_request = send  # type: ignore[method-assign]
+    behaviour.send_polymarket_connection_request = send_raw  # type: ignore[method-assign]
     _run(behaviour._sweep_deposit_wallet_positions())
     return behaviour, requests
 

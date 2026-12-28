@@ -60,6 +60,7 @@ signed by the agent EOA (EIP-191 ``personal_sign``), presented in the
 
 import secrets
 import time
+from http import HTTPStatus
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -109,8 +110,33 @@ _CALL_VALUE = 0
 _BATCH_DEADLINE_SECONDS = 3600
 
 
+def is_definite_rejection(status: Optional[int]) -> bool:
+    """Whether the answer to a POST is a 4xx other than 429.
+
+    Anything else (no reply, a 5xx, a 429, an unexpected status) may hide a match
+    or a refusal to take the request, so it is not a definite answer.
+
+    :param status: the HTTP status of the answer, ``None`` when there was none.
+    :return: whether the request is known not to have taken effect.
+    """
+    return (
+        status is not None
+        and HTTPStatus.BAD_REQUEST <= status < HTTPStatus.INTERNAL_SERVER_ERROR
+        and status != HTTPStatus.TOO_MANY_REQUESTS
+    )
+
+
 class RelayerProxyError(Exception):
     """Raised when the relayer proxy returns an error or an unusable response."""
+
+    def __init__(self, message: str, is_rejection: bool = False) -> None:
+        """Initialize the error.
+
+        :param message: the error message.
+        :param is_rejection: whether the proxy definitely refused the request.
+        """
+        super().__init__(message)
+        self.is_rejection = is_rejection
 
 
 class RelayerProxyClient:
@@ -221,7 +247,9 @@ class RelayerProxyClient:
                 else ""
             )
             raise RelayerProxyError(
-                f"Relayer proxy {method} {endpoint} failed: {e}{body}"
+                f"Relayer proxy {method} {endpoint} failed: {e}{body}",
+                is_rejection=e.response is not None
+                and is_definite_rejection(e.response.status_code),
             ) from e
         # Parsed outside the transport ``try``: the JSON decode error of
         # ``requests`` is also a ``RequestException``.

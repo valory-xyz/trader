@@ -133,7 +133,9 @@ class TestPolymarketTopUpBehaviour:
         behaviour._build_multisend_data = lambda: _ok()  # type: ignore[method-assign]
         behaviour._build_multisend_safe_tx_hash = lambda: _ok()  # type: ignore[method-assign]
         _set_balance(behaviour, 5_000_000)
+        bet = MagicMock(outcome_token_ids={"Yes": "123", "No": "456"})
         with (
+            patch.object(PolymarketTopUpBehaviour, "sampled_bet", bet),
             patch.object(
                 PolymarketTopUpBehaviour,
                 "synchronized_data",
@@ -150,6 +152,11 @@ class TestPolymarketTopUpBehaviour:
             payload = _drive(behaviour)
         assert payload.event == Event.PREPARE_TX.value
         assert payload.tx_hash == "0xsafehash"
+        sent = behaviour.context.srr_dialogues.create.call_args_list[0].kwargs
+        assert json.loads(sent["payload"]) == {
+            "request_type": "sweep_dw",
+            "params": {"dw_address": DW, "token_ids": [123, 456]},
+        }
         assert behaviour.context.state.position_move_submitted is True
 
     def test_top_up_paper_sends_done_without_tx(self, tmp_path) -> None:  # type: ignore[no-untyped-def]

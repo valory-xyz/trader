@@ -27,7 +27,10 @@ from typing import Any, Dict, Generator, List, Optional, Tuple, cast
 from packages.valory.connections.polymarket_client.connection import (
     PUBLIC_ID as POLYMARKET_CLIENT_CONNECTION_PUBLIC_ID,
 )
-from packages.valory.connections.polymarket_client.request_types import RequestType
+from packages.valory.connections.polymarket_client.request_types import (
+    OUTCOME_UNKNOWN,
+    RequestType,
+)
 from packages.valory.protocols.srr.dialogues import SrrDialogues
 from packages.valory.protocols.srr.message import SrrMessage
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
@@ -125,16 +128,19 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
         :yield: framework yields between dispatch and the connection response.
         :return: the connection's response, or ``None`` on error.
         """
-        response = yield from self._send_polymarket_request(
-            RequestType.SWEEP_DW, {"dw_address": dw_address, "token_ids": token_ids}
+        reply = yield from self.send_polymarket_connection_request(
+            {
+                "request_type": RequestType.SWEEP_DW.value,
+                "params": {"dw_address": dw_address, "token_ids": token_ids},
+            }
         )
-        # A failed request counts too: the relayer may have accepted the sweep.
-        if (
-            not isinstance(response, dict)
-            or "error" in response
-            or response.get("swept")
-        ):
+        response, error = self._extract_response_or_error(reply)
+        # Without a definite answer the relayer may have accepted the sweep.
+        if response is None or response.get(OUTCOME_UNKNOWN) or response.get("swept"):
             self.shared_state.position_move_submitted = True
+        if error is not None:
+            self.context.logger.error(f"DepositWallet sweep request failed: {error}")
+            return None
         return response
 
     def _position_token_ids(self) -> list:

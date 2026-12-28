@@ -19,6 +19,8 @@
 
 """Omen withdrawal sweep behaviour — builds an (approve, sell)*N multisend."""
 
+from dataclasses import replace
+from functools import partial
 from typing import Any, Callable, Generator, List, Optional
 
 from hexbytes import HexBytes
@@ -104,7 +106,8 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
          receipt could not be read.
       2. Fetch CT ``user_positions`` (current ERC1155 balance) and omen
          ``fpmmTrades`` (FPMM metadata) — top-level retries.
-      3. Filter via :func:`get_withdrawable_positions` (OPEN bucket only).
+      3. Filter via :func:`get_withdrawable_positions` (OPEN bucket only), then
+         by on-chain balance: the subgraph can still list what was just sold.
       4. Per position: size the sell via marginal-price + calcSellAmount
          halve-retry, drop on revert or sizing exhaustion.
       5. If nothing sellable: persist ``complete`` (or ``errored``), emit
@@ -166,7 +169,10 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
                 "conditional tokens subgraph has no positions for a Safe with trades"
             )
 
-        sellable = get_withdrawable_positions(creator_rows, user_positions)
+        listed = get_withdrawable_positions(creator_rows, user_positions)
+        sellable = yield from self._held_positions(safe, listed)
+        if sellable is None:
+            return self._failed_sweep_payload("position balances: retries exhausted")
         if not sellable:
             self.context.logger.info("omen withdrawal: no sellable positions found")
             return self._short_circuit_payload(errored=self._store.has_errors())
@@ -201,13 +207,12 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             )
             return self._short_circuit_payload(errored=self._store.has_errors())
 
-        # Persist the planned-FPMM allowlist so the post-settlement
-        # receipt parser can reject FPMMSell events from any non-target
-        # FPMM that lands in the same receipt (e.g. via a future
-        # cross-contract hook).
         if unread_sales:
-            # Their fills still have to pass the filter.
-            planned_fpmms += self._store.planned_fpmms()
+            # Their fills still have to pass the planned-market filter.
+            earlier_fpmms = self._store.planned_fpmms()
+            if earlier_fpmms is None:
+                return self._failed_sweep_payload("could not read the planned markets")
+            planned_fpmms += earlier_fpmms
         if not self._store.record_planned_fpmms(planned_fpmms):
             # The settlement would drop this sweep's fills as unplanned.
             return self._failed_sweep_payload("could not save the planned markets")
@@ -248,8 +253,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
     def _short_circuit_payload(self, errored: bool) -> OmenWithdrawalPayload:
         """Persist terminal state and build the ``WITHDRAWAL_DONE`` payload.
 
-        :param errored: whether to flag the sweep as ``errored`` (a failed
-            read or a per-position error, already persisted) or ``complete``.
+        :param errored: whether the sweep recorded any error.
         :return: the ``WITHDRAWAL_DONE`` payload.
         """
         if errored:
@@ -441,6 +445,50 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
     # ------------------------------------------------------------------ #
     # Contract interactions                                              #
     # ------------------------------------------------------------------ #
+
+    def _held_positions(
+        self, safe: str, listed: List[WithdrawablePosition]
+    ) -> Generator[None, None, Optional[List[WithdrawablePosition]]]:
+        """Return the positions the Safe still has, with their on-chain balances.
+
+        :param safe: the Safe's address.
+        :param listed: the positions the subgraph lists.
+        :yield: framework yields for the on-chain reads.
+        :return: the held positions, or ``None`` if a balance can't be read.
+        """
+        held: List[WithdrawablePosition] = []
+        for position in listed:
+            balance = yield from self._with_top_level_retry(
+                f"balance of {position.token_id}",
+                partial(self._read_balance, safe, position.token_id),
+            )
+            if balance is None:
+                return None
+            if balance == 0:
+                self.context.logger.info(
+                    f"omen withdrawal: {position.token_id} is listed but no longer held"
+                )
+                continue
+            held.append(replace(position, balance=balance))
+        return held
+
+    def _read_balance(
+        self, safe: str, token_id: str
+    ) -> Generator[None, None, Optional[int]]:
+        """Read the Safe's on-chain balance of a position; ``None`` on failure."""
+        response_msg = yield from self.get_contract_api_response(
+            performative=ContractApiMessage.Performative.GET_STATE,  # type: ignore
+            contract_address=self.params.conditional_tokens_address,
+            contract_id=str(ConditionalTokensContract.contract_id),
+            contract_callable="get_balance_of",
+            owner=safe,
+            position_id=int(token_id),
+            chain_id=self.params.mech_chain_id,
+        )
+        if response_msg.performative != ContractApiMessage.Performative.STATE:
+            return None
+        balance = response_msg.state.body.get("balance")
+        return None if balance is None else int(balance)
 
     def _read_pool_balances(
         self, position: WithdrawablePosition

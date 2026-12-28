@@ -57,7 +57,8 @@ class SellablePositions(NamedTuple):
 
     # Each position's ledger, token id and amount in base units.
     sellable: List[Tuple[str, int, int]]
-    unreadable: List[Dict[str, Any]]
+    # Each unreadable row's token id and shares, as far as they could be read.
+    unreadable: List[Tuple[str, float]]
 
 
 class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
@@ -89,7 +90,7 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         :yield: framework yields between dispatch and the connection response.
         :return: the sellable and unreadable positions, or ``None`` on error.
         """
-        params: Dict[str, Any] = {"redeemable": False}
+        params: Dict[str, Any] = {"redeemable": False, "onchain": True}
         if address:
             params["address"] = address
         response = yield from self._send_polymarket_request(
@@ -100,25 +101,22 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
 
         positions = SellablePositions([], [])
         for position in response:
-            try:
-                ledger = self.params.polymarket_ctf_address
-                if V2_BALANCE_KEY in position:  # the exact balance; sizes are rounded
-                    ledger = self.params.polymarket_position_manager_address
-                    amount = position[V2_BALANCE_KEY]
-                    size = amount / CTF_DECIMAL_FACTOR
-                else:
-                    size = float(position.get("size") or 0.0)
-                    amount = int(round(size * CTF_DECIMAL_FACTOR))
-                if size <= DUST_EPSILON:
-                    continue
-                token_id = int(position["asset"])
-            except (KeyError, OverflowError, TypeError, ValueError):
+            size = self._position_size(position)
+            if size is not None and size <= DUST_EPSILON:
+                continue
+            asset = str(position.get("asset") or TOP_LEVEL_ERROR_TOKEN_ID)
+            if size is None or not asset.isdecimal():
                 self.context.logger.warning(
                     f"Unreadable position in {address or 'the Safe'}: {position!r}"
                 )
-                positions.unreadable.append(position)
+                positions.unreadable.append((asset, size or 0.0))
                 continue
-            positions.sellable.append((ledger, token_id, amount))
+            ledger = self.params.polymarket_ctf_address
+            amount = round(size * CTF_DECIMAL_FACTOR)
+            if V2_BALANCE_KEY in position:
+                ledger = self.params.polymarket_position_manager_address
+                amount = position[V2_BALANCE_KEY]
+            positions.sellable.append((ledger, int(asset), amount))
         return positions
 
     def _build_safe_batch_transfer_data(
@@ -163,6 +161,7 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
             self._handle_failed_read("Safe")
             return
         sellable = in_safe.sellable
+        self.shared_state.withdrawal_has_unreadable_position = bool(in_safe.unreadable)
         dw_address = self._resolve_deposit_wallet()
         if not sellable:
             yield from self._finish_without_selling(dw_address, in_safe.unreadable)
@@ -210,8 +209,6 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         self.shared_state.position_move_submitted = True
         self.shared_state.withdrawal_unsold_positions |= {
             str(token_id) for _, token_id, _ in sellable
-        } | {
-            str(p.get("asset") or TOP_LEVEL_ERROR_TOKEN_ID) for p in in_safe.unreadable
         }
         self._set_payload(Event.PREPARE_TX, self.tx_hex)
 
@@ -228,7 +225,7 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         self._set_payload(Event.WITHDRAWAL_DONE if is_complete else Event.NONE, None)
 
     def _finish_without_selling(
-        self, dw_address: Optional[str], unreadable: List[Dict[str, Any]]
+        self, dw_address: Optional[str], unreadable: List[Tuple[str, float]]
     ) -> Generator[None, None, None]:
         """End a check that found nothing in the Safe, completing the withdrawal if it can.
 
@@ -279,12 +276,8 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
             self.context.logger.info("No new sellable positions; result unchanged.")
         else:
             self._store.clear_errors()
-            for position in unreadable:
-                self._record_error(
-                    str(position.get("asset") or TOP_LEVEL_ERROR_TOKEN_ID),
-                    0.0,
-                    "malformed position record",
-                )
+            for token_id, shares in unreadable:
+                self._record_error(token_id, shares, "malformed position record")
             self._finish_withdrawal(complete=not unreadable)
         if not unreadable:
             self.shared_state.withdrawal_unsold_positions = frozenset()

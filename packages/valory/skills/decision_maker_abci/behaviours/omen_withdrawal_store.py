@@ -49,19 +49,19 @@ class OmenWithdrawalStore(WithdrawalStore):
         store_dir: Path,
         filename: str,
         logger: Logger,
+        unsaved: Dict[str, List[Dict[str, Any]]],
         on_finished: Optional[
             Callable[[List[Dict[str, Any]], List[Dict[str, Any]], bool], None]
         ] = None,
-        unsaved: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     ) -> None:
         """Bind to a directory + filename + logger.
 
         :param store_dir: directory holding the chatui JSON store.
         :param filename: store filename.
         :param logger: skill logger.
+        :param unsaved: see :class:`WithdrawalStore`.
         :param on_finished: called when ``complete`` or ``errored`` is saved, with the
             withdrawal's fills, the sweep's errors and whether it is ``complete``.
-        :param unsaved: see :class:`WithdrawalStore`.
         """
         super().__init__(store_dir, filename, logger, unsaved)
         self._on_finished = on_finished
@@ -173,6 +173,7 @@ parse_sell_events`.
             {"planned_fpmms": sorted({addr.lower() for addr in fpmms if addr})}
         )
 
-    def planned_fpmms(self) -> List[str]:
-        """Return the persisted planned-FPMM allowlist (or empty if missing)."""
-        return list(self.read().get("planned_fpmms") or [])
+    def planned_fpmms(self) -> Optional[List[str]]:
+        """Return the planned markets, or ``None`` when the store can't be read."""
+        store = self._load()
+        return None if store is None else list(store.get("planned_fpmms") or [])

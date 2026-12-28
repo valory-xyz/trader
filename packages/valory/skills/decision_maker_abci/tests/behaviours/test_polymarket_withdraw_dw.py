@@ -147,12 +147,12 @@ class TestSweepDwToSafe:
         b = _make_behaviour()
         captured: dict = {}
 
-        def _send(_request_type, params):  # type: ignore[no-untyped-def]
-            captured.update(params)
+        def _send(payload):  # type: ignore[no-untyped-def]
+            captured.update(payload["params"])
             yield
             return {"swept": True, "amount": 5}
 
-        b._send_polymarket_request = _send  # type: ignore[method-assign]
+        b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe([42, 43]))
         b.context.logger.info.assert_called()
@@ -164,19 +164,28 @@ class TestSweepDwToSafe:
         b = _make_behaviour()
         captured: dict = {}
 
-        def _send(_request_type, params):  # type: ignore[no-untyped-def]
-            captured.update(params)
+        def _send(payload):  # type: ignore[no-untyped-def]
+            captured.update(payload["params"])
             yield
             return {"swept": False}
 
-        b._send_polymarket_request = _send  # type: ignore[method-assign]
+        b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe())
         assert captured["token_ids"] == []
         assert b.context.state.position_move_submitted is False
 
-    @pytest.mark.parametrize("reply", [None, {"error": "timed out"}])
-    def test_failed_sweep_counts_as_a_move(self, reply: Optional[dict]) -> None:
+    @pytest.mark.parametrize(
+        "reply,is_move",
+        [
+            (None, True),
+            ({"error": "timed out", "outcome_unknown": True}, True),
+            ({"error": "400: bad nonce"}, False),
+        ],
+    )
+    def test_failed_sweep_counts_as_a_move_unless_refused(
+        self, reply: Optional[dict], is_move: bool
+    ) -> None:
         """The relayer may have accepted a sweep whose reply was lost."""
         b = _make_behaviour()
 
@@ -184,22 +193,22 @@ class TestSweepDwToSafe:
             yield
             return reply
 
-        b._send_polymarket_request = _send  # type: ignore[method-assign]
+        b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe([42]))
-        assert b.context.state.position_move_submitted is True
+        assert b.context.state.position_move_submitted is is_move
 
     def test_unknown_dw_skips_dispatch(self) -> None:
         """An unknown DW address warns and skips the dispatch entirely."""
         b = _make_behaviour()
         called = []
 
-        def _send(_request_type, params):  # type: ignore[no-untyped-def]
-            called.append(params)
+        def _send(payload):  # type: ignore[no-untyped-def]
+            called.append(payload)
             yield
             return None
 
-        b._send_polymarket_request = _send  # type: ignore[method-assign]
+        b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
         with patch.object(
             PolymarketWithdrawBehaviour,
             "synchronized_data",
@@ -226,7 +235,7 @@ class TestSweepDwToSafe:
     def test_none_response_warns(self) -> None:
         """A missing sweep response logs a warning (non-fatal)."""
         b = _make_behaviour()
-        b._send_polymarket_request = lambda *_: ((yield) or None)  # type: ignore[method-assign]
+        b.send_polymarket_connection_request = lambda *_: ((yield) or None)  # type: ignore[method-assign]
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe())
         b.context.logger.warning.assert_called()
@@ -234,7 +243,7 @@ class TestSweepDwToSafe:
     def test_error_response_warns(self) -> None:
         """An error sweep response logs a warning (non-fatal)."""
         b = _make_behaviour()
-        b._send_polymarket_request = lambda *_: (  # type: ignore[method-assign]
+        b.send_polymarket_connection_request = lambda *_: (  # type: ignore[method-assign]
             (yield) or {"error": "boom"}
         )
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
@@ -276,6 +285,6 @@ class TestPositionsSoldOnFinish:
         (tmp_path / "chatui_param_store.json").write_text(
             json.dumps({"withdrawal_fills": [{"token_id": "1"}]})
         )
-        with patch.object(behaviour._store, "write", return_value=False):
+        with patch.object(behaviour._store, "_write", return_value=False):
             behaviour._finish_withdrawal(complete=True)
         behaviour._record_positions_sold.assert_not_called()  # type: ignore[attr-defined]

@@ -19,11 +19,13 @@
 
 """What the Polymarket withdrawal's check and its sell step share."""
 
+import math
 import time
 from abc import ABC
 from pathlib import Path
-from typing import Any, Dict, Generator
+from typing import Any, Dict, Generator, List, Optional
 
+from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.chatui_abci.models import (
     CHATUI_PARAM_STORE,
     WITHDRAWAL_STATE_COMPLETE,
@@ -42,6 +44,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store impo
     FILLS_KEY,
     WithdrawalStore,
 )
+from packages.valory.skills.decision_maker_abci.models import UnresolvedOrder
 
 # Dust threshold for both whole-position filtering and per-position residual
 # completion. 0.01 CTF shares is at most ~1¢ of stuck value at any realistic
@@ -64,6 +67,9 @@ TERMINAL_STATUS_MAP = {
 }
 # Position amounts and get_order's ``size_matched`` are fixed-point, like pUSD.
 CTF_DECIMAL_FACTOR = 10**6
+# How long an order's own status is waited for before the wallet's trades decide;
+# by then they list anything it sold.
+ORDER_LOOKUP_WINDOW_S = 600
 
 
 class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
@@ -93,15 +99,21 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         if fills:
             self._record_positions_sold(fills, self._store.errors(), complete)
 
-    def _record_fill(self, token_id: str, shares: float, fill_price: float) -> None:
-        """Append a fill record to ``withdrawal_fills``."""
+    def _record_fill(
+        self,
+        token_id: str,
+        shares: float,
+        fill_price: float,
+        sold_at: Optional[int] = None,
+    ) -> None:
+        """Append a fill record to ``withdrawal_fills``, sold now by default."""
         self._store.append(
             FILLS_KEY,
             {
                 "token_id": token_id,
                 "shares_sold": shares,
                 "fill_price": fill_price,
-                "ts": int(time.time()),
+                "ts": int(time.time()) if sold_at is None else sold_at,
             },
         )
 
@@ -119,9 +131,14 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
             },
         )
 
-    def _keep_unresolved(self, order_id: str, token_id: str, shares: float) -> None:
-        """Remember an order that may still have sold, so a later check looks it up."""
-        self.shared_state.polymarket_unresolved_orders[order_id] = (token_id, shares)
+    @staticmethod
+    def _position_size(position: Dict[str, Any]) -> Optional[float]:
+        """Return the shares of a positions row, or ``None`` when they can't be read."""
+        try:
+            size = float(position["size"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return size if math.isfinite(size) else None
 
     def _settle_unresolved_orders(self) -> Generator[None, None, None]:
         """Look up the orders without an outcome, and record what they sold.
@@ -129,30 +146,107 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         :yield: framework yields between dispatch and the connection response.
         """
         unresolved = self.shared_state.polymarket_unresolved_orders
-        for order_id, (token_id, shares) in list(unresolved.items()):
-            order, error = yield from self._request_get_order(order_id)
-            if not order or order.get("status") not in GET_ORDER_TERMINAL_STATUSES:
-                self.context.logger.warning(
-                    f"withdrawal: order {order_id} for {token_id} is still "
-                    f"unresolved (error: {error})"
-                )
-                continue
-            result = self._fill_from_terminal_get_order(order, order_id)
-            if result.get("error"):
-                self.context.logger.error(
-                    f"withdrawal: order {order_id} for {token_id} is still "
-                    f"unresolved: {result['error']}"
-                )
-                continue
-            del unresolved[order_id]
-            filled = result["filled_shares"]
-            self.context.logger.info(
-                f"withdrawal: order {order_id} sold {filled} of {token_id}"
+        for order in list(unresolved):
+            if order.order_id is not None:
+                yield from self._settle_from_status(order, order.order_id)
+
+        due_before = time.time() - ORDER_LOOKUP_WINDOW_S
+        for token_id in {order.token_id: None for order in unresolved}:
+            orders = [order for order in unresolved if order.token_id == token_id]
+            if all(order.placed_at <= due_before for order in orders):
+                yield from self._settle_from_trades(token_id, orders)
+
+    def _settle_from_status(
+        self, order: UnresolvedOrder, order_id: str
+    ) -> Generator[None, None, None]:
+        """Settle an order from its own status, if that is final.
+
+        :param order: the order to settle.
+        :param order_id: its id.
+        :yield: framework yields between dispatch and the connection response.
+        """
+        reply, error = yield from self._request_get_order(order_id)
+        status = (reply or {}).get("status")
+        if not reply or status not in GET_ORDER_TERMINAL_STATUSES:
+            self.context.logger.warning(
+                f"withdrawal: order {order_id} for {order.token_id} is still "
+                f"unresolved (status: {status}, error: {error})"
             )
-            if filled > 0:
-                self._record_fill(token_id, filled, result["fill_price"])
-            if shares - filled <= DUST_EPSILON:
-                self.shared_state.withdrawal_unsold_positions -= {token_id}
+            return
+        result = self._fill_from_terminal_get_order(reply, order_id)
+        if result.get("error"):
+            self.context.logger.error(
+                f"withdrawal: order {order_id} for {order.token_id} is still "
+                f"unresolved: {result['error']}"
+            )
+            return
+        self._settle([order], result["filled_shares"], result["fill_price"])
+
+    def _settle_from_trades(
+        self, token_id: str, orders: List[UnresolvedOrder]
+    ) -> Generator[None, None, None]:
+        """Settle a token's orders from what the DepositWallet sold of it.
+
+        :param token_id: the token.
+        :param orders: every unresolved order of the token.
+        :yield: framework yields between dispatch and the connection response.
+        """
+        dw_address = self._resolve_deposit_wallet()
+        trades = None
+        if dw_address:
+            trades = yield from self._send_polymarket_request(
+                RequestType.FETCH_ALL_TRADES, {"address": dw_address}
+            )
+        since = min(order.selling_since for order in orders)
+        try:
+            sells = [
+                (float(trade["size"]), float(trade["price"]))
+                for trade in trades  # type: ignore[union-attr]
+                if trade["asset"] == token_id
+                and trade["side"] == "SELL"
+                and int(trade["timestamp"]) >= since
+            ]
+        except (KeyError, TypeError, ValueError) as e:
+            self.context.logger.warning(
+                f"withdrawal: can't read the DepositWallet's trades of {token_id} "
+                f"({e!r}); its orders stay unresolved"
+            )
+            return
+        sold = sum(size for size, _ in sells)
+        recorded = sum(
+            fill["shares_sold"]
+            for fill in self._store.fills()
+            if fill["token_id"] == token_id and fill.get("ts", 0) >= since
+        )
+        unrecorded = sold - recorded
+        if unrecorded <= DUST_EPSILON:
+            self._settle(orders, 0.0, 0.0)
+            return
+        average_price = sum(size * price for size, price in sells) / sold
+        self._settle(orders, unrecorded, average_price)
+
+    def _settle(
+        self, orders: List[UnresolvedOrder], filled: float, fill_price: float
+    ) -> None:
+        """Forget a token's orders and record what they sold together.
+
+        :param orders: the orders, all of one token.
+        :param filled: the shares they sold.
+        :param fill_price: the price per share.
+        """
+        token_id = orders[0].token_id
+        for order in orders:
+            self.shared_state.polymarket_unresolved_orders.remove(order)
+        self.context.logger.info(
+            f"withdrawal: order(s) {[order.order_id for order in orders]} sold "
+            f"{filled} of {token_id}"
+        )
+        if filled > 0:
+            # Dated by the sell-off, so that a later one does not count it as its own.
+            since = min(order.selling_since for order in orders)
+            self._record_fill(token_id, filled, fill_price, sold_at=since)
+        if max(order.shares for order in orders) - filled <= DUST_EPSILON:
+            self.shared_state.withdrawal_unsold_positions -= {token_id}
 
     def _fill_from_terminal_get_order(
         self, order: Dict[str, Any], order_id: str
@@ -173,12 +267,12 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
 
         :param order: terminal ``get_order`` payload.
         :param order_id: order id (passthrough; ``order['id']`` may be unset).
-        :return: response dict matching ``_request_sell``'s return shape.
+        :return: response dict with the keys of a sell response, or only
+            ``error`` when the order's fill can't be read.
         """
-        size_matched_raw = order.get("size_matched") or "0"
-        price_str = order.get("price") or "0"
+        size_matched_raw = order.get("size_matched")
         try:
-            filled_shares = int(size_matched_raw) / CTF_DECIMAL_FACTOR
+            filled_shares = int(size_matched_raw) / CTF_DECIMAL_FACTOR  # type: ignore[arg-type]
         except (ValueError, TypeError) as e:
             error_msg = (
                 f"size_matched={size_matched_raw!r} not parseable as "
@@ -186,8 +280,9 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
             )
             self.context.logger.error(error_msg)
             return {"error": error_msg}
+        price_str = order.get("price") if filled_shares else "0"
         try:
-            fill_price = float(price_str)
+            fill_price = float(price_str)  # type: ignore[arg-type]
         except (ValueError, TypeError) as e:
             error_msg = f"price={price_str!r} not parseable as float: {e}"
             self.context.logger.error(error_msg)

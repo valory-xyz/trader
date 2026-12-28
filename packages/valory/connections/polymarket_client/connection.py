@@ -27,7 +27,6 @@ import time
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from functools import cached_property
-from http import HTTPStatus
 from itertools import product
 from typing import (
     Any,
@@ -65,9 +64,11 @@ from packages.valory.connections.polymarket_client.relayer_proxy import (
     RelayerProxyError,
     TX_TERMINAL_FAIL,
     TX_TERMINAL_OK,
+    is_definite_rejection,
 )
 from packages.valory.connections.polymarket_client.request_types import (
     CLOB_UNREACHABLE,
+    OUTCOME_UNKNOWN,
     RequestType,
 )
 from packages.valory.protocols.srr.dialogues import SrrDialogue
@@ -252,22 +253,6 @@ class PlaceBetError(TypedDict, total=False):
     below_minimum: bool
     # Present only when retryable.
     signed_order_json: str
-
-
-def _is_definite_rejection(status: Optional[int]) -> bool:
-    """Whether the CLOB's answer to a POST is a 4xx other than 429.
-
-    Anything else (no reply, a 5xx, a 429, an unexpected status) may hide a match
-    or a refusal to take the order, so it is not a definite answer.
-
-    :param status: the HTTP status of the answer, ``None`` when there was none.
-    :return: whether the order is known not to have been placed.
-    """
-    return (
-        status is not None
-        and HTTPStatus.BAD_REQUEST <= status < HTTPStatus.INTERNAL_SERVER_ERROR
-        and status != HTTPStatus.TOO_MANY_REQUESTS
-    )
 
 
 def _poly_api_error_message(e: PolyApiException, fallback_prefix: str) -> str:
@@ -1061,7 +1046,7 @@ class PolymarketClientConnection(BaseSyncConnection):
             return response, error_msg
         if FOK_KILLED_MARKER in lowered:
             response["fok_killed"] = True
-        if not _is_definite_rejection(e.status_code):
+        if not is_definite_rejection(e.status_code):
             response["retryable"] = True
             response["signed_order_json"] = signed_order_json
         return response, error_msg
@@ -1096,7 +1081,8 @@ class PolymarketClientConnection(BaseSyncConnection):
         :param amount: shares (CTF token units) to sell, not USDC.
         :param funder: DepositWallet address funding the sell. When
             given, the CLOB client is (re)bound to sign POLY_1271/funder=DW.
-        :return: ``(response_payload, error_or_none)``.
+        :return: ``(response_payload, error_or_none)``; an error payload has
+            ``OUTCOME_UNKNOWN`` set when the order may still have sold.
         """
         error_msg = self._ensure_dw_funder(funder or self.dw_address)
         if error_msg:
@@ -1128,13 +1114,21 @@ class PolymarketClientConnection(BaseSyncConnection):
                 order_type=OrderType.FAK,
             )
             signed = self.client.create_market_order(mo)
-
+        except Exception as e:  # pylint: disable=broad-except  # nothing was posted
+            error_msg = (
+                _poly_api_error_message(e, "Error selling position")
+                if isinstance(e, PolyApiException)
+                else f"Error selling position: {e}"
+            )
+            self.logger.error(error_msg)
+            return {"error": error_msg}, error_msg
+        try:
             resp: Dict = self.client.post_order(signed, OrderType.FAK)
 
             if not resp:
                 error_msg = "post_order returned empty response"
                 self.logger.error(error_msg)
-                return {"error": error_msg}, error_msg
+                return {"error": error_msg, OUTCOME_UNKNOWN: True}, error_msg
 
             order_id = resp.get("orderID") or ""
             status = (resp.get("status") or "").lower()
@@ -1186,13 +1180,12 @@ class PolymarketClientConnection(BaseSyncConnection):
             )
 
         except PolyApiException as e:
-            error_msg = (
-                e.error_msg.get("error")
-                if isinstance(e.error_msg, dict) and e.error_msg.get("error")
-                else f"Error selling position: {e}"
-            )
+            error_msg = _poly_api_error_message(e, "Error selling position")
             self.logger.error(error_msg)
-            return {"error": error_msg}, error_msg
+            response: Dict[str, Any] = {"error": error_msg}
+            if not is_definite_rejection(e.status_code):
+                response[OUTCOME_UNKNOWN] = True
+            return response, error_msg
 
     def _get_order(self, order_id: str) -> Tuple[Any, Any]:
         """Look up a single order via ``client.get_order``.
@@ -1846,6 +1839,36 @@ class PolymarketClientConnection(BaseSyncConnection):
             position[V2_BALANCE_KEY] = balance
         return positions, None
 
+    def _held_positions(
+        self, positions: List[Dict[str, Any]], holder: str
+    ) -> List[Dict[str, Any]]:
+        """Return the positions the holder has on-chain, with their on-chain sizes.
+
+        :param positions: the positions keyed by v1 names.
+        :param holder: the address to read the balances of.
+        :return: the held positions; one without a usable token id is kept as it is.
+        """
+        balances: Dict[Any, int] = {
+            p["asset"]: p[V2_BALANCE_KEY] for p in positions if V2_BALANCE_KEY in p
+        }
+        v1_ids = [
+            p["asset"]
+            for p in positions
+            if V2_BALANCE_KEY not in p and str(p.get("asset")).isdecimal()
+        ]
+        v1_balances = self._erc1155_balance_of_batch(
+            self.ctf_address, holder, [int(token_id) for token_id in v1_ids]
+        )
+        balances.update(zip(v1_ids, v1_balances, strict=True))
+        held = []
+        for position in positions:
+            balance = balances.get(position.get("asset"))
+            if balance is None:
+                held.append(position)
+            elif balance:
+                held.append({**position, "size": balance / 10**6})
+        return held
+
     def _get_positions(
         self,
         size_threshold: int = 1,
@@ -1891,6 +1914,7 @@ class PolymarketClientConnection(BaseSyncConnection):
         sort_direction: str = "DESC",
         redeemable: Optional[bool] = None,
         address: Optional[str] = None,
+        onchain: bool = False,
     ) -> Tuple[Any, Any]:
         """Fetch all positions from Polymarket by paginating through all results for an address.
 
@@ -1901,6 +1925,8 @@ class PolymarketClientConnection(BaseSyncConnection):
         :param address: holder address to query; defaults to the Safe. The
             CLOB v2 withdrawal sell-loop passes the DepositWallet (the CTF was
             moved Safe→DW by the withdrawal top-up, so the Safe now reads 0).
+        :param onchain: take each size from the chain and leave out the positions
+            the holder no longer has, which the Data API can still list for a while.
         :return: Tuple of (all_positions_data, error_message)
         """
         params = self._positions_params(
@@ -1920,20 +1946,25 @@ class PolymarketClientConnection(BaseSyncConnection):
         )
         if error:
             return None, error
+        if onchain:
+            positions = self._held_positions(positions or [], params["user"])
         self.logger.info(
             f"Fetched total of {len(positions)} positions for {params['user']}"
         )
         return positions, None
 
-    def _trades_params(self, limit: int, taker_only: bool) -> Dict[str, Any]:
-        """Build the Data API v2 query for the Safe's trades.
+    def _trades_params(
+        self, limit: int, taker_only: bool, address: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Build the Data API v2 query for a wallet's trades.
 
         :param limit: page size
-        :param taker_only: only trades where the Safe was taker
+        :param taker_only: only trades where the wallet was taker
+        :param address: the wallet; defaults to the Safe
         :return: the query parameters
         """
         return {
-            "user": self.safe_address,
+            "user": address or self.safe_address,
             "limit": limit,
             "taker_only": _bool_param(taker_only),
         }
@@ -1964,13 +1995,15 @@ class PolymarketClientConnection(BaseSyncConnection):
     def _fetch_all_trades(
         self,
         taker_only: bool = True,
+        address: Optional[str] = None,
     ) -> Tuple[Any, Any]:
-        """Fetch all trades from Polymarket by paginating through all results for the safe address.
+        """Fetch all trades of a wallet from Polymarket by paginating through all results.
 
         :param taker_only: Only show trades where user was taker (default: True)
+        :param address: the wallet to query; defaults to the Safe
         :return: Tuple of (all_trades_data, error_message)
         """
-        params = self._trades_params(DATA_API_PAGE_LIMIT, taker_only)
+        params = self._trades_params(DATA_API_PAGE_LIMIT, taker_only, address)
         rows, error = self._get_all_data_api_pages(DATA_API_TRADES_URL, params)
         if error:
             return None, error
@@ -1979,7 +2012,7 @@ class PolymarketClientConnection(BaseSyncConnection):
             self._to_v1_fields(row, TRADE_FIELDS_V2_TO_V1) for row in rows or []
         ]
         self.logger.info(
-            f"Fetched total of {len(all_trades)} trades for {self.safe_address} "
+            f"Fetched total of {len(all_trades)} trades for {params['user']} "
             f"(takerOnly={taker_only})"
         )
         if all_trades:
@@ -2304,7 +2337,8 @@ class PolymarketClientConnection(BaseSyncConnection):
 
         :param dw_address: the DW to sweep; defaults to the known DW.
         :param token_ids: position (outcome) token ids whose DW balance to sweep.
-        :return: ``({"swept", "amount", "transaction_id"}, error_or_none)``.
+        :return: ``({"swept", "amount", "transaction_id"}, error_or_none)``; an error
+            has ``OUTCOME_UNKNOWN`` set when the relayer may have taken the batch.
         """
         target_dw = dw_address or self.dw_address
         if not target_dw:
@@ -2343,21 +2377,28 @@ class PolymarketClientConnection(BaseSyncConnection):
             if not calls:
                 return {"swept": False, "amount": 0, "transaction_id": None}, None
             nonce = self._dw_nonce(dw)
-            tx_id = self.relayer_proxy.exec_wallet_batch(dw, nonce, calls)
-            # ``swept=True`` means the relayer ACCEPTED the batch submission, not
-            # that it settled on-chain. The relayed tx can still fail later
-            # (out-of-gas, nonce race); settlement is polled by the behaviour via
-            # RELAYER_TX, and any CTF left in the DW is reclaimed on the next
-            # withdrawal/top-up pass. Treat the paired ``transaction_id`` as a
-            # submission handle, not a settlement confirmation.
-            return {
-                "swept": True,
-                "amount": swept_collateral,
-                "transaction_id": tx_id,
-            }, None
-        except (RelayerProxyError, ValueError, TypeError) as e:
+        except Exception as e:  # pylint: disable=broad-except  # nothing was sent
             self.logger.error(f"sweep_dw failed: {e}")
             return {"error": str(e)}, str(e)
+        try:
+            tx_id = self.relayer_proxy.exec_wallet_batch(dw, nonce, calls)
+        except (RelayerProxyError, ValueError, TypeError) as e:
+            self.logger.error(f"sweep_dw failed: {e}")
+            response: Dict[str, Any] = {"error": str(e)}
+            if isinstance(e, RelayerProxyError) and not e.is_rejection:
+                response[OUTCOME_UNKNOWN] = True
+            return response, str(e)
+        # ``swept=True`` means the relayer ACCEPTED the batch submission, not
+        # that it settled on-chain. The relayed tx can still fail later
+        # (out-of-gas, nonce race); settlement is polled by the behaviour via
+        # RELAYER_TX, and any CTF left in the DW is reclaimed on the next
+        # withdrawal/top-up pass. Treat the paired ``transaction_id`` as a
+        # submission handle, not a settlement confirmation.
+        return {
+            "swept": True,
+            "amount": swept_collateral,
+            "transaction_id": tx_id,
+        }, None
 
     def _extract_dw_from_receipt(self, tx_hash: str) -> Optional[str]:
         """Parse a DepositWallet deploy receipt for the newly created DW.

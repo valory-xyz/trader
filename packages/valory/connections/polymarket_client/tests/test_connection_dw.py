@@ -21,6 +21,7 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 from eth_utils import to_checksum_address
 
@@ -388,6 +389,32 @@ class TestSweepDw:
         ):
             resp, err = conn._sweep_dw()
         assert err
+
+    @pytest.mark.parametrize("is_rejection", [True, False])
+    def test_relay_error_tells_whether_it_may_have_been_accepted(
+        self, is_rejection: bool
+    ) -> None:
+        """Only a definite refusal rules out a move."""
+        conn = _make_conn()
+        conn.dw_address = DW
+        conn.relayer_proxy.exec_wallet_batch.side_effect = RelayerProxyError(
+            "x", is_rejection
+        )
+        with (
+            patch.object(_Conn, "_erc20_balance_of", return_value=1),
+            patch.object(_Conn, "_dw_nonce", return_value=0),
+        ):
+            resp, err = conn._sweep_dw()
+        assert err == "x"
+        assert resp.get("outcome_unknown", False) is not is_rejection
+
+    def test_failed_balance_read_moves_nothing(self) -> None:
+        """An RPC failure comes before the relay, so it is a definite one."""
+        conn = _make_conn()
+        conn.dw_address = DW
+        with patch.object(_Conn, "_erc20_balance_of", side_effect=ConnectionError("x")):
+            resp, err = conn._sweep_dw()
+        assert (resp, err) == ({"error": "x"}, "x")
 
     def test_no_dw_address_returns_clear_error(self) -> None:
         """Both arg and instance DW unset yields a clear error, not a TypeError."""

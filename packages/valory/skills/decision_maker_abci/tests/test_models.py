@@ -465,7 +465,8 @@ class TestSharedStateInit:
         assert state.position_move_submitted is False
         assert state.withdrawal_unsold_positions == frozenset()
         assert state.withdrawal_unsaved_records == {}
-        assert state.polymarket_unresolved_orders == {}
+        assert state.polymarket_unresolved_orders == []
+        assert state.withdrawal_has_unreadable_position is False
         assert state.omen_unread_sales == []
 
 

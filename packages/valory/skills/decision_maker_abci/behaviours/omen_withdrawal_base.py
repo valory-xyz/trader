@@ -46,6 +46,8 @@ from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_store
 EXECUTION_FAILURE_TOPIC0 = HexBytes(
     "0x23428b18acfb3ea64b08dc0c1d296ea9c09702c09083ca5272e64d115b687d23"
 )
+# The ledger's default of 60 attempts outlasts the withdrawal's round.
+RECEIPT_ATTEMPTS = 5
 
 
 class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
@@ -77,7 +79,9 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
             unread.append(tx_hash)
 
         receipt = yield from self.get_transaction_receipt(
-            tx_hash, chain_id=self.params.mech_chain_id
+            tx_hash,
+            retry_attempts=RECEIPT_ATTEMPTS,
+            chain_id=self.params.mech_chain_id,
         )
         if not receipt:
             return f"no transaction receipt for {tx_hash}"
@@ -95,11 +99,9 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
             return f"could not decode the sales of {tx_hash}"
 
         if not events:
-            # Receipt valid but no FPMMSell logs - shouldn't happen on a
-            # well-formed sweep, but defensible.
-            self.context.logger.warning(
-                f"omen withdrawal: tx {tx_hash} status=1 but no FPMMSell logs"
-            )
+            # A sweep is sent only with a sell in it, so the receipt is incomplete.
+            return f"no sales found in {tx_hash}"
+
         for event in events:
             self._store.record_fill(event)
         unread.remove(tx_hash)
@@ -121,22 +123,17 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
     ) -> Generator[None, None, Optional[List[Dict[str, Any]]]]:
         """Call ``FixedProductMarketMakerContract.parse_sell_events`` on the receipt.
 
-        Filters the decoded events against the planned-FPMM allowlist
-        persisted by :class:`OmenWithdrawBehaviour` so an FPMMSell
-        emitted by a non-target FPMM in the same receipt (cross-contract
-        hooks, future integrations) doesn't silently land as a fill in
-        the operator audit trail. If the allowlist is missing (legacy
-        session before the planning step recorded it), the filter is
-        skipped with a warning rather than dropping every event.
+        Keeps only the sales on planned markets, or all of them, with a warning,
+        when no planned markets were saved.
 
         :param receipt: the tx receipt dict.
         :yield: framework yields for the contract call.
-        :return: decoded events or ``None`` on dispatch error.
+        :return: decoded events, or ``None`` if the receipt or the store can't be read.
         """
         # parse_sell_events doesn't read on-chain state — it decodes the
-        # receipt we already have. Use any FPMM address in the receipt for
-        # contract dispatch (or the zero address; the method ignores it).
-        contract_address = self._first_fpmm_in_receipt(receipt) or ZERO_ADDRESS
+        # receipt we already have. The dispatch needs some address, which the
+        # method ignores.
+        contract_address = self._first_log_address(receipt) or ZERO_ADDRESS
         response_msg = yield from self.get_contract_api_response(
             performative=ContractApiMessage.Performative.GET_STATE,  # type: ignore
             contract_address=contract_address,
@@ -157,6 +154,8 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
 
         decoded = [dict(e) for e in events]
         allowlist = self._store.planned_fpmms()
+        if allowlist is None:
+            return None
         if not allowlist:
             self.context.logger.warning(
                 "omen withdrawal: no planned-FPMM allowlist persisted; "
@@ -182,8 +181,8 @@ class OmenWithdrawalBaseBehaviour(DecisionMakerBaseBehaviour, ABC):
         return kept
 
     @staticmethod
-    def _first_fpmm_in_receipt(receipt: Dict[str, Any]) -> Optional[str]:
-        """Return the first non-Safe log's address (best-effort)."""
+    def _first_log_address(receipt: Dict[str, Any]) -> Optional[str]:
+        """Return the address of the first log that has one."""
         for log in receipt.get("logs", []) or []:
             address = log.get("address")
             if address:

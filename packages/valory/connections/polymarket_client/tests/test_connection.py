@@ -1415,6 +1415,36 @@ class TestSellPosition:
         assert error == "insufficient liquidity"
         assert response["error"] == "insufficient liquidity"
 
+    @pytest.mark.parametrize(
+        "status,is_unknown", [(400, False), (429, True), (502, True), (None, True)]
+    )
+    def test_post_error_tells_whether_the_order_may_have_sold(
+        self, status: Optional[int], is_unknown: bool
+    ) -> None:
+        """Only a definite refusal rules out a sale."""
+        from py_clob_client_v2.exceptions import PolyApiException
+
+        conn = _make_connection()
+        exc = PolyApiException(error_msg="boom")
+        exc.status_code = status
+        conn.client.post_order.side_effect = exc
+        response, error = conn._sell_position(
+            token_id="tok123", amount=1.0  # nosec B106
+        )
+        assert error and response["error"] == error
+        assert response.get("outcome_unknown", False) is is_unknown
+
+    def test_unsent_order_cannot_have_sold(self) -> None:
+        """A failure while pricing or signing is a definite one."""
+        conn = _make_connection()
+        conn.client.create_market_order.side_effect = Exception("no match")
+        response, error = conn._sell_position(
+            token_id="tok123", amount=1.0  # nosec B106
+        )
+        assert error == "Error selling position: no match"
+        assert response == {"error": error}
+        conn.client.post_order.assert_not_called()
+
     def test_normalizes_response_fields(self) -> None:
         """Response normalizes makingAmount→filled_shares, takingAmount→filled_usdc.
 
@@ -1512,6 +1542,7 @@ class TestSellPosition:
         assert error == "post_order returned empty response"
         assert isinstance(response, dict)
         assert response.get("error") == "post_order returned empty response"
+        assert response["outcome_unknown"] is True
 
     def test_sell_position_returns_error_on_empty_dict_post_order(self) -> None:
         """An empty-dict ``post_order`` reply has the same SDK-error treatment."""
@@ -1526,6 +1557,7 @@ class TestSellPosition:
         assert error == "post_order returned empty response"
         assert isinstance(response, dict)
         assert response.get("error") == "post_order returned empty response"
+        assert response["outcome_unknown"] is True
 
     def test_sell_position_logs_error_on_falsy_response(self) -> None:
         """The connection must log the empty-response error at error level."""
@@ -3167,6 +3199,34 @@ def test_v2_layout_never_matches_a_v1_token(row: dict, possible_v2: bool) -> Non
     assert PolymarketClientConnection._could_be_v2(row) is possible_v2
 
 
+def test_onchain_read_takes_sizes_from_the_chain() -> None:
+    """Rows of positions the holder no longer has are left out, on either ledger."""
+    no_id = {k: v for k, v in V1_WIN.items() if k != "token_id"}
+    rows = (V1_OPEN, V1_00, V2_OPEN, XI, no_id)
+    held = {**_ledger(V2_DW, V1_OPEN, V2_OPEN), **_ledger(V2_SAFE, V1_00, XI)}
+    held[(CTF_ADDRESS, V2_DW, int(V1_OPEN["token_id"]))] = 1234567
+    with _v2_world({V2_DW: list(rows)}, held) as conn:
+        positions, error = conn._fetch_all_positions(address=V2_DW, onchain=True)
+        listed, _ = conn._fetch_all_positions(address=V2_DW)
+    assert error is None
+    assert [(p.get("asset"), p["size"]) for p in positions] == [
+        (V1_OPEN["token_id"], 1.234567),
+        (V2_OPEN["token_id"], 10.0),
+        (None, V1_WIN["current_size"]),
+    ]
+    assert len(listed) == len(rows)
+
+
+def test_onchain_read_fails_without_the_chain() -> None:
+    """An RPC failure is an error, not an empty wallet."""
+    with _safe_world(V1_OPEN) as conn:
+        conn.w3.eth.call.side_effect = ConnectionError("rpc down")
+        positions, error = conn._route_request(
+            {"request_type": "fetch_all_positions", "params": {"onchain": True}}
+        )
+    assert positions is None and "rpc down" in error
+
+
 @pytest.mark.parametrize("module", ["binary", "", "directional"])
 def test_v2_module_must_fit_the_position_id(module: str) -> None:
     """A V1-layout row named a V2 module fails the read; with an undocumented module it reads as V1."""
@@ -3639,6 +3699,13 @@ class TestTradesReads:
             "limit": 100,
             "taker_only": expected,
         }
+
+    def test_trades_of_another_wallet(self) -> None:
+        """An address replaces the Safe in the query."""
+        conn = _make_connection()
+        with patch("requests.get", return_value=_v2_response([])) as mock_get:
+            conn._fetch_all_trades(address="0xDW")
+        assert _sent_params(mock_get)["user"] == "0xDW"
 
     def test_fetch_all_reads_every_page(self) -> None:
         """Trades on later pages are not dropped."""
