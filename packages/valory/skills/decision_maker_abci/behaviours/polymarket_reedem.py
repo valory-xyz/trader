@@ -258,6 +258,7 @@ class PolymarketRedeemBehaviour(
                 "nothing swept."
             )
             return
+        self._note_position_move(response)
         self.context.logger.info(
             f"DepositWallet positions sweep of {len(token_ids)} token ids "
             f"submitted: {response}"

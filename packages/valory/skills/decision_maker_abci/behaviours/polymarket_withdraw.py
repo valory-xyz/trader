@@ -19,15 +19,12 @@
 
 """Polymarket withdrawal behaviour — sells unredeemable positions on FAK."""
 
-import json
 import time
-from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
 from packages.valory.connections.polymarket_client.connection import V2_BALANCE_KEY
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.chatui_abci.models import (
-    CHATUI_PARAM_STORE,
     WITHDRAWAL_STATE_COMPLETE,
     WITHDRAWAL_STATE_ERRORED,
     WITHDRAWAL_STATE_SELLING,
@@ -91,21 +88,17 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
     4. Filter to sellable shares (size > epsilon, has a token id).
     5. Per position: FAK sell, retry on partial / SDK errors (per-position retry).
     6. Append fill / error records as they happen.
-    7. Persist ``complete`` (no errors) or ``errored`` (any errors), then finish.
+    7. Persist ``errored`` (any errors), ``complete`` (no errors), or stay
+       ``selling`` while the DW does not list every position moved for selling.
     """
 
     matching_round = PolymarketWithdrawRound
 
     def async_act(self) -> Generator:
         """Run the sell-off."""
-        self._set_state(WITHDRAWAL_STATE_SELLING)
-        # Reset per-session records so the GET endpoint and end-of-sweep
-        # state reflect THIS sweep only. Without this, an automatic
-        # re-entry (flag still True after a prior errored sweep) would
-        # carry forward stale errors and force every subsequent sweep to
-        # end ``errored`` regardless of its actual outcome. Mirrors the
-        # POST handler's idle → armed reset.
-        self._reset_session_records()
+        # Stale errors would end every later sweep ``errored``. The fills stay:
+        # they accumulate until the user requests a new withdrawal.
+        self._write_withdrawal_state(WITHDRAWAL_STATE_SELLING, clear_errors=True)
 
         positions = yield from self._with_top_level_retry(
             "fetch_positions",
@@ -118,11 +111,7 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
 
         sellable = self._filter_sellable(positions)
         if not sellable:
-            store = self._read_store()
-            if store.get("withdrawal_errors"):
-                self._set_state(WITHDRAWAL_STATE_ERRORED)
-            else:
-                self._set_state(WITHDRAWAL_STATE_COMPLETE)
+            self._set_result(positions)
             yield from self._finish()
             return
 
@@ -141,12 +130,35 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
         token_ids = self._asset_token_ids(sellable)
         yield from self._sweep_dw_to_safe(token_ids)
 
-        store = self._read_store()
-        if store.get("withdrawal_errors"):
-            self._set_state(WITHDRAWAL_STATE_ERRORED)
-        else:
-            self._set_state(WITHDRAWAL_STATE_COMPLETE)
+        self._set_result(positions)
         yield from self._finish()
+
+    def _set_result(self, listed: List[Dict[str, Any]]) -> None:
+        """Persist how the sell-off of the DepositWallet's positions ended.
+
+        :param listed: every position the DepositWallet listed for this sell-off.
+        """
+        store = self._read_store()
+        errors = store.get("withdrawal_errors") or []
+        unlisted = self.shared_state.withdrawal_unsold_positions - {
+            str(p.get("asset")) for p in listed
+        }
+        self.shared_state.withdrawal_unsold_positions = unlisted | {
+            e["token_id"] for e in errors if e["token_id"]
+        }
+        if errors:
+            self._set_state(WITHDRAWAL_STATE_ERRORED)
+            return
+        if not unlisted:
+            self._set_state(WITHDRAWAL_STATE_COMPLETE)
+            return
+        self.context.logger.info(
+            f"withdrawal: {len(unlisted)} moved position(s) not listed in the "
+            "DepositWallet yet; checking again next cycle"
+        )
+        self._record_positions_sold(
+            store.get("withdrawal_fills") or [], errors, complete=False
+        )
 
     def _sweep_dw_to_safe(
         self, token_ids: Optional[List[int]] = None
@@ -176,6 +188,7 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
                 "withdrawal: DepositWallet sweep failed; residual reclaimed next cycle."
             )
         else:
+            self._note_position_move(response)
             self.context.logger.info(f"withdrawal: DepositWallet sweep: {response}")
 
     # ------------------------------------------------------------------ #
@@ -609,47 +622,17 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
     # Persistence (direct disk read/write — see spec §3.5 option A)      #
     # ------------------------------------------------------------------ #
 
-    def _store_path(self) -> Path:
-        """Return the path of the chatui JSON store."""
-        return Path(self.context.params.store_path) / CHATUI_PARAM_STORE
-
-    def _read_store(self) -> Dict[str, Any]:
-        """Load the chatui JSON store, defensive against missing/invalid file."""
-        try:
-            with open(self._store_path(), "r") as f:
-                return json.load(f)
-        except (OSError, json.JSONDecodeError):
-            return {}
-
-    def _write_store(self, store: Dict[str, Any]) -> None:
-        """Persist the chatui JSON store."""
-        # Match the existing repo convention (no atomic-write helper —
-        # storage_manager.py, bet_placement.py, etc. all do the same).
-        try:
-            with open(self._store_path(), "w") as f:
-                json.dump(store, f, indent=4)
-        except OSError as e:
-            self.context.logger.error(f"withdrawal: failed to write store: {e}")
-
     def _set_state(self, state: str) -> None:
-        """Update ``withdrawal_state`` on disk and log the transition."""
+        """Persist the sell-off's final state and tell the feed what was sold."""
+        self._write_withdrawal_state(state)
         store = self._read_store()
-        store["withdrawal_state"] = state
-        self._write_store(store)
-        self.context.logger.info(f"withdrawal: state -> {state}")
-        if state in (WITHDRAWAL_STATE_COMPLETE, WITHDRAWAL_STATE_ERRORED):
+        fills = store.get("withdrawal_fills") or []
+        if fills:
             self._record_positions_sold(
-                store.get("withdrawal_fills") or [],
+                fills,
                 store.get("withdrawal_errors") or [],
                 state == WITHDRAWAL_STATE_COMPLETE,
             )
-
-    def _reset_session_records(self) -> None:
-        """Clear ``withdrawal_fills`` and ``withdrawal_errors`` on disk."""
-        store = self._read_store()
-        store["withdrawal_fills"] = []
-        store["withdrawal_errors"] = []
-        self._write_store(store)
 
     def _record_fill(self, token_id: str, shares: float, fill_price: float) -> None:
         """Append a fill record to ``withdrawal_fills`` on disk."""

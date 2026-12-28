@@ -266,6 +266,12 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         # Withdrawal mode lasts until a restart, re-running the sweep each
         # cycle; only its first result is the withdrawal the user asked for.
         self.positions_sold_recorded: bool = False
+        # Whether the relayer accepted, or the agent prepared, a move between the
+        # Safe and the DepositWallet since the last withdrawal check. The positions
+        # API can list the moved positions in neither wallet for a while.
+        self.position_move_submitted: bool = False
+        # Token ids the withdrawal has moved for selling and not sold yet.
+        self.withdrawal_unsold_positions: FrozenSet[str] = frozenset()
         # Keys of the last paper trade (period_count, bet id, token id), prediction
         # (period_count, bet id) and ranking (period_count, request id) this run
         # recorded, so a re-entered round records none twice. In memory: the period

@@ -105,20 +105,23 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
     """Builds the Omen withdrawal sweep multisend.
 
     Lifecycle:
-      1. Persist ``selling`` state, reset fills/errors session records.
+      1. Clear the previous sweep's errors.
       2. Fetch CT ``user_positions`` (current ERC1155 balance) and omen
          ``fpmmTrades`` (FPMM metadata) — top-level retries.
       3. Filter via :func:`get_withdrawable_positions` (OPEN bucket only).
          A Safe with trades and no position rows is not indexed yet, so
-         persist ``errored`` and emit ``WITHDRAWAL_DONE`` instead.
+         this is a failed read (see below).
       4. Per position: size the sell via marginal-price + calcSellAmount
          halve-retry, drop on revert or sizing exhaustion.
       5. If nothing sellable: persist ``complete`` (or ``errored``), emit
          ``WITHDRAWAL_DONE`` (short-circuit; no tx settles, so no
          ``PostOmenWithdrawRound`` runs this cycle).
-      6. Else: build the (setApprovalForAll, sell)*N multisend, compute
-         the Safe tx hash, emit ``PREPARE_TX`` to route through tx
-         settlement and on to ``PostOmenWithdrawRound``.
+      6. Else: persist ``selling``, build the (setApprovalForAll, sell)*N
+         multisend, compute the Safe tx hash, emit ``PREPARE_TX`` to route
+         through tx settlement and on to ``PostOmenWithdrawRound``.
+
+    A failed read persists ``errored``, unless the withdrawal is already
+    ``complete``: then its result stays and the next cycle checks again.
     """
 
     matching_round = OmenWithdrawRound
@@ -158,8 +161,7 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
 
     def _build_payload(self) -> Generator[None, None, OmenWithdrawalPayload]:
         """Run the full sweep-build pipeline and return the payload to emit."""
-        self._store.set_state(WITHDRAWAL_STATE_SELLING)
-        self._store.reset_session_records()
+        self._store.clear_errors()
 
         safe = self.synchronized_data.safe_contract_address
         user_positions = yield from self._with_top_level_retry(
@@ -167,22 +169,23 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
             lambda: self.fetch_user_positions(safe),
         )
         if user_positions is None:
-            return self._short_circuit_payload(errored=True)
+            return self._failed_read_payload("fetch_user_positions: retries exhausted")
 
         creator_rows = yield from self._with_top_level_retry(
             "fetch_withdrawal_creator_fpmms",
             lambda: self.fetch_withdrawal_creator_fpmms(safe),
         )
         if creator_rows is None:
-            return self._short_circuit_payload(errored=True)
+            return self._failed_read_payload(
+                "fetch_withdrawal_creator_fpmms: retries exhausted"
+            )
 
         if creator_rows and not user_positions:
             # The subgraph keeps a row per position even at zero balance, so a
             # Safe with trades and no rows has not been indexed yet.
-            self._store.record_top_level_error(
+            return self._failed_read_payload(
                 "conditional tokens subgraph has no positions for a Safe with trades"
             )
-            return self._short_circuit_payload(errored=True)
 
         sellable = get_withdrawable_positions(creator_rows, user_positions)
         if not sellable:
@@ -219,6 +222,8 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
             )
             return self._short_circuit_payload(errored=self._store.has_errors())
 
+        self._store.set_state(WITHDRAWAL_STATE_SELLING)
+
         # Persist the planned-FPMM allowlist so the post-settlement
         # receipt parser can reject FPMMSell events from any non-target
         # FPMM that lands in the same receipt (e.g. via a future
@@ -243,17 +248,39 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
             event=Event.PREPARE_TX.value,
         )
 
+    def _failed_read_payload(self, reason: str) -> OmenWithdrawalPayload:
+        """End a sweep that could not read the Safe's positions.
+
+        :param reason: complete reason string for the FE row.
+        :return: the ``WITHDRAWAL_DONE`` payload.
+        """
+        if self._store.is_complete():
+            self.context.logger.warning(
+                f"omen withdrawal: {reason}; keeping the finished result"
+            )
+            return self._withdrawal_done_payload()
+        self._store.record_top_level_error(reason)
+        return self._short_circuit_payload(errored=True)
+
     def _short_circuit_payload(self, errored: bool) -> OmenWithdrawalPayload:
         """Persist terminal state and build the ``WITHDRAWAL_DONE`` payload.
 
-        :param errored: whether to flag the session as ``errored`` (a
-            top-level fetch failure, a Safe with trades that is not indexed
-            yet, or a per-position error already persisted) or ``complete``.
+        :param errored: whether to flag the sweep as ``errored`` (a failed
+            read or a per-position error, already persisted) or ``complete``.
+        :return: the ``WITHDRAWAL_DONE`` payload.
+        """
+        if errored:
+            self._store.set_state(WITHDRAWAL_STATE_ERRORED)
+        elif not self._store.is_complete():
+            self._store.set_state(WITHDRAWAL_STATE_COMPLETE)
+        return self._withdrawal_done_payload()
+
+    def _withdrawal_done_payload(self) -> OmenWithdrawalPayload:
+        """Build the ``WITHDRAWAL_DONE`` payload.
+
         :return: a payload with no tx fields; the round's ``end_block``
             override routes the trailing ``event`` field through.
         """
-        terminal = WITHDRAWAL_STATE_ERRORED if errored else WITHDRAWAL_STATE_COMPLETE
-        self._store.set_state(terminal)
         return OmenWithdrawalPayload(
             sender=self.context.agent_address,
             tx_submitter=None,
@@ -276,7 +303,7 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
         Mirrors the Polystrat retry wrapper (same params; the name is
         Polystrat-historic but the schedule is venue-agnostic).
 
-        :param op_name: human-readable label written to the error record.
+        :param op_name: human-readable label for the logs.
         :param request_fn: zero-arg generator returning the result (or
             ``None`` on subgraph failure — caller-supplied semantics).
         :yield: framework yields between attempts.
@@ -294,9 +321,6 @@ class OmenWithdrawBehaviour(DecisionMakerBaseBehaviour, QueryingBehaviour):
             )
             if attempt < max_attempts - 1 and attempt < len(backoff):
                 yield from self.sleep(backoff[attempt])
-        # Compose the full reason here rather than passing op_name to a
-        # store method — the store doesn't know about retries semantics.
-        self._store.record_top_level_error(f"{op_name}: retries exhausted")
         return None
 
     # ------------------------------------------------------------------ #

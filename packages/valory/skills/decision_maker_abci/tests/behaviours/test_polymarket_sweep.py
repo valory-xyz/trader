@@ -67,8 +67,9 @@ class TestPolymarketSweepBehaviour:
     """Tests for PolymarketSweepBehaviour."""
 
     def test_sweep_success_emits_done(self) -> None:
-        """A successful sweep emits the DONE event."""
+        """A successful sweep emits the DONE event and counts as a move."""
         behaviour = _make_behaviour()
+        behaviour.context.state.position_move_submitted = False
         response = MagicMock()
         response.error = None
         response.payload = json.dumps({"swept": True, "amount": 100})
@@ -81,6 +82,7 @@ class TestPolymarketSweepBehaviour:
         ):
             payload = _drive(behaviour)
         assert payload.event == Event.DONE.value
+        assert behaviour.context.state.position_move_submitted is True
 
     def test_sweep_failure_emits_none(self) -> None:
         """A failed sweep (no response) emits the NONE event (loop)."""

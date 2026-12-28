@@ -119,14 +119,16 @@ class OmenWithdrawalStore:
                 state == WITHDRAWAL_STATE_COMPLETE,
             )
 
-    def reset_session_records(self) -> None:
-        """Clear ``withdrawal_fills`` and ``withdrawal_errors``.
+    def is_complete(self) -> bool:
+        """Return whether an earlier sweep already finished the withdrawal."""
+        return self.read().get("withdrawal_state") == WITHDRAWAL_STATE_COMPLETE
 
-        Called at the start of a fresh sweep so the FE doesn't show
-        rows from a prior session.
+    def clear_errors(self) -> None:
+        """Clear ``withdrawal_errors``, which describe the latest sweep only.
+
+        ``withdrawal_fills`` accumulate until the user requests a new withdrawal.
         """
         store = self.read()
-        store["withdrawal_fills"] = []
         store["withdrawal_errors"] = []
         self.write(store)
 
@@ -216,7 +218,7 @@ parse_sell_events`.
         self._logger.error(f"omen withdrawal: top-level failure: {reason}")
 
     def has_errors(self) -> bool:
-        """Return ``True`` if any errors were persisted in this session."""
+        """Return ``True`` if the latest sweep persisted any errors."""
         return bool(self.read().get("withdrawal_errors"))
 
     def record_planned_fpmms(self, fpmms: List[str]) -> None:

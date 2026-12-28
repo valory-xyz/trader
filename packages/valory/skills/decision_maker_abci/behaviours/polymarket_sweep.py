@@ -73,6 +73,7 @@ class PolymarketSweepBehaviour(PolymarketDepositWalletBehaviour):
             self._set_payload(Event.NONE)
             return
 
+        self._note_position_move(response)
         self.context.logger.info(f"DepositWallet sweep result: {response}")
         self._set_payload(Event.DONE)
 

@@ -112,10 +112,11 @@ class PolymarketTopUpBehaviour(PolymarketDepositWalletBehaviour):
         # from a DIFFERENT market by an earlier crashed cycle is NOT reclaimed
         # here (ERC-1155 has no cheap enumeration); only its pUSD is. Best-effort
         # — failures are logged and do not block the top-up.
-        yield from self._send_polymarket_request(
+        response = yield from self._send_polymarket_request(
             RequestType.SWEEP_DW,
             {"dw_address": dw_address, "token_ids": self._position_token_ids()},
         )
+        self._note_position_move(response)
 
         buy_amount = self.synchronized_data.bet_amount
         if buy_amount <= 0:

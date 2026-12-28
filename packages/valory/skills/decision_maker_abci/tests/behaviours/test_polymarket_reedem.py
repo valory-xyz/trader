@@ -332,10 +332,19 @@ class TestFetchRedeemablePositions:
 DW_ADDRESS = "0xDepositWallet"
 
 
+@pytest.mark.parametrize("swept", [True, False])
+def test_accepted_dw_sweep_counts_as_a_move(swept: bool) -> None:
+    """A withdrawal check waits after a sweep the relayer accepted, not after an empty one."""
+    behaviour, _ = _sweep_dw([{"asset": "11"}], [], {"swept": swept})
+
+    assert behaviour.context.state.position_move_submitted is swept
+
+
 def _sweep_dw(*responses):  # type: ignore[no-untyped-def]
     """Run the DepositWallet sweep against ``responses``; return the behaviour and its requests."""
     behaviour = _make_behaviour()
     behaviour._resolve_deposit_wallet = lambda: DW_ADDRESS  # type: ignore[method-assign]
+    behaviour.context.state.position_move_submitted = False
     requests = []
     replies = iter(responses)
 

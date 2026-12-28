@@ -94,11 +94,11 @@ class TestSetState:
         assert data["withdrawal_state"] == "selling"
 
 
-class TestResetSessionRecords:
-    """Tests for ``reset_session_records``."""
+class TestClearErrors:
+    """Tests for ``clear_errors``."""
 
-    def test_reset_clears_fills_and_errors(self, tmp_path: Path) -> None:
-        """Both record arrays are zeroed; other keys untouched."""
+    def test_clears_errors_and_keeps_fills(self, tmp_path: Path) -> None:
+        """Only the errors are emptied; fills accumulate over the withdrawal."""
         store = _make_store(tmp_path)
         store.write(
             {
@@ -107,9 +107,9 @@ class TestResetSessionRecords:
                 "withdrawal_errors": [{"y": 2}],
             }
         )
-        store.reset_session_records()
+        store.clear_errors()
         data = store.read()
-        assert data["withdrawal_fills"] == []
+        assert data["withdrawal_fills"] == [{"x": 1}]
         assert data["withdrawal_errors"] == []
         assert data["withdrawal_state"] == "selling"
 

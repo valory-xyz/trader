@@ -128,7 +128,8 @@ class TestPolymarketTopUpBehaviour:
     def test_prepare_tx_with_known_dw(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A known DW + positive buy amount + good multisend → PREPARE_TX."""
         behaviour = _make_behaviour(tmp_path)
-        behaviour.do_connection_request = lambda m, d: ((yield) or _resp({"ok": 1}))  # type: ignore[method-assign]
+        behaviour.context.state.position_move_submitted = False
+        behaviour.do_connection_request = lambda m, d: ((yield) or _resp({"swept": True}))  # type: ignore[method-assign]
         behaviour._build_multisend_data = lambda: _ok()  # type: ignore[method-assign]
         behaviour._build_multisend_safe_tx_hash = lambda: _ok()  # type: ignore[method-assign]
         _set_balance(behaviour, 5_000_000)
@@ -149,6 +150,8 @@ class TestPolymarketTopUpBehaviour:
             payload = _drive(behaviour)
         assert payload.event == Event.PREPARE_TX.value
         assert payload.tx_hash == "0xsafehash"
+        # The opportunistic sweep moved something back to the Safe.
+        assert behaviour.context.state.position_move_submitted is True
 
     def test_top_up_paper_sends_done_without_tx(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """In paper mode: DONE, no transfer, no SWEEP_DW and no DW needed."""

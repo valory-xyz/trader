@@ -22,6 +22,7 @@
 import json
 import os
 from abc import ABC
+from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional, Tuple, cast
 
 from packages.valory.connections.polymarket_client.connection import (
@@ -30,6 +31,7 @@ from packages.valory.connections.polymarket_client.connection import (
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.protocols.srr.dialogues import SrrDialogues
 from packages.valory.protocols.srr.message import SrrMessage
+from packages.valory.skills.chatui_abci.models import CHATUI_PARAM_STORE
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
     DecisionMakerBaseBehaviour,
 )
@@ -114,6 +116,49 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
         if isinstance(decoded, dict) and decoded.get("error"):
             return str(decoded["error"])
         return payload
+
+    def _note_position_move(self, sweep_response: Any) -> None:
+        """Remember an accepted sweep, so a withdrawal check waits for it to be listed.
+
+        :param sweep_response: the connection's response to a ``SWEEP_DW``.
+        """
+        if isinstance(sweep_response, dict) and sweep_response.get("swept"):
+            self.shared_state.position_move_submitted = True
+
+    def _store_path(self) -> Path:
+        """Return the path of the chatui JSON store."""
+        return Path(self.context.params.store_path) / CHATUI_PARAM_STORE
+
+    def _read_store(self) -> Dict[str, Any]:
+        """Load the chatui JSON store, defensive against missing/invalid file."""
+        try:
+            with open(self._store_path(), "r") as f:
+                return json.load(f)
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def _write_store(self, store: Dict[str, Any]) -> None:
+        """Persist the chatui JSON store."""
+        # Match the existing repo convention (no atomic-write helper —
+        # storage_manager.py, bet_placement.py, etc. all do the same).
+        try:
+            with open(self._store_path(), "w") as f:
+                json.dump(store, f, indent=4)
+        except OSError as e:
+            self.context.logger.error(f"withdrawal: failed to write store: {e}")
+
+    def _write_withdrawal_state(self, state: str, clear_errors: bool = False) -> None:
+        """Update ``withdrawal_state`` on disk and log the transition.
+
+        :param state: the new state.
+        :param clear_errors: whether to also drop the previous check's errors.
+        """
+        store = self._read_store()
+        store["withdrawal_state"] = state
+        if clear_errors:
+            store["withdrawal_errors"] = []
+        self._write_store(store)
+        self.context.logger.info(f"withdrawal: state -> {state}")
 
     def _position_token_ids(self) -> list:
         """Best-effort integer CTF outcome token ids of the sampled bet.

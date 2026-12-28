@@ -138,8 +138,9 @@ class TestSweepDwToSafe:
     """The post-loop sweep back to the Safe."""
 
     def test_success_logs_info(self) -> None:
-        """A successful sweep logs the result and forwards the token ids."""
+        """A successful sweep logs the result, forwards the token ids and counts as a move."""
         b = _make_behaviour()
+        b.context.state.position_move_submitted = False
         captured: dict = {}
 
         def _send(payload):  # type: ignore[no-untyped-def]
@@ -152,10 +153,12 @@ class TestSweepDwToSafe:
         _run(b._sweep_dw_to_safe([42, 43]))
         b.context.logger.info.assert_called()
         assert captured["payload"]["params"]["token_ids"] == [42, 43]
+        assert b.context.state.position_move_submitted is True
 
     def test_default_token_ids_empty(self) -> None:
-        """No token ids forwards an empty list (pUSD-only sweep)."""
+        """No token ids forwards an empty list; a sweep of nothing is not a move."""
         b = _make_behaviour()
+        b.context.state.position_move_submitted = False
         captured: dict = {}
 
         def _send(payload):  # type: ignore[no-untyped-def]
@@ -167,6 +170,7 @@ class TestSweepDwToSafe:
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe())
         assert captured["payload"]["params"]["token_ids"] == []
+        assert b.context.state.position_move_submitted is False
 
     def test_unknown_dw_skips_dispatch(self) -> None:
         """An unknown DW address warns and skips the dispatch entirely."""
@@ -235,7 +239,14 @@ class TestPositionsSoldOnFinish:
             json.dumps({"withdrawal_fills": fills, "withdrawal_errors": errors})
         )
 
-        behaviour._set_state("selling")
-        behaviour._record_positions_sold.assert_not_called()  # type: ignore[attr-defined]
         behaviour._set_state("complete")
         behaviour._record_positions_sold.assert_called_once_with(fills, errors, True)  # type: ignore[attr-defined]
+
+    def test_nothing_sold_leaves_the_card_to_a_real_sale(self, tmp_path: Path) -> None:
+        """A sell-off that ends without fills does not use up the feed's one card."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.store_path = tmp_path
+        behaviour._record_positions_sold = MagicMock()  # type: ignore[method-assign]
+
+        behaviour._set_state("complete")
+        behaviour._record_positions_sold.assert_not_called()  # type: ignore[attr-defined]
