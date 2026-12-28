@@ -445,10 +445,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 "will resolve next sweep cycle"
             )
         fill = self._fill_from_terminal_get_order(terminal, order_id)
-        # Parse failure on the terminal payload: surface as a position-level
-        # error rather than silently dropping to a "no fill" iteration. The
-        # on-chain state is now ambiguous, so retrying with the full residual
-        # would risk racing whatever the chain settled. Record and move on.
+        # The fill is unknown, so another order could sell the shares twice.
         if fill.get("error"):
             return None, f"sdk error: {fill['error']}"
         # Permanent-failure terminal statuses: retrying is mathematically

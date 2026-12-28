@@ -62,9 +62,8 @@ class OmenWithdrawalStore(WithdrawalStore):
         :param filename: store filename.
         :param logger: skill logger.
         :param unsaved: see :class:`WithdrawalStore`.
-        :param on_finished: called when ``complete`` or ``errored`` is saved and the rows
-            can be read, with the withdrawal's fills, the sweep's errors and whether
-            it is ``complete``.
+        :param on_finished: receives the withdrawal's fills, the sweep's errors and
+            whether it is ``complete``.
         """
         super().__init__(store_dir, filename, logger, unsaved)
         self._on_finished = on_finished

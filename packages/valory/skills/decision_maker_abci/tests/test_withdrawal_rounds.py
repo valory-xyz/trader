@@ -3915,16 +3915,11 @@ class TestOmenWithdrawalResult:
         assert [position.balance for position in batches] == [7]
 
     def test_unreadable_state_keeps_the_result(self, tmp_path: Path) -> None:
-        """A failed sweep can't tell that the withdrawal is unfinished."""
+        """Neither a failed nor an empty sweep replaces a result it can't read."""
         _seed_store(tmp_path, withdrawal_state="complete", withdrawal_fills=[_OLD_FILL])
         before = _read_store(tmp_path)
-        is_complete = OmenWithdrawalStore.is_complete
 
-        def unreadable(store: OmenWithdrawalStore) -> Optional[bool]:
-            with patch.object(store, "_load", return_value=None):
-                return is_complete(store)
-
-        with patch.object(OmenWithdrawalStore, "is_complete", unreadable):
+        with patch.object(OmenWithdrawalStore, "is_complete", return_value=None):
             for creator_rows, pages in (
                 (None, [_NO_ROWS]),
                 ([_OMEN_CREATOR_ROW], [_omen_positions_page("0"), _NO_ROWS]),
@@ -4593,7 +4588,7 @@ class TestOmenWithdrawPositionSizing:
         for name, value in helpers.items():
             setattr(behaviour, name, answer(name, value))
         batches = _drive(behaviour._size_and_build_position(self._POSITION))
-        errors = behaviour._store.read().get("withdrawal_errors", [])
+        errors = behaviour._store.errors()
         return batches, [error["reason"] for error in errors]
 
     def test_sized_position_gives_both_batches(self, tmp_path: Path) -> None:

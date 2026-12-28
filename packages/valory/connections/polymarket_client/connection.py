@@ -1084,8 +1084,9 @@ class PolymarketClientConnection(BaseSyncConnection):
         :param amount: shares (CTF token units) to sell, not USDC.
         :param funder: DepositWallet address funding the sell. When
             given, the CLOB client is (re)bound to sign POLY_1271/funder=DW.
-        :return: ``(response_payload, error_or_none)``; an error payload has
-            ``OUTCOME_UNKNOWN`` set when the order may still have sold.
+        :return: ``(response_payload, error_or_none)``; an error can come
+            with a fill, and its payload has ``OUTCOME_UNKNOWN`` set when the order
+            may still have sold.
         """
         error_msg = self._ensure_dw_funder(funder or self.dw_address)
         if error_msg:

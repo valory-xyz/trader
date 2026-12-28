@@ -84,10 +84,6 @@ class WithdrawalStore:
             )
             return None
 
-    def read(self) -> Dict[str, Any]:
-        """Load the store, returning ``{}`` when it is missing or can't be read."""
-        return self._load() or {}
-
     def _write(self, store: Dict[str, Any]) -> bool:
         """Replace the store; log on OS-level write failure.
 

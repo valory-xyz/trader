@@ -567,13 +567,7 @@ class TestWithdrawalResult:
             "withdrawal_fills": [_FILL],
             "withdrawal_errors": [_ERROR],
         }
-        is_complete = WithdrawalStore.is_complete
-
-        def unreadable(store):  # type: ignore[no-untyped-def]
-            with patch.object(store, "_load", return_value=None):
-                return is_complete(store)
-
-        with patch.object(WithdrawalStore, "is_complete", unreadable):
+        with patch.object(WithdrawalStore, "is_complete", return_value=None):
             event, store, _, context = self._check(tmp_path, safe=safe, **before)
         assert event == Event.WITHDRAWAL_DONE.value
         assert store == before

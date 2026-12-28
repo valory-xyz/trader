@@ -35,7 +35,7 @@ from hexbytes import HexBytes
 from py_clob_client_v2 import ClobClient
 from py_clob_client_v2.exceptions import PolyApiException
 from web3 import Web3
-from web3.exceptions import Web3RPCError
+from web3.exceptions import BadResponseFormat, Web3RPCError
 
 from packages.valory.connections.polymarket_client.connection import (
     API_REQUEST_TIMEOUT,
@@ -3304,11 +3304,13 @@ def test_ctf_decimal_factor() -> None:
             "HTTP status: 429, RPC error code: None",
         ),
         (
-            Web3RPCError("KEY", rpc_response={"error": {"code": -32005}}),  # type: ignore[typeddict-item]
+            Web3RPCError(
+                "KEY", rpc_response={"error": {"code": -32005, "message": "KEY"}}
+            ),
             "HTTP status: None, RPC error code: -32005",
         ),
         (
-            Web3RPCError("KEY", rpc_response={"error": "KEY"}),  # type: ignore[typeddict-item]
+            BadResponseFormat("KEY"),
             "HTTP status: None, RPC error code: None",
         ),
     ],
