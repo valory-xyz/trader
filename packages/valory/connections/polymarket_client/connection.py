@@ -1171,7 +1171,7 @@ class PolymarketClientConnection(BaseSyncConnection):
                 filled_usdc = float(resp.get("takingAmount") or 0.0)
                 if not (math.isfinite(filled_shares) and math.isfinite(filled_usdc)):
                     raise ValueError("non-finite amount")
-            except (TypeError, ValueError) as e:
+            except (TypeError, ValueError, OverflowError) as e:
                 error_msg = f"unreadable amounts in the sell reply: {e}"
                 self.logger.error(f"Sell of {token_id}: {error_msg}: {resp!r}")
                 return {

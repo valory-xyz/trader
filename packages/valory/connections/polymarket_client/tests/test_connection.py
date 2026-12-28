@@ -1578,6 +1578,7 @@ class TestSellPosition:
             {"makingAmount": "1", "takingAmount": ["1"]},
             {"makingAmount": "NaN", "takingAmount": "1"},
             {"makingAmount": "1", "takingAmount": "inf"},
+            {"makingAmount": 10**400, "takingAmount": "1"},
         ],
     )
     def test_unreadable_amounts_keep_the_order_id(
