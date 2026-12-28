@@ -247,8 +247,9 @@ class UnresolvedOrder:
     token_id: str
     shares: float
     order_id: str
-    # The token's `polymarket_unanswered_sells` when the order was sent.
-    unanswered: float = 0.0
+    # How many of the token's shares may be sold without a recorded fill, by this
+    # order or by those sent before it.
+    unrecorded: float
 
 
 class SharedState(ChatUISharedState, MechInteractSharedState):

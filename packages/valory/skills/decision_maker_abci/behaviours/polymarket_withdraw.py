@@ -343,7 +343,12 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             unanswered = self.shared_state.polymarket_unanswered_sells.get(
                 token_id, 0.0
             )
-            self._note_unanswered(token_id, max(unanswered, residual))
+            # An open order may already have sold shares that are no longer offered.
+            open_orders = self._unresolved_orders_of(token_id)
+            unrecorded = max(
+                unanswered, residual, *(order.unrecorded for order in open_orders)
+            )
+            self._note_unanswered(token_id, unrecorded)
             response, last_error = yield from self._request_sell(token_id, residual)
             reply = response or {}
             resp: Optional[Dict[str, Any]] = reply
@@ -353,7 +358,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             order: Optional[UnresolvedOrder] = None
             needs_lookup = response is None or self._needs_lookup(reply)
             if order_id and needs_lookup:
-                order = UnresolvedOrder(token_id, residual, order_id, unanswered)
+                order = UnresolvedOrder(token_id, residual, order_id, unrecorded)
                 self.shared_state.polymarket_unresolved_orders.append(order)
             if order_id or not needs_lookup:
                 self._note_unanswered(token_id, unanswered)
@@ -379,7 +384,6 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
                 if filled > 0:
                     filled_usdc = float(resp.get("filled_usdc") or 0.0)
                     self._record_fill(token_id, filled, filled_usdc / filled)
-                    self._note_unanswered(token_id, unanswered - filled)
                     residual -= filled
                     self.context.logger.info(
                         f"withdrawal: sold {filled} of {token_id} (residual={residual})"

@@ -23,7 +23,7 @@ import math
 import time
 from abc import ABC
 from pathlib import Path
-from typing import Any, Dict, Generator, Optional
+from typing import Any, Dict, Generator, List, Optional
 
 from packages.valory.connections.polymarket_client.connection import CTF_DECIMAL_FACTOR
 from packages.valory.skills.chatui_abci.models import (
@@ -116,6 +116,15 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
                 "ts": int(time.time()),
             },
         )
+        for order in self._unresolved_orders_of(token_id):
+            order.unrecorded -= shares
+        unanswered = self.shared_state.polymarket_unanswered_sells
+        self._note_unanswered(token_id, unanswered.get(token_id, 0.0) - shares)
+
+    def _unresolved_orders_of(self, token_id: str) -> List[UnresolvedOrder]:
+        """Return the token's orders without an outcome."""
+        orders = self.shared_state.polymarket_unresolved_orders
+        return [order for order in orders if order.token_id == token_id]
 
     def _note_unanswered(self, token_id: str, shares: float) -> None:
         """Set how many shares of a token may be sold without a recorded fill."""
@@ -194,12 +203,6 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         )
         if filled > 0:
             self._record_fill(token_id, filled, result["fill_price"])
-            # The fill can't account for a sell that was sent after the order.
-            unanswered = self.shared_state.polymarket_unanswered_sells
-            self._note_unanswered(
-                token_id,
-                unanswered.get(token_id, 0.0) - min(filled, order.unanswered),
-            )
         if order.shares - filled <= DUST_EPSILON:
             self.shared_state.withdrawal_unsold_positions -= {token_id}
 

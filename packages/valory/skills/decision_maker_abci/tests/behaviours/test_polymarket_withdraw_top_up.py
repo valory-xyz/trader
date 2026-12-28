@@ -328,7 +328,7 @@ _POSITION = {"asset": "123", "size": 2.0}
 
 def _order(order_id="0xo", token_id="8", shares=2.0):  # type: ignore[no-untyped-def]
     """Return an order without an outcome."""
-    return UnresolvedOrder(token_id, shares, order_id)
+    return UnresolvedOrder(token_id, shares, order_id, shares)
 
 
 @pytest.mark.parametrize("wallet", [pm.V2_SAFE, to_checksum_address(DW)])

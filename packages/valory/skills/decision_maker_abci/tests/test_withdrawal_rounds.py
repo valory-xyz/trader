@@ -4455,7 +4455,7 @@ class TestPolymarketUnlistedPositions:
         """Selling the rest does not finish while an earlier order is unresolved."""
         _seed_store(tmp_path, withdrawal_state="errored")
 
-        order = UnresolvedOrder(TOK_B, 3.0, "0xo")
+        order = UnresolvedOrder(TOK_B, 3.0, "0xo", 3.0)
         behaviour = self._sell(
             tmp_path, moved=[TOK_A], listed=[TOK_A], unresolved=[order]
         )
@@ -4737,6 +4737,7 @@ class TestPolymarketOrderWithoutOutcome:
         return behaviour, sale, sent
 
     _DELAYED = {"status": "delayed", "order_id": "0xo"}
+    _SOLD_6 = {"status": "matched", "filled_shares": 6.0, "filled_usdc": 3.0}
 
     def test_only_the_shares_of_the_open_order_are_kept(self, tmp_path: Path) -> None:
         """An earlier partial fill is not part of the order that stays open."""
@@ -4830,7 +4831,7 @@ class TestPolymarketOrderWithoutOutcome:
         _wire_helpers(behaviour, {}, [])
         router, _ = _make_request_router(fetch_responses=[[]])
         behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
-        order = UnresolvedOrder(TOK_A, 10.0, "0xo")
+        order = UnresolvedOrder(TOK_A, 10.0, "0xo", 10.0)
         behaviour.context.state.polymarket_unresolved_orders = [order]
         list(behaviour.async_act())
         (error,) = _read_store(tmp_path)["withdrawal_errors"]
@@ -4924,9 +4925,14 @@ class TestPolymarketOrderWithoutOutcome:
             # The unanswered sell sold nothing, and the order sold its shares.
             ([10.0, 10.0], [None, _DELAYED], 10, "complete", {}),
             ([10.0, 10.0], [None, _DELAYED], 4, "errored", {TOK_A: 6.0}),
+            # The order sold only after the same shares were offered again.
+            ([10.0, 10.0], [_DELAYED, None], 10, "complete", {}),
+            ([10.0, 10.0, 6.0], [_DELAYED, None, _SOLD_6], 4, "complete", {}),
+            # Without an unanswered sell, what the order did not sell is no concern.
+            ([10.0], [_DELAYED], 4, "complete", {}),
         ],
     )
-    def test_late_fill_accounts_only_for_earlier_sells(
+    def test_late_fill_of_an_order_beside_an_unanswered_sell(
         self,
         tmp_path: Path,
         sizes: List[float],
@@ -4960,9 +4966,45 @@ class TestPolymarketOrderWithoutOutcome:
         behaviour._finish_withdrawal(complete=True)
 
         store = _read_store(tmp_path)
-        assert [fill["shares_sold"] for fill in store["withdrawal_fills"]] == [sold]
+        fills = [fill["shares_sold"] for fill in store["withdrawal_fills"]]
+        assert fills == [6.0] * replies.count(self._SOLD_6) + [sold]
         assert store["withdrawal_state"] == state
         assert behaviour.context.state.polymarket_unanswered_sells == unanswered
+
+    def test_fill_of_one_order_does_not_account_for_another(
+        self, tmp_path: Path
+    ) -> None:
+        """Two orders sell 5 and 3 of 10 shares, and the last 2 get no answer."""
+        _seed_store(tmp_path)
+        behaviour = _make_behaviour(tmp_path, backoff=[])
+        _wire_helpers(behaviour, {}, [])
+
+        def ended(sold: int) -> Dict[str, str]:
+            return {
+                "status": "ORDER_STATUS_MATCHED",
+                "size_matched": str(sold * 10**6),
+                "price": "0.5",
+            }
+
+        router, _ = _make_request_router(
+            sell_responses=[
+                self._DELAYED,
+                {"status": "delayed", "order_id": "0xp"},
+                None,
+            ],
+            get_order_responses=[None] * 12 + [ended(5), None, ended(3)],
+        )
+        behaviour.send_polymarket_connection_request = router  # type: ignore[method-assign,assignment]
+        for size in (10.0, 5.0):
+            position = _make_position(TOK_A, size=size)
+            list(behaviour._sell_one_position_with_retry(position))
+        list(behaviour._settle_unresolved_orders())
+        assert _open_orders(behaviour) == [("0xp", TOK_A, 5.0)]
+        position = _make_position(TOK_A, size=2.0)
+        list(behaviour._sell_one_position_with_retry(position))
+        list(behaviour._settle_unresolved_orders())
+
+        assert behaviour.context.state.polymarket_unanswered_sells == {TOK_A: 2.0}
 
     def test_other_sales_do_not_hide_an_unanswered_sell(self, tmp_path: Path) -> None:
         """Selling the rest does not make the withdrawal complete."""
