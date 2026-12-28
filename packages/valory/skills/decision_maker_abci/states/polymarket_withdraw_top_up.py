@@ -35,7 +35,7 @@ class PolymarketWithdrawTopUpRound(PolymarketTopUpRound):
         returns to ``PolymarketWithdrawRound``).
       - Nothing sellable → ``Event.WITHDRAWAL_DONE`` (straight to
         ``WithdrawalIdleRound``; no tx settles).
-      - Transient failure → ``Event.NONE`` (loops), or ``Event.WITHDRAWAL_DONE``
+      - Transient failure -> ``Event.NONE`` (loops), or ``Event.WITHDRAWAL_DONE``
         for a failed positions read once the withdrawal is complete.
     """
 
