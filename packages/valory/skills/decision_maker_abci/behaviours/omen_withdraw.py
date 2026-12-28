@@ -110,10 +110,9 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
          by on-chain balance: the subgraph can still list what was just sold.
       4. Per position: size the sell via marginal-price + calcSellAmount
          halve-retry, drop on revert or sizing exhaustion.
-      5. If nothing sellable: persist ``complete`` (or ``errored``), or nothing
-         when the recorded errors can't be read; emit ``WITHDRAWAL_DONE``
-         (short-circuit; no tx settles, so no ``PostOmenWithdrawRound`` runs
-         this cycle).
+      5. If nothing sellable: persist ``complete`` (or ``errored``) if the store
+         can be read, emit ``WITHDRAWAL_DONE`` (short-circuit; no tx settles,
+         so no ``PostOmenWithdrawRound`` runs this cycle).
       6. Else: persist ``selling``, build the (setApprovalForAll, sell)*N
          multisend, compute the Safe tx hash, emit ``PREPARE_TX`` to route
          through tx settlement and on to ``PostOmenWithdrawRound``.

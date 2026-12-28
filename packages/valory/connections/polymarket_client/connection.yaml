@@ -12,7 +12,7 @@ fingerprint:
   relayer_proxy.py: bafybeibxtoouexe6ddfegr2mmouaj45quz2fw5brnspjorjameh7ntdpta
   request_types.py: bafybeibap3kbsloofhczus7cnxxiuqef4clc6g3ln6gnxlprbbkhi43ogm
   tests/__init__.py: bafybeidaak6fyuz5yecy5cbpbf3a7zzztkjjbkmqerpamw7lsdihsfvy44
-  tests/test_connection.py: bafybeidf4ukc3qu37mlbrrh64llb5uzbusahjxl7irlgtgxbppq4umbn4i
+  tests/test_connection.py: bafybeic43cjccigeri26qsbwyqgwnidfx7xybfexqgd6vhqxf4jizqhxoa
   tests/test_connection_dw.py: bafybeicvf5lmhr7ho2bxkqci5xaes22qxnyoybefbcwzvltc4klknk2rsu
   tests/test_relayer_proxy.py: bafybeidrbjm6a5u2dst3cjmos6r53yj7gnpy6hw7tb4ve4zawbllgfik5y
 fingerprint_ignore_patterns: []

@@ -80,14 +80,9 @@ class OmenWithdrawalStore(WithdrawalStore):
         finished = state in (WITHDRAWAL_STATE_COMPLETE, WITHDRAWAL_STATE_ERRORED)
         if not finished or self._on_finished is None:
             return True
-        fills, errors = self.fills(), self.errors()
-        if fills is None or errors is None:
-            self._logger.error(
-                f"{self.log_prefix}: can't read the fills or errors, so the feed card of "
-                "this withdrawal was not recorded"
-            )
-            return True
-        self._on_finished(fills, errors, state == WITHDRAWAL_STATE_COMPLETE)
+        rows = self.feed_rows()
+        if rows is not None:
+            self._on_finished(*rows, state == WITHDRAWAL_STATE_COMPLETE)
         return True
 
     def record_fill(self, event: Dict[str, Any]) -> None:

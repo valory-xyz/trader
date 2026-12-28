@@ -4805,6 +4805,21 @@ class TestPolymarketOrderWithoutOutcome:
         (error,) = _read_store(tmp_path)["withdrawal_errors"]
         assert "nothing was filled" in error["reason"]
 
+    def test_fill_beside_an_error_is_saved(self, tmp_path: Path) -> None:
+        """Only what is left of the position is offered again."""
+        reply = {
+            "status": "matched",
+            "filled_shares": 4.0,
+            "filled_usdc": 2.0,
+            "error": "partly refused",
+        }
+        rest = {"status": "matched", "filled_shares": 6.0, "filled_usdc": 3.0}
+        _, sale, sent = self._start(tmp_path, [reply, rest])
+        list(sale)
+        assert [payload["params"]["amount"] for payload in sent] == [10.0, 6.0]
+        fills = _read_store(tmp_path)["withdrawal_fills"]
+        assert [fill["shares_sold"] for fill in fills] == [4.0, 6.0]
+
     def test_unmatched_sell_is_retried(self, tmp_path: Path) -> None:
         """A zero fill with a status that explains it leaves nothing open."""
         reply = {"status": "unmatched", "filled_shares": 0.0, "order_id": "0xo"}
@@ -4915,6 +4930,21 @@ def test_unreadable_errors_do_not_complete_the_sell_off(tmp_path: Path) -> None:
     record.assert_not_called()
     logged = str(behaviour.context.logger.error.mock_calls)
     assert "can't read the recorded errors" in logged and "feed card" in logged
+
+
+@pytest.mark.parametrize("unreadable", ["fills", "errors"])
+def test_unreadable_rows_give_no_feed_card(tmp_path: Path, unreadable: str) -> None:
+    """The log tells why the finished withdrawal has no card."""
+    _seed_store(tmp_path, withdrawal_fills=[{"token_id": TOK_A, "shares_sold": 1.0}])
+    behaviour = _make_behaviour(tmp_path)
+    with (
+        patch.object(behaviour._store, unreadable, return_value=None),
+        patch.object(behaviour, "_record_positions_sold") as record,
+    ):
+        behaviour._finish_withdrawal(complete=False)
+    assert _read_store(tmp_path)["withdrawal_state"] == "errored"
+    record.assert_not_called()
+    assert "feed card" in str(behaviour.context.logger.error.call_args)
 
 
 def test_unreadable_earlier_fills_leave_the_feed_card(tmp_path: Path) -> None:

@@ -93,15 +93,9 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
         state = WITHDRAWAL_STATE_COMPLETE if complete else WITHDRAWAL_STATE_ERRORED
         if not self._store.set_state(state):
             return
-        fills, errors = self._store.fills(), self._store.errors()
-        if fills is None or errors is None:
-            self.context.logger.error(
-                "withdrawal: can't read the fills or errors, so the feed card of this "
-                "withdrawal was not recorded"
-            )
-            return
-        if fills:
-            self._record_positions_sold(fills, errors, complete)
+        rows = self._store.feed_rows()
+        if rows is not None and rows[0]:
+            self._record_positions_sold(*rows, complete)
 
     def _record_fill(
         self,

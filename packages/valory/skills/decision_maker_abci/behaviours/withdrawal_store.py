@@ -22,7 +22,7 @@
 import json
 from logging import Logger
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from packages.valory.skills.agent_performance_summary_abci.models import (
     write_json_atomically,
@@ -32,9 +32,9 @@ from packages.valory.skills.chatui_abci.models import (
     FILLS_KEY,
     RowsKey,
     WITHDRAWAL_STATE_COMPLETE,
+    WITHDRAWAL_STATE_KEY,
 )
 
-STATE_KEY = "withdrawal_state"
 # The ``token_id`` of a row that is not about one identifiable position.
 TOP_LEVEL_ERROR_TOKEN_ID = ""  # nosec B105
 
@@ -138,6 +138,19 @@ class WithdrawalStore:
         """Return the latest sweep's errors, or ``None`` when they can't be read."""
         return self._rows(ERRORS_KEY)
 
+    def feed_rows(
+        self,
+    ) -> Optional[Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]]:
+        """Return the fills and errors for the feed card, or ``None`` if either is unreadable."""
+        fills, errors = self.fills(), self.errors()
+        if fills is None or errors is None:
+            self._logger.error(
+                f"{self.log_prefix}: can't read the fills or errors, so the feed card of "
+                "this withdrawal was not recorded"
+            )
+            return None
+        return fills, errors
+
     def clear_errors(self) -> None:
         """Clear the last sweep's errors; fills accumulate until a new withdrawal."""
         self._unsaved.pop(ERRORS_KEY, None)
@@ -149,7 +162,7 @@ class WithdrawalStore:
         :param state: the new state.
         :return: whether it was saved.
         """
-        if not self.update({STATE_KEY: state}):
+        if not self.update({WITHDRAWAL_STATE_KEY: state}):
             return False
         self._logger.info(f"{self.log_prefix}: state -> {state}")
         return True
@@ -157,6 +170,6 @@ class WithdrawalStore:
     def is_complete(self) -> Optional[bool]:
         """Return whether the withdrawal is finished, or ``None`` when it can't be read."""
         store = self._load()
-        return (
-            None if store is None else store.get(STATE_KEY) == WITHDRAWAL_STATE_COMPLETE
-        )
+        if store is None:
+            return None
+        return store.get(WITHDRAWAL_STATE_KEY) == WITHDRAWAL_STATE_COMPLETE

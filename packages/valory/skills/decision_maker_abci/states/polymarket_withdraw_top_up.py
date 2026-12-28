@@ -37,7 +37,7 @@ class PolymarketWithdrawTopUpRound(PolymarketTopUpRound):
         ``WithdrawalIdleRound``; no tx settles), also when there is no
         DepositWallet to sell from yet.
       - Transient failure -> ``Event.NONE`` (loops), or ``Event.WITHDRAWAL_DONE``
-        for a failed positions read once the withdrawal is complete.
+        for a failed positions read unless the withdrawal is known to be unfinished.
     """
 
     none_event = Event.NONE

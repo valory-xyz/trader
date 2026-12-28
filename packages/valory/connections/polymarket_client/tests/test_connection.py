@@ -1552,6 +1552,24 @@ class TestSellPosition:
         assert "outcome_unknown" not in response
         assert "market is paused" in str(conn.logger.error.call_args)
 
+    def test_fill_is_kept_beside_an_error(self) -> None:
+        """What was sold is returned even when the reply also has an error."""
+        conn = _make_connection()
+        conn.client.create_market_order.return_value = self._make_signed_order_v2()
+        conn.client.post_order.return_value = {
+            "errorMsg": "partly refused",
+            "orderID": "0xabc",
+            "status": "matched",
+            "makingAmount": "60",
+            "takingAmount": "25.8",
+        }
+
+        response, error = conn._sell_position(
+            token_id="tok123", amount=100.0  # nosec B106
+        )
+        assert error == "partly refused"
+        assert (response["filled_shares"], response["filled_usdc"]) == (60.0, 25.8)
+
     # Old test ``test_post_order_none_response`` (which asserted the broken
     # ``return resp, None`` shape on falsy post_order) was replaced by
     # ``test_sell_position_returns_error_on_none_post_order`` further down,

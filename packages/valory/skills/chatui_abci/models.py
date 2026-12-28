@@ -73,6 +73,7 @@ RowsKey = Literal["withdrawal_fills", "withdrawal_errors"]
 FILLS_KEY: Literal["withdrawal_fills"] = "withdrawal_fills"
 ERRORS_KEY: Literal["withdrawal_errors"] = "withdrawal_errors"
 PLANNED_FPMMS_KEY = "planned_fpmms"
+WITHDRAWAL_STATE_KEY = "withdrawal_state"
 WITHDRAWAL_STATE_IDLE = "idle"
 WITHDRAWAL_STATE_ARMED = "armed"
 WITHDRAWAL_STATE_SELLING = "selling"
