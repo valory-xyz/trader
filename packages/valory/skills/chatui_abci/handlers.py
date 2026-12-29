@@ -123,12 +123,15 @@ from packages.valory.skills.chatui_abci.models import (
     ChatTurn,
     ConfigChange,
     ConfigProposal,
+    ERRORS_KEY,
+    FILLS_KEY,
     Offer,
     RemovedMech,
     SharedState,
     TradingStrategyUI,
     WITHDRAWAL_STATE_ARMED,
     WITHDRAWAL_STATE_IDLE,
+    WITHDRAWAL_STATE_KEY,
 )
 from packages.valory.skills.chatui_abci.prompts import (
     CHATUI_PROMPT,
@@ -2399,11 +2402,11 @@ class HttpHandler(BaseHttpHandler):
         :return: payload dict matching the documented withdrawal-status shape.
         """
         store = self.shared_state._get_current_json_store()
-        fills = store.get("withdrawal_fills", []) or []
-        errors = store.get("withdrawal_errors", []) or []
+        fills = store.get(FILLS_KEY, []) or []
+        errors = store.get(ERRORS_KEY, []) or []
         venue = "polymarket" if self.context.params.is_running_on_polymarket else "omen"
         return {
-            "mode": store.get("withdrawal_state", WITHDRAWAL_STATE_IDLE),
+            "mode": store.get(WITHDRAWAL_STATE_KEY, WITHDRAWAL_STATE_IDLE),
             "venue": venue,
             "positions_total": len(fills) + len(errors),
             "positions_sold": len(fills),
@@ -2423,9 +2426,11 @@ class HttpHandler(BaseHttpHandler):
             cfg.withdrawal_fills = []
             cfg.withdrawal_errors = []
             self._store_chatui_param_to_json("withdrawal_mode", True)
-            self._store_chatui_param_to_json("withdrawal_state", WITHDRAWAL_STATE_ARMED)
-            self._store_chatui_param_to_json("withdrawal_fills", [])
-            self._store_chatui_param_to_json("withdrawal_errors", [])
+            self._store_chatui_param_to_json(
+                WITHDRAWAL_STATE_KEY, WITHDRAWAL_STATE_ARMED
+            )
+            self._store_chatui_param_to_json(FILLS_KEY, [])
+            self._store_chatui_param_to_json(ERRORS_KEY, [])
         self._send_ok_response(http_msg, http_dialogue, self._build_withdrawal_status())
 
     def _handle_get_withdrawal(

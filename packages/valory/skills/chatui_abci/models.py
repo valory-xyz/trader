@@ -27,7 +27,18 @@ import time
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Tuple, Type
+from typing import (
+    Any,
+    Dict,
+    FrozenSet,
+    List,
+    Literal,
+    NamedTuple,
+    Optional,
+    Tuple,
+    Type,
+    get_args,
+)
 
 from aea.skills.base import SkillContext
 
@@ -59,20 +70,19 @@ ANSWERING_TIMEOUT_SECONDS = 300
 
 FILE_READ_MODE = "r"
 
-WITHDRAWAL_STATE_IDLE = "idle"
-WITHDRAWAL_STATE_ARMED = "armed"
-WITHDRAWAL_STATE_SELLING = "selling"
-WITHDRAWAL_STATE_COMPLETE = "complete"
-WITHDRAWAL_STATE_ERRORED = "errored"
-WITHDRAWAL_STATES = frozenset(
-    {
-        WITHDRAWAL_STATE_IDLE,
-        WITHDRAWAL_STATE_ARMED,
-        WITHDRAWAL_STATE_SELLING,
-        WITHDRAWAL_STATE_COMPLETE,
-        WITHDRAWAL_STATE_ERRORED,
-    }
-)
+RowsKey = Literal["withdrawal_fills", "withdrawal_errors"]
+WithdrawalKey = Literal[RowsKey, "planned_fpmms", "withdrawal_state"]
+WithdrawalState = Literal["idle", "armed", "selling", "complete", "errored"]
+FILLS_KEY: Literal["withdrawal_fills"] = "withdrawal_fills"
+ERRORS_KEY: Literal["withdrawal_errors"] = "withdrawal_errors"
+PLANNED_FPMMS_KEY: WithdrawalKey = "planned_fpmms"
+WITHDRAWAL_STATE_KEY: WithdrawalKey = "withdrawal_state"
+WITHDRAWAL_STATE_IDLE: WithdrawalState = "idle"
+WITHDRAWAL_STATE_ARMED: WithdrawalState = "armed"
+WITHDRAWAL_STATE_SELLING: WithdrawalState = "selling"
+WITHDRAWAL_STATE_COMPLETE: WithdrawalState = "complete"
+WITHDRAWAL_STATE_ERRORED: WithdrawalState = "errored"
+WITHDRAWAL_STATES = frozenset(get_args(WithdrawalState))
 
 
 class TradingStrategyUI(enum.Enum):
@@ -93,11 +103,21 @@ class ChatuiConfig:
     fixed_bet_size: Optional[int] = None
     max_bet_size: Optional[int] = None
     withdrawal_mode: bool = False
-    withdrawal_state: str = WITHDRAWAL_STATE_IDLE
+    withdrawal_state: WithdrawalState = WITHDRAWAL_STATE_IDLE
     withdrawal_fills: List[Dict[str, Any]] = field(default_factory=list)
     withdrawal_errors: List[Dict[str, Any]] = field(default_factory=list)
     # Trades per staking epoch; ``None`` means the ``default_activity_goal`` param.
     activity_goal: Optional[int] = None
+    # Markets whose Omen withdrawal sales may be recorded.
+    planned_fpmms: List[str] = field(default_factory=list)
+
+    def to_store(self) -> Dict[str, Any]:
+        """Return the config as it is saved on disk."""
+        store = asdict(self)
+        # A release that does not know this key resets every setting when it finds it.
+        if not self.planned_fpmms:
+            del store[PLANNED_FPMMS_KEY]
+        return store
 
 
 def apply_chatui_bet_sizes(
@@ -265,7 +285,7 @@ class SharedState(BaseSharedState):
             )
             cfg.withdrawal_mode = False
             cfg.withdrawal_state = WITHDRAWAL_STATE_IDLE
-            self._set_json_store(asdict(cfg))
+            self._set_json_store(cfg.to_store())
 
     @property
     def chatui_config(self) -> ChatuiConfig:
@@ -489,7 +509,7 @@ class SharedState(BaseSharedState):
             self._chatui_config.withdrawal_state = WITHDRAWAL_STATE_IDLE
             self._chatui_config.withdrawal_mode = False
 
-        self._set_json_store(asdict(self._chatui_config))
+        self._set_json_store(self._chatui_config.to_store())
 
 
 class ChatuiParams(BaseParams):

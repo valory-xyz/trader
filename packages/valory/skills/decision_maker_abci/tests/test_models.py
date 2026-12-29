@@ -462,6 +462,15 @@ class TestSharedStateInit:
         # "never computed" (None ⇒ read on-chain) from a computed OLD verdict
         # (False ⇒ cache hit). A False default would suppress the first read.
         assert state.staking_regime_is_new is None
+        assert state.position_move_submitted is False
+        assert state.withdrawal_unsold_positions == frozenset()
+        assert state.withdrawal_unsaved_records == {}
+        assert state.polymarket_unresolved_orders == []
+        assert state.polymarket_unanswered_sells == {}
+        assert state.withdrawal_has_unreadable_position is False
+        assert state.omen_unread_sales == []
+        assert state.omen_unsettled_positions == {}
+        assert state.omen_lost_sales == {}
 
 
 class TestOrderbookFailures:

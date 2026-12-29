@@ -268,14 +268,18 @@ class TestReadDepositWalletFile:
         assert b._read_deposit_wallet_file()["dw_address"] == DW
 
     def test_absent_returns_none(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """A missing store file yields None."""
-        assert _make_behaviour(tmp_path)._read_deposit_wallet_file() is None
-
-    def test_malformed_returns_none(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """A malformed store file yields None."""
+        """A missing store file yields None, and is no failed read."""
         b = _make_behaviour(tmp_path)
-        (tmp_path / DEPOSIT_WALLET_STORE).write_text("not json")
         assert b._read_deposit_wallet_file() is None
+        b.context.logger.warning.assert_not_called()
+
+    @pytest.mark.parametrize("content", ["not json", "[1]"])
+    def test_malformed_returns_none(self, tmp_path, content) -> None:  # type: ignore[no-untyped-def]
+        """A malformed store file yields None, with a warning."""
+        b = _make_behaviour(tmp_path)
+        (tmp_path / DEPOSIT_WALLET_STORE).write_text(content)
+        assert b._read_deposit_wallet_file() is None
+        assert "Failed to read" in b.context.logger.warning.call_args.args[0]
 
 
 class TestAwaitRelayerTx:
@@ -322,10 +326,11 @@ class TestResolveOrDeployDw:
     """DW resolution: persisted state vs deploy + receipt discovery."""
 
     def test_persisted_owner_match(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """A persisted DW with matching owner is reused without deploying."""
+        """A persisted DW with matching owner, in any case, is reused without deploying."""
         b = _make_behaviour(tmp_path)
+        b.context.agent_address = "0xAbC"
         (tmp_path / DEPOSIT_WALLET_STORE).write_text(
-            json.dumps({"dw_address": DW, "dw_owner": "agent"})
+            json.dumps({"dw_address": DW, "dw_owner": "0xabc"})
         )
         sent = []
         b._send_polymarket_request = lambda rt, p: _gen_return(  # type: ignore[method-assign]

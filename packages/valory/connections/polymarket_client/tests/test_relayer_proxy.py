@@ -141,6 +141,7 @@ class TestRequest:
             with pytest.raises(RelayerProxyError) as excinfo:
                 client._request("GET", "transaction")
         assert str(excinfo.value) == "Relayer proxy GET transaction failed: boom"
+        assert excinfo.value.is_rejection is False
 
     def test_request_http_error(self) -> None:
         """A non-2xx status is wrapped."""
@@ -149,6 +150,21 @@ class TestRequest:
         with patch.object(requests, "request", return_value=_resp({}, raise_exc=err)):
             with pytest.raises(RelayerProxyError):
                 client._request("GET", "transaction")
+
+    @pytest.mark.parametrize(
+        "status,is_rejection", [(400, True), (429, False), (502, False)]
+    )
+    def test_only_a_4xx_answer_is_a_rejection(
+        self, status: int, is_rejection: bool
+    ) -> None:
+        """Anything else may hide an accepted transaction."""
+        response = requests.Response()
+        response.status_code = status
+        response._content = b"no"
+        with patch.object(requests, "request", return_value=response):
+            with pytest.raises(RelayerProxyError) as excinfo:
+                _make_client()._request("POST", "exec_wallet_batch")
+        assert excinfo.value.is_rejection is is_rejection
 
     def test_request_2xx_non_json_body_is_reported(self) -> None:
         """A 2xx non-JSON reply names the decode error and the capped body."""
@@ -163,6 +179,7 @@ class TestRequest:
             "Relayer proxy GET transaction returned non-JSON: "
             f"{excinfo.value.__cause__}: <html>{'x' * 494}"
         )
+        assert excinfo.value.is_rejection is False
 
 
 class TestDeployedAndDeploy:
@@ -245,10 +262,11 @@ class TestExecWalletBatch:
         """exec_wallet_batch raises when no transaction id is returned."""
         client = _make_client()
         with patch.object(client, "_request", return_value={}):
-            with pytest.raises(RelayerProxyError, match="no transaction id"):
+            with pytest.raises(RelayerProxyError, match="no transaction id") as e:
                 client.exec_wallet_batch(
                     DW, nonce=0, calls=[{"target": PUSD, "data": "0x"}]
                 )
+        assert e.value.is_rejection is False
 
     def test_signature_is_deterministic_for_same_batch(self) -> None:
         """The same batch inputs produce the same owner signature."""

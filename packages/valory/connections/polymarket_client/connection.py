@@ -23,11 +23,12 @@
 import contextlib
 import dataclasses
 import json
+import math
 import time
+import traceback
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from functools import cached_property
-from http import HTTPStatus
 from itertools import product
 from typing import (
     Any,
@@ -65,9 +66,11 @@ from packages.valory.connections.polymarket_client.relayer_proxy import (
     RelayerProxyError,
     TX_TERMINAL_FAIL,
     TX_TERMINAL_OK,
+    is_definite_rejection,
 )
 from packages.valory.connections.polymarket_client.request_types import (
     CLOB_UNREACHABLE,
+    OUTCOME_UNKNOWN,
     RequestType,
 )
 from packages.valory.protocols.srr.dialogues import SrrDialogue
@@ -139,6 +142,8 @@ TRADE_FIELDS_V2_TO_V1 = {
 }
 # Set on a Protocol V2 positions row: the holder's PositionManager balance.
 V2_BALANCE_KEY = "positionManagerBalance"
+# Position amounts and an order's ``size_matched`` are fixed-point, like pUSD.
+CTF_DECIMAL_FACTOR = 10**6
 ROUTER_REDEEM_TYPES = ["bytes31", "uint256", "uint256"]
 ROUTER_REDEEM_SELECTOR = keccak(text=f"redeem({','.join(ROUTER_REDEEM_TYPES)})")[:4]
 
@@ -252,22 +257,6 @@ class PlaceBetError(TypedDict, total=False):
     below_minimum: bool
     # Present only when retryable.
     signed_order_json: str
-
-
-def _is_definite_rejection(status: Optional[int]) -> bool:
-    """Whether the CLOB's answer to a POST is a 4xx other than 429.
-
-    Anything else (no reply, a 5xx, a 429, an unexpected status) may hide a match
-    or a refusal to take the order, so it is not a definite answer.
-
-    :param status: the HTTP status of the answer, ``None`` when there was none.
-    :return: whether the order is known not to have been placed.
-    """
-    return (
-        status is not None
-        and HTTPStatus.BAD_REQUEST <= status < HTTPStatus.INTERNAL_SERVER_ERROR
-        and status != HTTPStatus.TOO_MANY_REQUESTS
-    )
 
 
 def _poly_api_error_message(e: PolyApiException, fallback_prefix: str) -> str:
@@ -1061,7 +1050,7 @@ class PolymarketClientConnection(BaseSyncConnection):
             return response, error_msg
         if FOK_KILLED_MARKER in lowered:
             response["fok_killed"] = True
-        if not _is_definite_rejection(e.status_code):
+        if not is_definite_rejection(e.status_code):
             response["retryable"] = True
             response["signed_order_json"] = signed_order_json
         return response, error_msg
@@ -1096,7 +1085,9 @@ class PolymarketClientConnection(BaseSyncConnection):
         :param amount: shares (CTF token units) to sell, not USDC.
         :param funder: DepositWallet address funding the sell. When
             given, the CLOB client is (re)bound to sign POLY_1271/funder=DW.
-        :return: ``(response_payload, error_or_none)``.
+        :return: ``(response_payload, error_or_none)``; an error can come
+            with a fill, and its payload has ``OUTCOME_UNKNOWN`` set when the order
+            may still have sold.
         """
         error_msg = self._ensure_dw_funder(funder or self.dw_address)
         if error_msg:
@@ -1128,13 +1119,27 @@ class PolymarketClientConnection(BaseSyncConnection):
                 order_type=OrderType.FAK,
             )
             signed = self.client.create_market_order(mo)
-
+        except Exception as e:  # pylint: disable=broad-except  # nothing was posted
+            error_msg = (
+                _poly_api_error_message(e, "Error selling position")
+                if isinstance(e, PolyApiException)
+                else f"Error selling position: {e!r}"
+            )
+            self.logger.exception(f"Sell of {token_id} not sent: {error_msg}")
+            return {"error": error_msg}, error_msg
+        try:
             resp: Dict = self.client.post_order(signed, OrderType.FAK)
 
-            if not resp:
-                error_msg = "post_order returned empty response"
-                self.logger.error(error_msg)
-                return {"error": error_msg}, error_msg
+            if not resp or not isinstance(resp, dict):
+                error_msg = (
+                    "post_order returned no JSON object"
+                    if resp
+                    else "post_order returned empty response"
+                )
+                self.logger.error(
+                    f"Sell of {token_id}: {error_msg}: {str(resp)[:200]!r}"
+                )
+                return {"error": error_msg, OUTCOME_UNKNOWN: True}, error_msg
 
             order_id = resp.get("orderID") or ""
             status = (resp.get("status") or "").lower()
@@ -1167,32 +1172,48 @@ class PolymarketClientConnection(BaseSyncConnection):
             # live partial fill on Polygon mainnet where ``balance`` =
             # 11596040, ``sum of matched orders`` = 11590000 confirmed that
             # ``makingAmount: 11.59`` was shares.)
-            taking_amount_raw = resp.get("takingAmount") or 0.0
-            making_amount_raw = resp.get("makingAmount") or 0.0
-            filled_shares = float(making_amount_raw) if making_amount_raw else 0.0
-            filled_usdc = float(taking_amount_raw) if taking_amount_raw else 0.0
+            try:
+                filled_shares = float(resp.get("makingAmount") or 0.0)
+                filled_usdc = float(resp.get("takingAmount") or 0.0)
+                if not (math.isfinite(filled_shares) and math.isfinite(filled_usdc)):
+                    raise ValueError("non-finite amount")
+            except (TypeError, ValueError, OverflowError) as e:
+                error_msg = f"unreadable amounts in the sell reply: {e}"
+                self.logger.error(f"Sell of {token_id}: {error_msg}: {resp!r}")
+                return {
+                    "order_id": order_id,
+                    "status": status,
+                    "error": error_msg,
+                    OUTCOME_UNKNOWN: True,
+                }, error_msg
             fill_price = filled_usdc / filled_shares if filled_shares > 0 else 0.0
+            clob_error = resp.get("errorMsg") or None
+            if clob_error:
+                self.logger.error(f"Sell of {token_id}: CLOB error: {clob_error}")
 
             return (
                 {
                     "order_id": order_id,
-                    "status": resp.get("status") or "",
+                    "status": status,
                     "filled_shares": filled_shares,
                     "filled_usdc": filled_usdc,
                     "fill_price": fill_price,
                     "raw": resp,
                 },
-                None,
+                clob_error,
             )
 
         except PolyApiException as e:
-            error_msg = (
-                e.error_msg.get("error")
-                if isinstance(e.error_msg, dict) and e.error_msg.get("error")
-                else f"Error selling position: {e}"
+            error_msg = _poly_api_error_message(e, "Error selling position")
+            is_unknown = not is_definite_rejection(e.status_code)
+            self.logger.error(
+                f"Sell of {token_id} failed (HTTP status: {e.status_code}, "
+                f"outcome unknown: {is_unknown}): {error_msg}"
             )
-            self.logger.error(error_msg)
-            return {"error": error_msg}, error_msg
+            response: Dict[str, Any] = {"error": error_msg}
+            if is_unknown:
+                response[OUTCOME_UNKNOWN] = True
+            return response, error_msg
 
     def _get_order(self, order_id: str) -> Tuple[Any, Any]:
         """Look up a single order via ``client.get_order``.
@@ -1204,11 +1225,16 @@ class PolymarketClientConnection(BaseSyncConnection):
         :param order_id: CLOB order id to look up.
         :return: ``(order_payload, error_or_none)``. The payload is the
             raw ``client.get_order`` response (may be ``None`` if the data
-            API hasn't indexed the order yet). On ``PolyApiException`` the
-            tuple shape mirrors the rest of this connection's handlers.
+            API hasn't indexed the order yet). On ``PolyApiException``, or a
+            reply that is not a JSON object, the tuple shape mirrors the rest
+            of this connection's handlers.
         """
         try:
             order = self.client.get_order(order_id)
+            if order and not isinstance(order, dict):
+                error_msg = f"get_order of {order_id} returned no JSON object"
+                self.logger.error(f"{error_msg}: {str(order)[:200]!r}")
+                return {"error": error_msg}, error_msg
             return order, None
         except PolyApiException as e:
             error_msg = _poly_api_error_message(e, f"Error fetching order {order_id}")
@@ -1714,7 +1740,7 @@ class PolymarketClientConnection(BaseSyncConnection):
 
     def _positions_params(
         self,
-        size_threshold: int,
+        size_threshold: float,
         limit: int,
         sort_by: str,
         sort_direction: str,
@@ -1802,6 +1828,26 @@ class PolymarketClientConnection(BaseSyncConnection):
         except (KeyError, TypeError, ValueError):
             return True
 
+    def _log_rpc_error(self, message: str, e: Exception) -> str:
+        """Log an RPC failure without its text, which can contain the RPC's API key.
+
+        :param message: what failed.
+        :param e: the exception.
+        :return: the message with the exception's type.
+        """
+        error = f"{message}: {type(e).__name__}"
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        rpc_response = getattr(e, "rpc_response", None)
+        rpc_error = (
+            rpc_response.get("error") if isinstance(rpc_response, dict) else None
+        )
+        code = rpc_error.get("code") if isinstance(rpc_error, dict) else None
+        frames = "".join(traceback.format_tb(e.__traceback__))
+        self.logger.error(
+            f"{error} (HTTP status: {status}, RPC error code: {code})\n{frames}"
+        )
+        return error
+
     def _select_positions(
         self,
         rows: List[Dict[str, Any]],
@@ -1839,16 +1885,53 @@ class PolymarketClientConnection(BaseSyncConnection):
             error_msg = f"No matching module in {DATA_API_TOKENS_URL}: {unknown}"
             self.logger.error(error_msg)
             return None, error_msg
-        balances = self._erc1155_balance_of_batch(
-            self.position_manager, holder, [int(r["token_id"]) for r, _ in v2]
-        )
+        try:
+            balances = self._erc1155_balance_of_batch(
+                self.position_manager, holder, [int(r["token_id"]) for r, _ in v2]
+            )
+        except Exception as e:  # pylint: disable=broad-except
+            return None, self._log_rpc_error(f"Can't read the balances of {holder}", e)
         for (_, position), balance in zip(v2, balances, strict=True):
             position[V2_BALANCE_KEY] = balance
         return positions, None
 
+    def _held_positions(
+        self, positions: List[Dict[str, Any]], holder: str
+    ) -> List[Dict[str, Any]]:
+        """Return the positions the holder has on-chain, with their on-chain sizes.
+
+        :param positions: the positions keyed by v1 names.
+        :param holder: the address to read the balances of.
+        :return: the held positions; one without a usable token id is kept as it is.
+        """
+        balances: Dict[Any, int] = {
+            p["asset"]: p[V2_BALANCE_KEY] for p in positions if V2_BALANCE_KEY in p
+        }
+        v1_ids = [
+            p["asset"]
+            for p in positions
+            if V2_BALANCE_KEY not in p and str(p.get("asset")).isdecimal()
+        ]
+        v1_balances = self._erc1155_balance_of_batch(
+            self.ctf_address, holder, [int(token_id) for token_id in v1_ids]
+        )
+        balances.update(zip(v1_ids, v1_balances, strict=True))
+        held = []
+        for position in positions:
+            balance = balances.get(position.get("asset"))
+            if balance is None:
+                held.append(position)
+            elif balance:
+                held.append({**position, "size": balance / CTF_DECIMAL_FACTOR})
+            else:
+                self.logger.info(
+                    f"Position {position['asset']} is listed but {holder} holds none"
+                )
+        return held
+
     def _get_positions(
         self,
-        size_threshold: int = 1,
+        size_threshold: float = 1,
         limit: int = DATA_API_PAGE_LIMIT,
         sort_by: str = "TOKENS",
         sort_direction: str = "DESC",
@@ -1886,11 +1969,12 @@ class PolymarketClientConnection(BaseSyncConnection):
 
     def _fetch_all_positions(
         self,
-        size_threshold: int = 1,
+        size_threshold: float = 1,
         sort_by: str = "TOKENS",
         sort_direction: str = "DESC",
         redeemable: Optional[bool] = None,
         address: Optional[str] = None,
+        onchain: bool = False,
     ) -> Tuple[Any, Any]:
         """Fetch all positions from Polymarket by paginating through all results for an address.
 
@@ -1901,6 +1985,8 @@ class PolymarketClientConnection(BaseSyncConnection):
         :param address: holder address to query; defaults to the Safe. The
             CLOB v2 withdrawal sell-loop passes the DepositWallet (the CTF was
             moved Safe→DW by the withdrawal top-up, so the Safe now reads 0).
+        :param onchain: take each size from the chain and leave out the positions
+            the holder no longer has, which the Data API can still list for a while.
         :return: Tuple of (all_positions_data, error_message)
         """
         params = self._positions_params(
@@ -1920,6 +2006,13 @@ class PolymarketClientConnection(BaseSyncConnection):
         )
         if error:
             return None, error
+        if onchain:
+            try:
+                positions = self._held_positions(positions or [], params["user"])
+            except Exception as e:  # pylint: disable=broad-except
+                return None, self._log_rpc_error(
+                    f"Can't read the balances of {params['user']}", e
+                )
         self.logger.info(
             f"Fetched total of {len(positions)} positions for {params['user']}"
         )
@@ -2186,7 +2279,7 @@ class PolymarketClientConnection(BaseSyncConnection):
         try:
             return self._erc20_balance_of(self.collateral_address, dw) / 10**6
         except Exception as e:  # noqa: BLE001 - best-effort on-chain read
-            self.logger.warning(f"Could not read DepositWallet pUSD balance ({e}).")
+            self._log_rpc_error("Could not read DepositWallet pUSD balance", e)
             return None
 
     def _erc20_balance_of(self, token_address: str, owner: str) -> int:
@@ -2281,7 +2374,11 @@ class PolymarketClientConnection(BaseSyncConnection):
                     "DepositWallet address not available"
                 )
             calls = [{"target": t["to"], "data": t["data"]} for t in transactions]
-            nonce = self._dw_nonce(dw)
+            try:
+                nonce = self._dw_nonce(dw)
+            except Exception as e:  # pylint: disable=broad-except
+                error = self._log_rpc_error(f"Can't read the nonce of {dw}", e)
+                return {"error": error}, error
             tx_id = self.relayer_proxy.exec_wallet_batch(dw, nonce, calls)
             return {"transaction_id": tx_id, "dw_address": dw}, None
         except (RelayerProxyError, ValueError, TypeError, KeyError) as e:
@@ -2304,7 +2401,8 @@ class PolymarketClientConnection(BaseSyncConnection):
 
         :param dw_address: the DW to sweep; defaults to the known DW.
         :param token_ids: position (outcome) token ids whose DW balance to sweep.
-        :return: ``({"swept", "amount", "transaction_id"}, error_or_none)``.
+        :return: ``({"swept", "amount", "transaction_id"}, error_or_none)``; an error
+            has ``OUTCOME_UNKNOWN`` set when the relayer may have taken the batch.
         """
         target_dw = dw_address or self.dw_address
         if not target_dw:
@@ -2343,21 +2441,25 @@ class PolymarketClientConnection(BaseSyncConnection):
             if not calls:
                 return {"swept": False, "amount": 0, "transaction_id": None}, None
             nonce = self._dw_nonce(dw)
+        except Exception as e:  # pylint: disable=broad-except  # nothing was sent
+            error = self._log_rpc_error(
+                f"sweep_dw of {target_dw} failed before sending", e
+            )
+            return {"error": error}, error
+        try:
             tx_id = self.relayer_proxy.exec_wallet_batch(dw, nonce, calls)
-            # ``swept=True`` means the relayer ACCEPTED the batch submission, not
-            # that it settled on-chain. The relayed tx can still fail later
-            # (out-of-gas, nonce race); settlement is polled by the behaviour via
-            # RELAYER_TX, and any CTF left in the DW is reclaimed on the next
-            # withdrawal/top-up pass. Treat the paired ``transaction_id`` as a
-            # submission handle, not a settlement confirmation.
-            return {
-                "swept": True,
-                "amount": swept_collateral,
-                "transaction_id": tx_id,
-            }, None
         except (RelayerProxyError, ValueError, TypeError) as e:
             self.logger.error(f"sweep_dw failed: {e}")
-            return {"error": str(e)}, str(e)
+            response: Dict[str, Any] = {"error": str(e)}
+            if isinstance(e, RelayerProxyError) and not e.is_rejection:
+                response[OUTCOME_UNKNOWN] = True
+            return response, str(e)
+        # ``swept`` means the relayer accepted the batch; it can still fail on-chain.
+        return {
+            "swept": True,
+            "amount": swept_collateral,
+            "transaction_id": tx_id,
+        }, None
 
     def _extract_dw_from_receipt(self, tx_hash: str) -> Optional[str]:
         """Parse a DepositWallet deploy receipt for the newly created DW.
@@ -2371,8 +2473,8 @@ class PolymarketClientConnection(BaseSyncConnection):
         """
         try:
             receipt = self.w3.eth.get_transaction_receipt(tx_hash)
-        except Exception as e:  # pragma: no cover - defensive RPC guard
-            self.logger.warning(f"Could not fetch deploy receipt {tx_hash}: {e}")
+        except Exception as e:  # pylint: disable=broad-except
+            self._log_rpc_error(f"Could not fetch deploy receipt {tx_hash}", e)
             return None
         # The RPC returns ``None`` (not an exception) when the tx is not yet
         # indexed; treat it as "address not available yet", not a crash.
@@ -2694,9 +2796,7 @@ class PolymarketClientConnection(BaseSyncConnection):
             return approval_status, None
 
         except Exception as e:
-            error_msg = f"Error checking approvals: {str(e)}"
-            self.logger.exception(error_msg)
-            return None, error_msg
+            return None, self._log_rpc_error("Error checking approvals", e)
 
     def _fetch_order_book(self, token_id: str) -> Tuple[Any, Any]:
         """Fetch the order book for a given token from the CLOB.

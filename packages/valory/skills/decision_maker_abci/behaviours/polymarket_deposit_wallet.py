@@ -27,7 +27,10 @@ from typing import Any, Dict, Generator, List, Optional, Tuple, cast
 from packages.valory.connections.polymarket_client.connection import (
     PUBLIC_ID as POLYMARKET_CLIENT_CONNECTION_PUBLIC_ID,
 )
-from packages.valory.connections.polymarket_client.request_types import RequestType
+from packages.valory.connections.polymarket_client.request_types import (
+    OUTCOME_UNKNOWN,
+    RequestType,
+)
 from packages.valory.protocols.srr.dialogues import SrrDialogues
 from packages.valory.protocols.srr.message import SrrMessage
 from packages.valory.skills.decision_maker_abci.behaviours.base import (
@@ -38,6 +41,11 @@ from packages.valory.skills.decision_maker_abci.states.check_benchmarking import
 )
 
 DEPOSIT_WALLET_STORE = "deposit_wallet.json"
+# Below this, an order's amounts can round to 0 and the CLOB rejects it.
+DUST_EPSILON = 1e-2
+# ``post_order``'s statuses for an order matched on the spot, or still being matched.
+POST_STATUS_MATCHED = "matched"
+POST_STATUS_DELAYED = "delayed"
 # get_order returns ORDER_STATUS_* enum strings (different vocabulary than
 # post_order's lowercase ``matched``/``delayed``/``unmatched``). LIVE is the
 # only non-terminal value; everything else means we can stop polling.
@@ -115,6 +123,31 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
             return str(decoded["error"])
         return payload
 
+    def _send_dw_sweep(
+        self, dw_address: Optional[str], token_ids: List[int]
+    ) -> Generator[None, None, Optional[Any]]:
+        """Move the DepositWallet's pUSD and positions to the Safe, and note the move.
+
+        :param dw_address: the DepositWallet.
+        :param token_ids: the position token ids to move.
+        :yield: framework yields between dispatch and the connection response.
+        :return: the connection's response, or ``None`` on error.
+        """
+        reply = yield from self.send_polymarket_connection_request(
+            {
+                "request_type": RequestType.SWEEP_DW.value,
+                "params": {"dw_address": dw_address, "token_ids": token_ids},
+            }
+        )
+        response, error = self._extract_response_or_error(reply)
+        # Without a definite answer the relayer may have accepted the sweep.
+        if response is None or response.get(OUTCOME_UNKNOWN) or response.get("swept"):
+            self.shared_state.position_move_submitted = True
+        if error is not None:
+            self.context.logger.error(f"DepositWallet sweep request failed: {error}")
+            return None
+        return response
+
     def _position_token_ids(self) -> list:
         """Best-effort integer CTF outcome token ids of the sampled bet.
 
@@ -164,8 +197,14 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
         path = self.params.store_path / DEPOSIT_WALLET_STORE
         try:
             with open(path) as f:
-                return cast(dict, json.load(f))
-        except (OSError, ValueError):
+                record = json.load(f)
+            if not isinstance(record, dict):
+                raise ValueError("not a JSON object")
+            return record
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as e:
+            self.context.logger.warning(f"Failed to read {path}: {e}")
             return None
 
     def _write_deposit_wallet_file(
@@ -221,22 +260,23 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
         the setup round - the single, durable source of truth for the DW. The
         address is NOT threaded through synchronized data: Polystrat is a
         single-agent (sovereign) deployment, so the local store is authoritative
-        and avoids passing the funder through every round's payload. Provisioning
-        (deploy + trading approvals) is owned by ``PolymarketSetApprovalBehaviour``
-        and guaranteed by the setup gate to have run; this only resolves the
-        recorded DW and defers (returns ``None``) when it is not yet available.
+        and avoids passing the funder through every round's payload.
 
         :return: the DepositWallet address, or ``None`` if not yet available.
         """
-        persisted = self._read_deposit_wallet_file()
-        agent_eoa = self.context.agent_address
-        if (
-            persisted
-            and persisted.get("dw_address")
-            and str(persisted.get("dw_owner") or "").lower() == agent_eoa.lower()
-        ):
-            return persisted["dw_address"]
-        return None
+        return self._check_deposit_wallet_record()[0]
+
+    def _check_deposit_wallet_record(self) -> Tuple[Optional[str], str]:
+        """Return the recorded DepositWallet's address, or ``None`` and why it is unusable."""
+        record = self._read_deposit_wallet_file()
+        if record is None:
+            return None, "the record can't be read"
+        if not record.get("dw_address"):
+            return None, "the record has no address"
+        owner = str(record.get("dw_owner") or "")
+        if owner.lower() != self.context.agent_address.lower():
+            return None, "the record belongs to another agent"
+        return record["dw_address"], ""
 
     @staticmethod
     def _extract_response_or_error(

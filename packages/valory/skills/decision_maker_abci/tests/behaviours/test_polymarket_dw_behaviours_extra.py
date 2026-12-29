@@ -158,6 +158,7 @@ class TestTopUpTxHashFailure:
             return False
 
         b._send_polymarket_request = lambda rt, p: ((yield) or {"dw_address": DW})  # type: ignore[method-assign]
+        b.send_polymarket_connection_request = lambda p: ((yield) or {"swept": False})  # type: ignore[method-assign]
         b._build_multisend_data = lambda: _ok()  # type: ignore[method-assign]
         b._build_multisend_safe_tx_hash = lambda: _fail()  # type: ignore[method-assign]
         b.token_balance = 5_000_000

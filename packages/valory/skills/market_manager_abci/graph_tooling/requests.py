@@ -422,7 +422,7 @@ class QueryingBehaviour(BaseBehaviour, ABC):
         """Fetch every FPMM the ``user`` has traded on, with resolution metadata.
 
         Used by the Omen withdrawal sweep to join CT ``user_positions``
-        (current ERC1155 balance) against omen FPMM metadata
+        (last indexed ERC1155 balance) against omen FPMM metadata
         (``answerFinalizedTimestamp``, ``isPendingArbitration``,
         ``condition.id``) — see ``get_withdrawable_positions``.
 

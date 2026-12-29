@@ -41,6 +41,7 @@ from packages.valory.skills.agent_performance_summary_abci.feed import (
 )
 from packages.valory.skills.decision_maker_abci.behaviours.base import MultisendBatch
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
+    DUST_EPSILON,
     PolymarketDepositWalletBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.storage_manager import (
@@ -57,6 +58,8 @@ ZERO_HEX = HASH_ZERO[2:]
 ZERO_BYTES = bytes.fromhex(ZERO_HEX)
 BLOCK_NUMBER_KEY = "number"
 DEFAULT_TO_BLOCK = "latest"
+# Worthless V1 positions of fewer shares are not redeemed, to save the gas.
+MIN_WORTHLESS_SHARES = 1
 
 
 class PolymarketRedeemBehaviour(
@@ -96,10 +99,12 @@ class PolymarketRedeemBehaviour(
                 continue
             tool = self.utilized_tools.get(condition_id)
             if tool is None:
-                self.context.logger.warning(
-                    f"No tool recorded for condition_id {condition_id!r}; "
-                    "skipping accuracy store update."
-                )
+                # One that is not redeemed is listed again after its tool is credited.
+                if self._should_redeem(position):
+                    self.context.logger.warning(
+                        f"No tool recorded for condition_id {condition_id!r}; "
+                        "skipping accuracy store update."
+                    )
                 continue
             cur_price = position.get("curPrice")
             if cur_price is None:
@@ -199,6 +204,7 @@ class PolymarketRedeemBehaviour(
             "request_type": RequestType.FETCH_ALL_POSITIONS.value,
             "params": {
                 "redeemable": True,
+                "size_threshold": DUST_EPSILON,
             },
         }
         redeemable_positions = yield from self.send_polymarket_connection_request(
@@ -212,6 +218,23 @@ class PolymarketRedeemBehaviour(
             return None
 
         return redeemable_positions
+
+    @staticmethod
+    def _should_redeem(position: Dict[str, Any]) -> bool:
+        """Tell whether to redeem a settled position; a worthless one may not be.
+
+        :param position: a redeemable position from the Polymarket API.
+        :return: whether to redeem it.
+        """
+        if is_unclaimable_v2(position):
+            return False
+        try:
+            return (
+                float(position["curPrice"]) > 0
+                or float(position["size"]) >= MIN_WORTHLESS_SHARES
+            )
+        except (KeyError, TypeError, ValueError):
+            return True
 
     def _sweep_deposit_wallet_positions(self) -> Generator[None, None, None]:
         """Sweep the DepositWallet's positions to the Safe, best-effort.
@@ -230,7 +253,11 @@ class PolymarketRedeemBehaviour(
         for redeemable in (True, False):
             response = yield from self._send_polymarket_request(
                 RequestType.FETCH_ALL_POSITIONS,
-                {"redeemable": redeemable, "address": dw_address},
+                {
+                    "redeemable": redeemable,
+                    "address": dw_address,
+                    "size_threshold": DUST_EPSILON,
+                },
             )
             if not isinstance(response, list):
                 self.context.logger.warning(
@@ -244,9 +271,7 @@ class PolymarketRedeemBehaviour(
         if not token_ids:
             return
 
-        response = yield from self._send_polymarket_request(
-            RequestType.SWEEP_DW, {"dw_address": dw_address, "token_ids": token_ids}
-        )
+        response = yield from self._send_dw_sweep(dw_address, token_ids)
         if response is None:
             self.context.logger.warning(
                 "DepositWallet positions sweep failed; retrying next cycle."
@@ -377,11 +402,16 @@ class PolymarketRedeemBehaviour(
             # Credit each settled position's tool by outcome; skipped without a policy.
             if not without_policy:
                 self._update_policy_for_redeemable_positions(redeemable_positions)
-            # A V2 row with no value or no PositionManager balance has nothing
-            # to claim. V1 rows are all claimed.
+            settled_count = len(redeemable_positions)
             redeemable_positions = [
-                p for p in redeemable_positions if not is_unclaimable_v2(p)
+                p for p in redeemable_positions if self._should_redeem(p)
             ]
+            left_out = settled_count - len(redeemable_positions)
+            if left_out:
+                self.context.logger.info(
+                    f"Not redeeming {left_out} settled position(s): "
+                    "worthless, or not claimable"
+                )
             self.shared_state.polymarket_payouts_to_record = []
             # A failed read says nothing about whether the pending redeems landed.
             if fetched_positions is not None:

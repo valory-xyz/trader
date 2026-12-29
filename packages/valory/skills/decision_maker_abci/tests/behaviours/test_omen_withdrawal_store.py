@@ -17,14 +17,16 @@
 #
 # ------------------------------------------------------------------------------
 
-"""Tests for ``OmenWithdrawalStore`` — the shared chatui JSON-store I/O."""
+"""Tests for ``OmenWithdrawalStore`` and the ``WithdrawalStore`` it extends."""
 
+import json
 from pathlib import Path
-from typing import Any
-from unittest.mock import MagicMock
+from typing import Any, Dict, List, Optional
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from packages.valory.skills.chatui_abci.models import RowsKey
 from packages.valory.skills.decision_maker_abci.behaviours.omen_withdraw import (
     OmenWithdrawBehaviour,
 )
@@ -40,33 +42,118 @@ from packages.valory.skills.market_manager_abci.graph_tooling.utils import (
 )
 
 
-def _make_store(tmp_path: Path) -> OmenWithdrawalStore:
+def _make_store(
+    tmp_path: Path, on_finished: Optional[MagicMock] = None
+) -> OmenWithdrawalStore:
     """Build a store backed by ``tmp_path`` with a fresh logger mock."""
     return OmenWithdrawalStore(
-        store_dir=tmp_path, filename="chatui_param_store.json", logger=MagicMock()
+        store_dir=tmp_path,
+        filename="chatui_param_store.json",
+        logger=MagicMock(),
+        unsaved={},
+        on_finished=on_finished,
     )
+
+
+def _saved(store: OmenWithdrawalStore) -> Dict[str, Any]:
+    """Return what is on disk."""
+    return json.loads(store.path().read_text())
+
+
+def _logged(store: OmenWithdrawalStore) -> str:
+    """Return the logged errors as written; a mock's repr escapes Windows paths."""
+    calls = store._logger.error.call_args_list  # type: ignore[attr-defined]
+    return "\n".join(call.args[0] for call in calls)
 
 
 class TestStoreIO:
     """Tests for the raw read/write helpers."""
 
-    def test_read_missing_file_returns_empty(self, tmp_path: Path) -> None:
-        """Missing file -> empty dict (not an exception)."""
+    def test_missing_file_reads_as_empty(self, tmp_path: Path) -> None:
+        """A missing file has no rows and no error, unlike an unreadable one."""
         store = _make_store(tmp_path)
-        assert store.read() == {}
+        assert store.fills() == []
+        assert store.is_complete() is False
+        store._logger.error.assert_not_called()  # type: ignore[attr-defined]
 
-    def test_read_malformed_file_returns_empty(self, tmp_path: Path) -> None:
-        """Invalid JSON -> empty dict (not a JSONDecodeError)."""
+    @pytest.mark.parametrize("content", ["not-valid-json{", "[1]"])
+    def test_unreadable_file_is_never_written_over(
+        self, tmp_path: Path, content: str
+    ) -> None:
+        """Its rows are unknown, with an error, and every write is skipped."""
         store = _make_store(tmp_path)
-        store.path().write_text("not-valid-json{")
-        assert store.read() == {}
+        store.path().write_text(content)
+        assert store.fills() is None
+        store._logger.error.assert_called_once()  # type: ignore[attr-defined]
+        assert store.set_state("complete") is False
+        store.clear_errors()
+        store.record_top_level_error("x")
+        store.record_planned_fpmms(["0xa"])
+        assert store.path().read_text() == content
+        assert f"not saved to {store.path()}: ['withdrawal_state']" in _logged(store)
+        store._logger.info.assert_not_called()  # type: ignore[attr-defined]
 
-    def test_write_then_read_roundtrip(self, tmp_path: Path) -> None:
-        """Write a dict, read it back unchanged."""
+    def test_file_that_cannot_be_opened_is_never_written_over(
+        self, tmp_path: Path
+    ) -> None:
+        """A permission or I/O error must not replace the user's settings."""
+        store = _make_store(tmp_path)
+        store._write({"trading_strategy": "risky"})
+        with patch("builtins.open", side_effect=PermissionError("denied")):
+            assert store.set_state("complete") is False
+            assert store.planned_fpmms() is None
+        store._logger.error.assert_called()  # type: ignore[attr-defined]
+        assert _saved(store) == {"trading_strategy": "risky"}
+
+    def test_unsaved_rows_go_out_with_the_next_write(self, tmp_path: Path) -> None:
+        """A row that could not be saved still counts, for another store too."""
+        unsaved: Dict[RowsKey, List[Dict[str, Any]]] = {}
+        store = OmenWithdrawalStore(
+            tmp_path, "chatui_param_store.json", MagicMock(), unsaved=unsaved
+        )
+        store._write({"withdrawal_fills": [{"x": 1}]})
+        with patch.object(store, "_write", return_value=False):
+            store.append("withdrawal_fills", {"x": 2})
+            store.record_top_level_error("boom")
+        assert _saved(store) == {"withdrawal_fills": [{"x": 1}]}
+        assert len(store.errors() or []) == 1
+
+        other = OmenWithdrawalStore(
+            tmp_path, "chatui_param_store.json", MagicMock(), unsaved=unsaved
+        )
+        assert other.set_state("errored") is True
+        assert _saved(other)["withdrawal_fills"] == [{"x": 1}, {"x": 2}]
+        assert len(_saved(other)["withdrawal_errors"]) == 1
+        assert unsaved == {}
+
+    def test_cleared_errors_drop_the_unsaved_ones(self, tmp_path: Path) -> None:
+        """An unsaved error of the last sweep goes, an unsaved fill stays."""
+        store = _make_store(tmp_path)
+        with patch.object(store, "_write", return_value=False):
+            store.record_top_level_error("boom")
+            store.append("withdrawal_fills", {"x": 1})
+            store.clear_errors()
+            assert store.errors() == []
+            assert store.fills() == [{"x": 1}]
+
+    def test_failed_write_keeps_the_file(self, tmp_path: Path) -> None:
+        """A write that fails partway leaves the user's settings as they were."""
+        store = _make_store(tmp_path)
+        store._write({"trading_strategy": "risky"})
+        with patch("json.dump", side_effect=OSError("disk full")):
+            assert store.set_state("errored") is False
+            store.append("withdrawal_fills", {"x": 1})
+        logged = _logged(store)
+        assert f"not saved to {store.path()}: ['withdrawal_state']" in logged
+        assert f"not saved to {store.path()}: ['withdrawal_fills']" in logged
+        assert _saved(store) == {"trading_strategy": "risky"}
+
+    def test_write_replaces_the_content(self, tmp_path: Path) -> None:
+        """The file holds exactly the given fields."""
         store = _make_store(tmp_path)
         payload = {"withdrawal_state": "selling", "withdrawal_fills": []}
-        store.write(payload)
-        assert store.read() == payload
+        store._write(payload)
+        assert _saved(store) == payload
 
     def test_path_uses_dir_and_filename(self, tmp_path: Path) -> None:
         """``path()`` joins dir + filename."""
@@ -81,35 +168,35 @@ class TestSetState:
         """State is persisted to disk and the logger is called."""
         store = _make_store(tmp_path)
         store.set_state("selling")
-        assert store.read()["withdrawal_state"] == "selling"
+        assert _saved(store)["withdrawal_state"] == "selling"
         store._logger.info.assert_called_once()  # type: ignore[attr-defined]
 
     def test_set_state_preserves_other_fields(self, tmp_path: Path) -> None:
         """Setting state doesn't clobber unrelated keys."""
         store = _make_store(tmp_path)
-        store.write({"unrelated": [1, 2, 3]})
+        store._write({"unrelated": [1, 2, 3]})
         store.set_state("selling")
-        data = store.read()
+        data = _saved(store)
         assert data["unrelated"] == [1, 2, 3]
         assert data["withdrawal_state"] == "selling"
 
 
-class TestResetSessionRecords:
-    """Tests for ``reset_session_records``."""
+class TestClearErrors:
+    """Tests for ``clear_errors``."""
 
-    def test_reset_clears_fills_and_errors(self, tmp_path: Path) -> None:
-        """Both record arrays are zeroed; other keys untouched."""
+    def test_clears_errors_and_keeps_fills(self, tmp_path: Path) -> None:
+        """Only the errors are emptied; fills accumulate over the withdrawal."""
         store = _make_store(tmp_path)
-        store.write(
+        store._write(
             {
                 "withdrawal_state": "selling",
                 "withdrawal_fills": [{"x": 1}],
                 "withdrawal_errors": [{"y": 2}],
             }
         )
-        store.reset_session_records()
-        data = store.read()
-        assert data["withdrawal_fills"] == []
+        store.clear_errors()
+        data = _saved(store)
+        assert data["withdrawal_fills"] == [{"x": 1}]
         assert data["withdrawal_errors"] == []
         assert data["withdrawal_state"] == "selling"
 
@@ -129,7 +216,7 @@ class TestRecordFill:
                 "outcome_index": 1,
             }
         )
-        fills = store.read()["withdrawal_fills"]
+        fills = _saved(store)["withdrawal_fills"]
         assert len(fills) == 1
         row = fills[0]
         assert row["shares_sold"] == 2.0
@@ -152,7 +239,7 @@ class TestRecordFill:
                 "outcome_index": 0,
             }
         )
-        assert store.read()["withdrawal_fills"][0]["fill_price"] == 0.0
+        assert _saved(store)["withdrawal_fills"][0]["fill_price"] == 0.0
 
     def test_multiple_fills_appended_in_order(self, tmp_path: Path) -> None:
         """Repeated calls accumulate; order preserved."""
@@ -167,7 +254,7 @@ class TestRecordFill:
                     "outcome_index": 0,
                 }
             )
-        fills = store.read()["withdrawal_fills"]
+        fills = _saved(store)["withdrawal_fills"]
         assert [f["fpmm"] for f in fills] == ["0x0", "0x1", "0x2"]
 
 
@@ -189,7 +276,7 @@ class TestRecordError:
         """Error row carries token_id, shares_remaining, reason, fpmm."""
         store = _make_store(tmp_path)
         store.record_error(self._position(), "calcSellAmount reverted")
-        errors = store.read()["withdrawal_errors"]
+        errors = _saved(store)["withdrawal_errors"]
         assert len(errors) == 1
         row = errors[0]
         assert row["token_id"] == "42"
@@ -207,7 +294,7 @@ class TestRecordTopLevelError:
         """Top-level rows use the empty-string sentinel for token_id."""
         store = _make_store(tmp_path)
         store.record_top_level_error("fetch_user_positions: retries exhausted")
-        errors = store.read()["withdrawal_errors"]
+        errors = _saved(store)["withdrawal_errors"]
         assert len(errors) == 1
         assert errors[0]["token_id"] == TOP_LEVEL_ERROR_TOKEN_ID
         assert errors[0]["shares_remaining"] == 0.0
@@ -215,25 +302,24 @@ class TestRecordTopLevelError:
         store._logger.error.assert_called_once()  # type: ignore[attr-defined]
 
 
-class TestHasErrors:
-    """Tests for ``has_errors``."""
+class TestErrors:
+    """Tests for ``errors``."""
 
-    def test_no_errors_returns_false(self, tmp_path: Path) -> None:
-        """Empty store -> False."""
+    @pytest.mark.parametrize(
+        "content,errors",
+        [
+            ({}, []),
+            ({"withdrawal_errors": []}, []),
+            ({"withdrawal_errors": [{"reason": "x"}]}, [{"reason": "x"}]),
+        ],
+    )
+    def test_saved_errors_are_returned(
+        self, tmp_path: Path, content: Dict[str, Any], errors: List[Dict[str, Any]]
+    ) -> None:
+        """A store without the key has no errors."""
         store = _make_store(tmp_path)
-        assert store.has_errors() is False
-
-    def test_empty_error_list_returns_false(self, tmp_path: Path) -> None:
-        """Initialised but empty list -> False."""
-        store = _make_store(tmp_path)
-        store.write({"withdrawal_errors": []})
-        assert store.has_errors() is False
-
-    def test_non_empty_errors_returns_true(self, tmp_path: Path) -> None:
-        """Any persisted error -> True."""
-        store = _make_store(tmp_path)
-        store.write({"withdrawal_errors": [{"reason": "x"}]})
-        assert store.has_errors() is True
+        store._write(content)
+        assert store.errors() == errors
 
 
 class TestPlannedFpmms:
@@ -271,11 +357,39 @@ class TestPlannedFpmms:
     def test_preserves_other_fields(self, tmp_path: Path) -> None:
         """Recording the allowlist doesn't clobber unrelated keys."""
         store = _make_store(tmp_path)
-        store.write({"withdrawal_state": "selling"})
+        store._write({"withdrawal_state": "selling"})
         store.record_planned_fpmms(["0xAAA"])
-        data = store.read()
+        data = _saved(store)
         assert data["withdrawal_state"] == "selling"
         assert data["planned_fpmms"] == ["0xaaa"]
+
+
+class TestUnreadableStore:
+    """What the reads answer when the file can't be read."""
+
+    def test_unreadable_is_neither_empty_nor_unfinished(self, tmp_path: Path) -> None:
+        """Each read answers ``None``, also with an unsaved row."""
+        store = _make_store(tmp_path)
+        store._write({"withdrawal_state": "complete"})
+        assert store.is_complete() is True
+        with patch.object(store, "_load", return_value=None):
+            store.append("withdrawal_errors", {"token_id": "1", "reason": "stuck"})
+            assert store.is_complete() is None
+            assert store.errors() is None
+            assert store.fills() is None
+
+    @pytest.mark.parametrize("unreadable", ["fills", "errors"])
+    def test_unreadable_rows_give_no_feed_card(
+        self, tmp_path: Path, unreadable: str
+    ) -> None:
+        """The card would claim that nothing was sold, or that nothing was left."""
+        on_finished = MagicMock()
+        store = _make_store(tmp_path, on_finished)
+        store._write({"withdrawal_fills": [{}], "withdrawal_errors": [{}]})
+        with patch.object(store, unreadable, return_value=None):
+            assert store.set_state("errored") is True
+        on_finished.assert_not_called()
+        assert "feed card" in str(store._logger.error.call_args)  # type: ignore[attr-defined]
 
 
 class TestWriteFailureLogsAndContinues:
@@ -288,9 +402,10 @@ class TestWriteFailureLogsAndContinues:
             store_dir=tmp_path / "does-not-exist",
             filename="chatui.json",
             logger=MagicMock(),
+            unsaved={},
         )
         # Should not raise.
-        store.write({"x": 1})
+        store._write({"x": 1})
         store._logger.error.assert_called_once()  # type: ignore[attr-defined]
 
 
@@ -300,24 +415,28 @@ class TestOnFinished:
     def test_terminal_state_reports_the_sweep(self, tmp_path: Path) -> None:
         """Complete or errored hands over the sweep's fills and errors."""
         on_finished = MagicMock()
-        store = OmenWithdrawalStore(
-            tmp_path, "chatui_param_store.json", MagicMock(), on_finished
-        )
+        store = _make_store(tmp_path, on_finished)
         fills = [{"fpmm": "0xa", "outcome_index": 0, "shares_sold": 1.5}]
         errors = [{"token_id": "", "reason": "fetch failed"}]
-        store.write({"withdrawal_fills": fills, "withdrawal_errors": errors})
+        store._write({"withdrawal_fills": fills, "withdrawal_errors": errors})
 
         store.set_state("selling")
         on_finished.assert_not_called()
         store.set_state("errored")
         on_finished.assert_called_once_with(fills, errors, False)
 
+    def test_unsaved_result_is_not_reported(self, tmp_path: Path) -> None:
+        """The one feed card is not spent on a result that was not saved."""
+        on_finished = MagicMock()
+        store = _make_store(tmp_path, on_finished)
+        with patch.object(store, "_write", return_value=False):
+            assert store.set_state("complete") is False
+        on_finished.assert_not_called()
+
     def test_complete_with_nothing_sold(self, tmp_path: Path) -> None:
         """A sweep with nothing to sell still reports, with zeros."""
         on_finished = MagicMock()
-        store = OmenWithdrawalStore(
-            tmp_path, "chatui_param_store.json", MagicMock(), on_finished
-        )
+        store = _make_store(tmp_path, on_finished)
         store.set_state("complete")
         on_finished.assert_called_once_with([], [], True)
 

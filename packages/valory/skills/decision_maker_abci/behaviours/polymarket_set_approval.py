@@ -311,17 +311,13 @@ class PolymarketSetApprovalBehaviour(PolymarketDepositWalletBehaviour):
         :yield: framework yields between the relayer deploy/poll requests.
         :return: the DepositWallet address, or ``None`` if not yet available.
         """
-        persisted = self._read_deposit_wallet_file()
         agent_eoa = self.context.agent_address
-        if (
-            persisted
-            and persisted.get("dw_address")
-            and str(persisted.get("dw_owner") or "").lower() == agent_eoa.lower()
-        ):
+        dw_address = self._resolve_deposit_wallet()
+        if dw_address:
             # Fast path returns before any ``yield``; this is still a generator
             # (the deploy path below yields) and ``yield from`` handles the
             # zero-suspend return via ``StopIteration.value`` correctly.
-            return persisted["dw_address"]
+            return dw_address
 
         deploy_resp = yield from self._send_polymarket_request(
             RequestType.DEPLOY_DW, {}
