@@ -145,6 +145,13 @@ Gnosis retains its feature-flag-controlled Graph fallback. Deploy the analytics
 Marketplace migration first and verify its Polygon history before this release.
 The legacy `POLYGON_MECH_SUBGRAPH_URL` is no longer a runtime fallback for PSA.
 
+Polystrat's mech list and the chat's report on a mech read the Polygon
+Marketplace squid. `POLYGON_MECH_SUBGRAPH_URL` sets the source and
+`POLYGON_MECH_SUBGRAPH_QUERY_DIALECT` the syntax it accepts: `squid` (the
+default) or `graph`. Set them together: a deployment that points the URL at a
+Graph source must also set `graph`, or the source refuses every query and the
+agent sends no mech requests.
+
 Polystrat staking summaries also migrate to the Polygon staking squid.
 The staking endpoint is configured in both skill manifests as
 `https://subgraph.autonolas.tech/squid/staking-polygon/graphql`.

@@ -8,7 +8,7 @@ license: Apache-2.0
 fingerprint:
   README.md: bafybeichoh5tnk4qctaazcjcrxvpwc5yasodleqoeapnfapwrrdh3tm5gu
 fingerprint_ignore_patterns: []
-agent: valory/trader:0.1.0:bafybeiexkuo2sifj4k67ij7nkwxj6wvk2kjgi3mxn6xstwtrk64txr55dm
+agent: valory/trader:0.1.0:bafybeickm53qqtdnaa4ymruxk2uwjnjskdx3wne5yojjjaehp3qzvnnzk4
 number_of_agents: 1
 deployment:
   agent:
@@ -376,7 +376,8 @@ models:
       error_index: ${POLYGON_SUBGRAPH_ERROR_INDEX:int:0}
       error_type: ${POLYGON_SUBGRAPH_ERROR_TYPE:str:dict}
       retries: ${POLYGON_MECH_SUBGRAPH_RETRIES:int:5}
-      url: ${POLYGON_MECH_SUBGRAPH_URL:str:https://api.subgraph.autonolas.tech/api/proxy/marketplace-polygon}
+      url: ${POLYGON_MECH_SUBGRAPH_URL:str:https://subgraph.autonolas.tech/squid/marketplace-polygon/graphql}
+      query_dialect: ${POLYGON_MECH_SUBGRAPH_QUERY_DIALECT:str:squid}
 ---
 public_id: valory/ledger:0.19.0
 type: connection

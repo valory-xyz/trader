@@ -70,15 +70,15 @@ skills:
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeigqqmhswkfm2p6ybvmjvgyhmf2yubcux2mbn2s7tqrqosrtf3mlam
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeidztht7ntrfqchd24vzsckz5emfpjjvi76gjr6wknvetlgnrtoeam
 - valory/market_manager_abci:0.1.0:bafybeif7rwf3h5ptvzvvt7752srqccndovevl74qs2eo5dq2bb5fnobvvy
-- valory/decision_maker_abci:0.1.0:bafybeibs6vxdlbk5dgbzwnlbkngc4ihy2gho7eh7mmqzpu3z7c27jzndga
-- valory/trader_abci:0.1.0:bafybeigrtgkh57a66pwm7pf6b4fzy2y4zkmydsuatyuy35hqnnnqgrr24m
+- valory/decision_maker_abci:0.1.0:bafybeihq7xqomjfbnnciqcaqodpkqaqd3z2pbvl7tqfrd2wjrjkahbiree
+- valory/trader_abci:0.1.0:bafybeiffbj2djksovfnewgu3zrsn4dybgt63klrfwxhbkpr4fmj3iq64rm
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeibph3byprakjb2bzopukol7vrdbr6ytqbilmke3phwozjgvi32phy
+- valory/check_stop_trading_abci:0.1.0:bafybeiemhdgxb644mjbhng2ltkh37l4fxym3esh47jac6h26hx4cl7uciy
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
-- valory/chatui_abci:0.1.0:bafybeiej72qnl4oug6v3rllo5xzeii3537ecrhgvsuw7sd664guxhyxyyi
+- valory/chatui_abci:0.1.0:bafybeievb4wvpychi2xubbglhirkujkqoyfks7br6akzcmyeexe3azm2ky
 - valory/agent_performance_summary_abci:0.1.0:bafybeibludj5xkvd3sdpyvnooi7t2tl3razmiee3eyjqsz2uznizr3msru
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 customs:
@@ -484,6 +484,7 @@ models:
       error_type: ${str:dict}
       retries: ${int:5}
       url: ${str:https://api.subgraph.autonolas.tech/api/proxy/marketplace-gnosis}
+      query_dialect: ${str:graph}
   polymarket_agents_subgraph:
     args:
       method: ${str:POST}
