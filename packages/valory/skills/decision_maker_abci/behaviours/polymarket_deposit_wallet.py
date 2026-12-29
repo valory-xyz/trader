@@ -260,10 +260,7 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
         the setup round - the single, durable source of truth for the DW. The
         address is NOT threaded through synchronized data: Polystrat is a
         single-agent (sovereign) deployment, so the local store is authoritative
-        and avoids passing the funder through every round's payload. Provisioning
-        (deploy + trading approvals) is owned by ``PolymarketSetApprovalBehaviour``
-        and guaranteed by the setup gate to have run; this only resolves the
-        recorded DW and defers (returns ``None``) when it is not yet available.
+        and avoids passing the funder through every round's payload.
 
         :return: the DepositWallet address, or ``None`` if not yet available.
         """

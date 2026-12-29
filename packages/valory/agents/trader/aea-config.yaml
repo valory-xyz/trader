@@ -70,15 +70,15 @@ skills:
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeiaqfxsth22u6b35vcl7engt7qmk77ckq43mglp2gtcn55nffrj5ym
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeibnkv6t2hdlwo7nnge553rkadknmwzac24454kiiykxniq5qtbh7y
 - valory/market_manager_abci:0.1.0:bafybeih7efyvpi7adcdgeg3z3zkijt6ijjqon4l2to76c2ommvd2gtsnku
-- valory/decision_maker_abci:0.1.0:bafybeifc37mypwqg5hiui3gjttpdm7hy5z7qrcvex36ctyekt3vlybu4ji
-- valory/trader_abci:0.1.0:bafybeidpquvmkx3xcqzjdsdxuxziiik3cuqfl5f2okoat5uywoz3yq67ca
+- valory/decision_maker_abci:0.1.0:bafybeibrbn6ord3s2g4mfbn2pu2gjxld2ewankc3v4wpiqahyb6omgild4
+- valory/trader_abci:0.1.0:bafybeig7ug4cfu4rtdsz64uhw6mlwwadm7krbpwj3xjv46mrmppec3d5u4
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeicpakdt6osvvras47ypevonzhyhg2ll3uk7ypwmci6dooon4dhf64
+- valory/check_stop_trading_abci:0.1.0:bafybeie4ueagysuqkruym7zqpcc2gfhh6mwvlv3zh2dcjfjhjrt6bmc4oa
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
-- valory/chatui_abci:0.1.0:bafybeifbrpw32ymupcmzs3swyszgg2yophuehx5dxbuiopx6x5oyrsw3sq
+- valory/chatui_abci:0.1.0:bafybeigjnr75emi75b5bic5ncgcj27zfndxn5xefafgpc35srjskwrjtmq
 - valory/agent_performance_summary_abci:0.1.0:bafybeifhdjj7w65sdxrs4fksywdga7jntpgj3gngeguwsonqrlqwlfvb2a
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 customs:

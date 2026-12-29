@@ -168,7 +168,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             )
         if not sellable:
             self.context.logger.info("omen withdrawal: no sellable positions found")
-            return self._nothing_to_sell_payload()
+            return self._no_sale_payload()
 
         sellable.sort(key=lambda p: (p.fpmm_address.lower(), p.outcome_index))
         self.context.logger.info(
@@ -198,7 +198,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             self.context.logger.info(
                 "omen withdrawal: all positions filtered out (dust or sizing)"
             )
-            return self._nothing_to_sell_payload()
+            return self._no_sale_payload()
 
         planned_fpmms = [position.fpmm_address for position in planned]
         if unread_sales:
@@ -223,10 +223,17 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             yield from self.wait_for_condition_with_sleep(step)
 
         # An earlier sweep mined after this uses up this one's nonce, so its note stays.
+        noted = len(self.shared_state.omen_unsettled_positions)
         if not (yield from self._check_unsettled_sweeps(safe)):
             return self._failed_sweep_payload(
                 "balances of an unsettled sweep: retries exhausted"
             )
+        if len(self.shared_state.omen_unsettled_positions) < noted:
+            self.context.logger.warning(
+                "omen withdrawal: an earlier sweep was mined while this one was built; "
+                "not sending it, as its sizes may be outdated"
+            )
+            return self._no_sale_payload()
         self.shared_state.omen_unsettled_positions.update(
             {position.token_id: position for position in planned}
         )
@@ -253,8 +260,8 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         self._store.set_state(WITHDRAWAL_STATE_ERRORED)
         return self._withdrawal_done_payload()
 
-    def _nothing_to_sell_payload(self) -> OmenWithdrawalPayload:
-        """End a sweep with nothing to sell; unreadable errors leave the result as it is."""
+    def _no_sale_payload(self) -> OmenWithdrawalPayload:
+        """End a sweep without a sale; unreadable errors leave the result as it is."""
         errors = self._store.errors()
         if errors is None:
             self.context.logger.warning(
@@ -490,8 +497,10 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             if balance is None:
                 is_read = False
             elif balance < position.balance:
-                lost[token_id] = replace(unsettled.pop(token_id), balance=0)
-                self._store.record_error(lost[token_id], UNKNOWN_SALE_REASON)
+                sold = replace(unsettled.pop(token_id), balance=0)
+                if token_id not in lost:  # the known ones are already reported
+                    self._store.record_error(sold, UNKNOWN_SALE_REASON)
+                lost[token_id] = sold
         return is_read
 
     def _read_balance_with_retry(

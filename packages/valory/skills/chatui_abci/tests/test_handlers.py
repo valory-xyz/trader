@@ -72,6 +72,7 @@ from packages.valory.skills.chatui_abci.models import (
     WITHDRAWAL_STATE_ERRORED,
     WITHDRAWAL_STATE_IDLE,
     WITHDRAWAL_STATE_SELLING,
+    WithdrawalState,
 )
 from packages.valory.skills.chatui_abci.prompts import (
     FieldsThatCanBeRemoved,
@@ -2046,7 +2047,7 @@ class TestHandlePostWithdrawalPolymarket:
             WITHDRAWAL_STATE_ERRORED,
         ],
     )
-    def test_post_from_non_idle_is_noop(self, live_state: str) -> None:
+    def test_post_from_non_idle_is_noop(self, live_state: WithdrawalState) -> None:
         """POST from any non-idle state must NOT mutate any field (D20 idempotency)."""
         starting_cfg = ChatuiConfig(
             withdrawal_mode=True,
@@ -2075,7 +2076,7 @@ class TestHandlePostWithdrawalPolymarket:
         ],
     )
     def test_post_from_non_idle_returns_200_with_current_status(
-        self, live_state: str
+        self, live_state: WithdrawalState
     ) -> None:
         """POST from any non-idle state returns 200 with current mode unchanged."""
         starting_cfg = ChatuiConfig(withdrawal_mode=True, withdrawal_state=live_state)

@@ -2164,13 +2164,13 @@ def test_small_positions_are_claimed_unless_worthless(builder) -> None:  # type:
 
 
 @pytest.mark.parametrize(
-    "size,cur_price,is_claimed",
+    "size,cur_price,is_redeemed",
     [(1, 0, True), (0.99, 0, False), (0.02, 0.5, True), (0.5, None, True)],
 )
-def test_worthless_remainder_is_not_claimed(size, cur_price, is_claimed) -> None:  # type: ignore[no-untyped-def]
+def test_worthless_remainder_is_not_redeemed(size, cur_price, is_redeemed) -> None:  # type: ignore[no-untyped-def]
     """Only a V1 row known to be worthless and under 1 share is left out."""
     position = _position("0xa", size, cur_price)
-    assert PolymarketRedeemBehaviour._is_claimed(position) is is_claimed
+    assert PolymarketRedeemBehaviour._should_redeem(position) is is_redeemed
 
 
 def test_v2_position_accuracy_updated_once() -> None:

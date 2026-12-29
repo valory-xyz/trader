@@ -3686,6 +3686,7 @@ def _omen_sweep(
     unsettled: Optional[Dict[str, Any]] = None,
     lost: Optional[Dict[str, Any]] = None,
     unsized: Sequence[str] = (),
+    held_once_built: Optional[int] = None,
 ) -> Any:
     """Run one Omen sweep against canned subgraph pages.
 
@@ -3706,6 +3707,7 @@ def _omen_sweep(
     :param unsettled: the positions of sweeps not settled, by token id; receives this one's.
     :param lost: the sales already known to be lost, by token id.
     :param unsized: the token ids whose sizing fails, whatever ``sizing`` says.
+    :param held_once_built: replaces ``held`` once the transaction is built, if given.
     :return: the payload and the mock recording the feed events.
     """
     behaviour = object.__new__(_TestableOmenWithdraw)
@@ -3768,7 +3770,10 @@ def _omen_sweep(
         return [position] if sizing == "ok" else None
 
     def build_step(_: Any) -> Generator[None, None, None]:
+        nonlocal held
         yield
+        if held_once_built is not None:
+            held = held_once_built
 
     behaviour.get_http_response = http_response  # type: ignore[method-assign,assignment]
     behaviour.fetch_withdrawal_creator_fpmms = trades  # type: ignore[method-assign,assignment]
@@ -4431,7 +4436,8 @@ class TestOmenWithdrawalResult:
     def _sweep_two(self, tmp_path: Path, listed: str = "78", **kwargs: Any) -> str:
         """Run a sweep of the listed ones of two positions; return its event."""
         first = TestOmenWithdrawContractCalls._POSITION
-        second = replace(first, token_id="8", fpmm_address="0xother")  # nosec B106
+        market = str(_SALE["fpmm"])  # so that the settlement records its sale
+        second = replace(first, token_id="8", fpmm_address=market)  # nosec B106
         rows = [row for row in (first, second) if row.token_id in listed]
         with patch(
             f"{OmenWithdrawBehaviour.__module__}.get_withdrawable_positions",
@@ -4450,7 +4456,7 @@ class TestOmenWithdrawalResult:
         unsettled: Dict[str, Any] = {}
         self._sweep_two(tmp_path, unsettled=unsettled)
         self._sweep_two(tmp_path, listed="7", unsettled=unsettled)
-        assert list(unsettled) == ["7", "8"]
+        assert set(unsettled) == {"7", "8"}
 
     def test_only_the_positions_of_the_sweep_are_noted(self, tmp_path: Path) -> None:
         """One whose sizing failed is not sold, so its balance falls only by a redeem."""
@@ -4461,26 +4467,36 @@ class TestOmenWithdrawalResult:
         assert _read_store(tmp_path)["planned_fpmms"] == ["0xfpmm"]
 
     def test_sweep_mined_while_the_next_is_built(self, tmp_path: Path) -> None:
-        """The next one settles, which clears the notes, but the lost sale is kept."""
+        """The next one is not sent, and the lost sale is reported once from then on."""
         _seed_store(tmp_path)
         shared: Dict[str, Any] = {"unsettled": {}, "lost": {}}
         self._sweep_two(tmp_path, listed="7", **shared)
-        # Both listed positions, the noted one, and that one again once the tx is built.
-        held = [10**18, 10**18, 10**18, 0]
-        event = self._sweep_two(tmp_path, held=held, unsized=["7"], **shared)
-        assert event == Event.PREPARE_TX.value
-        assert (list(shared["unsettled"]), list(shared["lost"])) == (["8"], ["7"])
-
-        _omen_settle(tmp_path, _SOLD_RECEIPT, unsettled=shared["unsettled"])
-        event = self._sweep_two(tmp_path, held=0, **shared)
+        event = self._sweep_two(tmp_path, held_once_built=0, **shared)
         assert event == Event.WITHDRAWAL_DONE.value
+        assert _read_store(tmp_path)["withdrawal_state"] == "errored"
+        assert (shared["unsettled"], list(shared["lost"])) == ({}, ["7"])
+
+        event = self._sweep_two(tmp_path, held=[0, 10**18], **shared)
+        assert event == Event.PREPARE_TX.value
+        _omen_settle(tmp_path, _SOLD_RECEIPT, unsettled=shared["unsettled"])
         store = _read_store(tmp_path)
         assert store["withdrawal_state"] == "errored"
+        assert len(store["withdrawal_fills"]) == 1
         (error,) = store["withdrawal_errors"]
         assert (error["token_id"], error["reason"]) == (
             "7",
             "a sale's outcome is unknown",
         )
+
+    def test_position_lost_twice_is_reported_once(self, tmp_path: Path) -> None:
+        """The sweep of what an unsettled one left can end unsettled too."""
+        _seed_store(tmp_path)
+        shared: Dict[str, Any] = {"unsettled": {}, "lost": {}}
+        for held in (10**18, 7, 0):
+            self._sweep_two(tmp_path, listed="7", held=held, **shared)
+            errors = _read_store(tmp_path)["withdrawal_errors"]
+            assert len(errors) == (held != 10**18)
+        assert shared["unsettled"] == {}
 
     def test_unread_balance_once_built_stops_the_sweep(self, tmp_path: Path) -> None:
         """Settling it could clear the note of a sweep mined since."""

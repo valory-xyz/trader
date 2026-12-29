@@ -58,6 +58,8 @@ ZERO_HEX = HASH_ZERO[2:]
 ZERO_BYTES = bytes.fromhex(ZERO_HEX)
 BLOCK_NUMBER_KEY = "number"
 DEFAULT_TO_BLOCK = "latest"
+# Worthless V1 positions of fewer shares are not redeemed, to save the gas.
+MIN_WORTHLESS_SHARES = 1
 
 
 class PolymarketRedeemBehaviour(
@@ -216,11 +218,8 @@ class PolymarketRedeemBehaviour(
         return redeemable_positions
 
     @staticmethod
-    def _is_claimed(position: Dict[str, Any]) -> bool:
-        """Tell whether a settled position is redeemed.
-
-        A V2 row with no value or no PositionManager balance has nothing to claim.
-        V1 rows are claimed, except a worthless one of under 1 share.
+    def _should_redeem(position: Dict[str, Any]) -> bool:
+        """Tell whether to redeem a settled position; a worthless one may not be.
 
         :param position: a redeemable position from the Polymarket API.
         :return: whether to redeem it.
@@ -228,7 +227,10 @@ class PolymarketRedeemBehaviour(
         if is_unclaimable_v2(position):
             return False
         try:
-            return float(position["curPrice"]) > 0 or float(position["size"]) >= 1
+            return (
+                float(position["curPrice"]) > 0
+                or float(position["size"]) >= MIN_WORTHLESS_SHARES
+            )
         except (KeyError, TypeError, ValueError):
             return True
 
@@ -399,7 +401,7 @@ class PolymarketRedeemBehaviour(
             if not without_policy:
                 self._update_policy_for_redeemable_positions(redeemable_positions)
             redeemable_positions = [
-                p for p in redeemable_positions if self._is_claimed(p)
+                p for p in redeemable_positions if self._should_redeem(p)
             ]
             self.shared_state.polymarket_payouts_to_record = []
             # A failed read says nothing about whether the pending redeems landed.
