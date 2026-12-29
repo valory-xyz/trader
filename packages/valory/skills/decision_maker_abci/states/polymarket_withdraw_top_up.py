@@ -36,7 +36,7 @@ class PolymarketWithdrawTopUpRound(PolymarketTopUpRound):
       - Nothing sellable → ``Event.WITHDRAWAL_DONE`` (straight to
         ``WithdrawalIdleRound``; no tx settles), also when there is no
         DepositWallet to sell from yet, or a positions read failed.
-      - Failed multisend build -> ``Event.NONE`` (loops).
+      - Failed multisend or tx-hash build -> ``Event.NONE`` (loops).
     """
 
     none_event = Event.NONE

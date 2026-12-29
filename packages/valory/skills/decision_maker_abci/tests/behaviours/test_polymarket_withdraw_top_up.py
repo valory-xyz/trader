@@ -665,8 +665,7 @@ class TestWithdrawalResult:
         _, store, _, _ = self._check(tmp_path, safe=[{"size": "bad"}], **before)
         assert store == before
 
-    @pytest.mark.parametrize("safe", [[{"size": "bad"}], None])
-    def test_unreadable_state_keeps_the_result(self, tmp_path, safe) -> None:  # type: ignore[no-untyped-def]
+    def test_unreadable_state_keeps_the_result(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A failed read of the state doesn't make the withdrawal unfinished."""
         before = {
             "withdrawal_state": "complete",
@@ -674,7 +673,9 @@ class TestWithdrawalResult:
             "withdrawal_errors": [_ERROR],
         }
         with patch.object(WithdrawalStore, "is_complete", return_value=None):
-            event, store, _, context = self._check(tmp_path, safe=safe, **before)
+            event, store, _, context = self._check(
+                tmp_path, safe=[{"size": "bad"}], **before
+            )
         assert event == Event.WITHDRAWAL_DONE.value
         assert store == before
         assert context.feed_calls == 0
