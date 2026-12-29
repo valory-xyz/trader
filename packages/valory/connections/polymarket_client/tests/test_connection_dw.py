@@ -427,13 +427,17 @@ class TestSweepDw:
         assert err == "x"
         assert resp.get("outcome_unknown", False) is is_unknown
 
-    def test_failed_balance_read_moves_nothing(self) -> None:
+    @pytest.mark.parametrize("read", ["_erc20_balance_of", "_dw_nonce"])
+    def test_failed_read_moves_nothing(self, read: str) -> None:
         """An RPC failure comes before the relay, so it is a definite one."""
         conn = _make_conn()
         conn.dw_address = DW
-        with patch.object(
-            _Conn, "_erc20_balance_of", side_effect=ConnectionError("/v2/KEY")
-        ):
+        reads = {
+            "_erc20_balance_of": MagicMock(return_value=1),
+            "_dw_nonce": MagicMock(return_value=0),
+        }
+        reads[read] = MagicMock(side_effect=ConnectionError("/v2/KEY"))
+        with patch.multiple(_Conn, **reads):
             resp, err = conn._sweep_dw()
         assert err == f"sweep_dw of {DW} failed before sending: ConnectionError"
         assert resp == {"error": err}

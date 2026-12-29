@@ -125,16 +125,20 @@ class TestStoreIO:
         with patch.object(store, "_write", return_value=False):
             store.record_top_level_error("boom")
             store.append("withdrawal_fills", {"x": 1})
-        store.clear_errors()
-        assert store.errors() == []
-        assert _saved(store)["withdrawal_fills"] == [{"x": 1}]
+            store.clear_errors()
+            assert store.errors() == []
+            assert store.fills() == [{"x": 1}]
 
     def test_failed_write_keeps_the_file(self, tmp_path: Path) -> None:
         """A write that fails partway leaves the user's settings as they were."""
         store = _make_store(tmp_path)
         store._write({"trading_strategy": "risky"})
         with patch("json.dump", side_effect=OSError("disk full")):
-            assert store._write({"withdrawal_state": "errored"}) is False
+            assert store.set_state("errored") is False
+            store.append("withdrawal_fills", {"x": 1})
+        logged = str(store._logger.error.mock_calls)  # type: ignore[attr-defined]
+        assert f"not saved to {store.path()}: ['withdrawal_state']" in logged
+        assert f"not saved to {store.path()}: ['withdrawal_fills']" in logged
         assert _saved(store) == {"trading_strategy": "risky"}
 
     def test_write_replaces_the_content(self, tmp_path: Path) -> None:
@@ -373,9 +377,7 @@ class TestUnreadableStore:
     ) -> None:
         """The card would claim that nothing was sold, or that nothing was left."""
         on_finished = MagicMock()
-        store = OmenWithdrawalStore(
-            tmp_path, "chatui.json", MagicMock(), {}, on_finished=on_finished
-        )
+        store = _make_store(tmp_path, on_finished)
         store._write({"withdrawal_fills": [{}], "withdrawal_errors": [{}]})
         with patch.object(store, unreadable, return_value=None):
             assert store.set_state("errored") is True
@@ -423,16 +425,6 @@ class TestOnFinished:
         with patch.object(store, "_write", return_value=False):
             assert store.set_state("complete") is False
         on_finished.assert_not_called()
-
-    def test_unreadable_fills_are_not_reported_as_none(self, tmp_path: Path) -> None:
-        """The one feed card must not say that nothing was sold."""
-        on_finished = MagicMock()
-        store = _make_store(tmp_path, on_finished)
-        with patch.object(store, "fills", return_value=None):
-            assert store.set_state("complete") is True
-        on_finished.assert_not_called()
-        logged = str(store._logger.error.call_args)  # type: ignore[attr-defined]
-        assert "feed card" in logged
 
     def test_complete_with_nothing_sold(self, tmp_path: Path) -> None:
         """A sweep with nothing to sell still reports, with zeros."""

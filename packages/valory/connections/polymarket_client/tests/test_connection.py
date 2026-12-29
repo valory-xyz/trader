@@ -1424,8 +1424,6 @@ class TestSellPosition:
         self, status: Optional[int], is_unknown: bool
     ) -> None:
         """Only a definite refusal rules out a sale."""
-        from py_clob_client_v2.exceptions import PolyApiException
-
         conn = _make_connection()
         exc = PolyApiException(error_msg="boom")
         exc.status_code = status
@@ -1444,8 +1442,6 @@ class TestSellPosition:
         self, status: Optional[int]
     ) -> None:
         """The CLOB failing to price an order is a definite failure."""
-        from py_clob_client_v2.exceptions import PolyApiException
-
         conn = _make_connection()
         exc = PolyApiException(error_msg="boom")
         exc.status_code = status
@@ -1665,6 +1661,19 @@ class TestSellPosition:
         assert isinstance(response, dict)
         assert response.get("error") == "post_order returned empty response"
         assert response["outcome_unknown"] is True
+
+    def test_sell_position_logs_a_reply_that_is_not_json(self) -> None:
+        """A proxy's HTML page is an unknown outcome, and its text is logged."""
+        conn = _make_connection()
+        conn.client.post_order.return_value = "<html>502 upstream</html>"
+
+        response, error = conn._sell_position(
+            token_id="tok123", amount=20.4  # nosec B106
+        )
+
+        assert error == "post_order returned no JSON object"
+        assert response == {"error": error, "outcome_unknown": True}
+        assert "502 upstream" in conn.logger.error.call_args.args[0]
 
     def test_sell_position_logs_error_on_falsy_response(self) -> None:
         """The connection must log the empty-response error at error level."""
@@ -3217,7 +3226,13 @@ def _v2_world(pages: Dict[str, list], balances: Dict[tuple, int]) -> Generator:
         assert url == DATA_API_POSITIONS_URL, f"unexpected GET {url}"
         rows = pages.get(to_checksum_address(params["user"]), [])
         redeemable_only = params.get("status") == "REDEEMABLE"
-        return _v2_response([r for r in rows if r["redeemable"] or not redeemable_only])
+        listed = [
+            r
+            for r in rows
+            if (r["redeemable"] or not redeemable_only)
+            and r["current_size"] >= params["filter_amount"]
+        ]
+        return _v2_response(listed)
 
     with patch("requests.get", side_effect=get):
         yield conn

@@ -41,6 +41,9 @@ from packages.valory.skills.decision_maker_abci.behaviours.base import Multisend
 from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_base import (
     OmenWithdrawalBaseBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
+    UNKNOWN_SALE_REASON,
+)
 from packages.valory.skills.decision_maker_abci.payloads import OmenWithdrawalPayload
 from packages.valory.skills.decision_maker_abci.states.base import Event
 from packages.valory.skills.decision_maker_abci.states.omen_withdraw import (
@@ -102,8 +105,8 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
     """Builds the Omen withdrawal sweep multisend.
 
     Lifecycle:
-      1. Clear the previous sweep's errors, and record earlier sales whose
-         receipt could not be read.
+      1. Clear the previous sweep's errors, record earlier sales whose receipt
+         could not be read, and report those of a sweep that never settled.
       2. Fetch CT ``user_positions`` and omen ``fpmmTrades`` (FPMM metadata),
          with top-level retries.
       3. Filter via :func:`get_withdrawable_positions` (OPEN bucket only), then
@@ -146,6 +149,11 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
                 self.context.logger.warning(f"omen withdrawal: {error}")
 
         safe = self.synchronized_data.safe_contract_address
+        if not (yield from self._check_unsettled_sweep(safe)):
+            return self._failed_sweep_payload(
+                "balances of the unsettled sweep: retries exhausted"
+            )
+
         user_positions = yield from self._with_top_level_retry(
             "fetch_user_positions",
             lambda: self.fetch_user_positions(safe),
@@ -183,7 +191,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         )
 
         batches: List[MultisendBatch] = []
-        planned_fpmms: List[str] = []
+        planned: List[WithdrawablePosition] = []
         # ``setApprovalForAll`` is per-(safe, operator), not per-position.
         # A safe holding two outcomes on the same FPMM only needs one
         # approval; skip the redundant call on subsequent positions for
@@ -197,7 +205,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             )
             if position_batches is not None:
                 batches.extend(position_batches)
-                planned_fpmms.append(position.fpmm_address)
+                planned.append(position)
                 if include_approval:
                     approved_fpmms.add(fpmm_key)
 
@@ -207,6 +215,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             )
             return self._nothing_to_sell_payload()
 
+        planned_fpmms = [position.fpmm_address for position in planned]
         if unread_sales:
             # Their fills still have to pass the planned-market filter.
             earlier_fpmms = self._store.planned_fpmms()
@@ -214,7 +223,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
                 return self._failed_sweep_payload("could not read the planned markets")
             planned_fpmms += earlier_fpmms
         if not self._store.record_planned_fpmms(planned_fpmms):
-            # The settlement would drop this sweep's fills as unplanned.
+            # With an older list saved, the settlement could drop this sweep's fills.
             return self._failed_sweep_payload("could not save the planned markets")
         self._store.set_state(WITHDRAWAL_STATE_SELLING)
 
@@ -228,6 +237,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         ):
             yield from self.wait_for_condition_with_sleep(step)
 
+        self.shared_state.omen_unsettled_positions[:] = planned
         return OmenWithdrawalPayload(
             sender=self.context.agent_address,
             tx_submitter=self.matching_round.auto_round_id(),
@@ -248,7 +258,8 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             )
             return self._withdrawal_done_payload()
         self._store.record_top_level_error(reason)
-        return self._short_circuit_payload(errored=True)
+        self._store.set_state(WITHDRAWAL_STATE_ERRORED)
+        return self._withdrawal_done_payload()
 
     def _nothing_to_sell_payload(self) -> OmenWithdrawalPayload:
         """End a sweep with nothing to sell; unreadable errors leave the result as it is."""
@@ -257,16 +268,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             self.context.logger.warning(
                 "omen withdrawal: can't read the recorded errors; result unchanged"
             )
-            return self._withdrawal_done_payload()
-        return self._short_circuit_payload(errored=bool(errors))
-
-    def _short_circuit_payload(self, errored: bool) -> OmenWithdrawalPayload:
-        """Persist terminal state and build the ``WITHDRAWAL_DONE`` payload.
-
-        :param errored: whether the sweep recorded any error.
-        :return: the ``WITHDRAWAL_DONE`` payload.
-        """
-        if errored:
+        elif errors:
             self._store.set_state(WITHDRAWAL_STATE_ERRORED)
         elif self._store.is_complete() is False:
             self._store.set_state(WITHDRAWAL_STATE_COMPLETE)
@@ -302,7 +304,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
 
         :param op_name: human-readable label for the logs.
         :param request_fn: zero-arg generator returning the result (or
-            ``None`` on subgraph failure — caller-supplied semantics).
+            ``None`` on failure; caller-supplied semantics).
         :yield: framework yields between attempts.
         :return: the result on success; ``None`` on exhaustion.
         """
@@ -468,10 +470,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         """
         held: List[WithdrawablePosition] = []
         for position in listed:
-            balance = yield from self._with_top_level_retry(
-                f"balance of {position.token_id}",
-                partial(self._read_balance, safe, position.token_id),
-            )
+            balance = yield from self._read_balance_with_retry(safe, position.token_id)
             if balance is None:
                 return None
             if balance == 0:
@@ -481,6 +480,38 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
                 continue
             held.append(replace(position, balance=balance))
         return held
+
+    def _check_unsettled_sweep(self, safe: str) -> Generator[None, None, bool]:
+        """Report as errors the sales of sweeps that were mined but not settled.
+
+        :param safe: the Safe's address.
+        :yield: framework yields for the on-chain reads.
+        :return: whether every balance could be read.
+        """
+        unsettled = self.shared_state.omen_unsettled_positions
+        lost = self.shared_state.omen_lost_sales
+        while unsettled:
+            position = unsettled[0]
+            balance = yield from self._read_balance_with_retry(safe, position.token_id)
+            if balance is None:
+                break
+            if balance < position.balance:
+                lost[position.token_id] = replace(position, balance=0)
+            unsettled.remove(position)
+        for position in lost.values():
+            self._store.record_error(position, UNKNOWN_SALE_REASON)
+        return not unsettled
+
+    def _read_balance_with_retry(
+        self, safe: str, token_id: str
+    ) -> Generator[None, None, Optional[int]]:
+        """Read the Safe's balance of a position; ``None`` when the retries run out."""
+        return (
+            yield from self._with_top_level_retry(
+                f"balance of {token_id}",
+                partial(self._read_balance, safe, token_id),
+            )
+        )
 
     def _read_balance(
         self, safe: str, token_id: str

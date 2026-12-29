@@ -118,6 +118,7 @@ class TestRequestFetchPositionsAddress:
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._request_fetch_positions())
         assert captured["payload"]["params"]["address"] == DW
+        assert captured["payload"]["params"]["onchain"] is True
 
     def test_no_address_when_dw_absent(self) -> None:
         """When no DW is known, the fetch omits the address override."""
@@ -181,7 +182,7 @@ class TestSweepDwToSafe:
         [
             (None, True),
             ({"error": "timed out", "outcome_unknown": True}, True),
-            ({"error": "400: bad nonce"}, False),
+            ({"error": "boom"}, False),
         ],
     )
     def test_failed_sweep_counts_as_a_move_unless_refused(
@@ -198,6 +199,9 @@ class TestSweepDwToSafe:
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe([42]))
         assert b.context.state.position_move_submitted is is_move
+        b.context.logger.warning.assert_called()
+        cause = reply["error"] if reply else "no response from connection"
+        assert cause in str(b.context.logger.error.call_args)
 
     def test_unknown_dw_skips_dispatch(self) -> None:
         """An unknown DW address warns and skips the dispatch entirely."""
@@ -233,30 +237,12 @@ class TestSweepDwToSafe:
         assert b._asset_token_ids(sellable) == [42, 43]
         assert b.context.logger.warning.call_count == 3
 
-    def test_none_response_warns(self) -> None:
-        """A missing sweep response logs a warning (non-fatal)."""
-        b = _make_behaviour()
-        b.send_polymarket_connection_request = lambda *_: ((yield) or None)  # type: ignore[method-assign]
-        b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
-        _run(b._sweep_dw_to_safe())
-        b.context.logger.warning.assert_called()
-
-    def test_error_response_warns(self) -> None:
-        """An error sweep response logs a warning (non-fatal)."""
-        b = _make_behaviour()
-        b.send_polymarket_connection_request = lambda *_: (  # type: ignore[method-assign]
-            (yield) or {"error": "boom"}
-        )
-        b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
-        _run(b._sweep_dw_to_safe())
-        b.context.logger.warning.assert_called()
-
 
 class TestPositionsSoldOnFinish:
     """``_finish_withdrawal`` reports the sell-off once the sweep ends."""
 
     def test_terminal_state_reports_the_sweep(self, tmp_path: Path) -> None:
-        """Complete or errored hands the sweep's fills and errors to the feed writer."""
+        """The withdrawal's fills and the latest sweep's errors go to the feed writer."""
         behaviour = _make_behaviour()
         behaviour.context.params.store_path = tmp_path
         behaviour._record_positions_sold = MagicMock()  # type: ignore[method-assign]

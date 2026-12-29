@@ -53,7 +53,7 @@ fingerprint:
   tests/test_utils.py: bafybeiavltgxm4yg2u3iombrvr2u7nradezp75otwzkcapt4fzlpro4jeq
 fingerprint_ignore_patterns: []
 connections:
-- valory/polymarket_client:0.1.0:bafybeifymi3mi65bxodb7q2pmvcknfes5wgtv6hvfsvzpbcx3seesk2h7u
+- valory/polymarket_client:0.1.0:bafybeicctpxy42ncw4zaracvw7cuf33zoiup3miuw2qsacjzvq7grf4mgi
 contracts: []
 protocols:
 - valory/http:1.0.0:bafybeidxkp3vga7t6x2pbt2tpkgyaxa5bgpdgryao54py7w3yxyzr7neoy

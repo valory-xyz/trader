@@ -70,15 +70,19 @@ ANSWERING_TIMEOUT_SECONDS = 300
 FILE_READ_MODE = "r"
 
 RowsKey = Literal["withdrawal_fills", "withdrawal_errors"]
+WithdrawalKey = Literal[
+    "withdrawal_fills", "withdrawal_errors", "planned_fpmms", "withdrawal_state"
+]
+WithdrawalState = Literal["idle", "armed", "selling", "complete", "errored"]
 FILLS_KEY: Literal["withdrawal_fills"] = "withdrawal_fills"
 ERRORS_KEY: Literal["withdrawal_errors"] = "withdrawal_errors"
-PLANNED_FPMMS_KEY = "planned_fpmms"
-WITHDRAWAL_STATE_KEY = "withdrawal_state"
-WITHDRAWAL_STATE_IDLE = "idle"
-WITHDRAWAL_STATE_ARMED = "armed"
-WITHDRAWAL_STATE_SELLING = "selling"
-WITHDRAWAL_STATE_COMPLETE = "complete"
-WITHDRAWAL_STATE_ERRORED = "errored"
+PLANNED_FPMMS_KEY: WithdrawalKey = "planned_fpmms"
+WITHDRAWAL_STATE_KEY: WithdrawalKey = "withdrawal_state"
+WITHDRAWAL_STATE_IDLE: WithdrawalState = "idle"
+WITHDRAWAL_STATE_ARMED: WithdrawalState = "armed"
+WITHDRAWAL_STATE_SELLING: WithdrawalState = "selling"
+WITHDRAWAL_STATE_COMPLETE: WithdrawalState = "complete"
+WITHDRAWAL_STATE_ERRORED: WithdrawalState = "errored"
 WITHDRAWAL_STATES = frozenset(
     {
         WITHDRAWAL_STATE_IDLE,

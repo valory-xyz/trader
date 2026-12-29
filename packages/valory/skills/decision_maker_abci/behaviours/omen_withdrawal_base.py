@@ -38,11 +38,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.omen_withdrawal_store
     OmenWithdrawalStore,
 )
 
-# Safe v1.x event topics — keccak("ExecutionFailure(bytes32,uint256)") /
-# ("ExecutionSuccess(bytes32,uint256)"). The outer Safe ``execTransaction``
-# returns true (status=1) regardless of whether the inner multisend
-# reverted; the only signal of inner failure on a status=1 tx is the
-# ``ExecutionFailure`` topic.
+# keccak("ExecutionFailure(bytes32,uint256)"): a Safe tx has status 1 even if its inner call failed.
 EXECUTION_FAILURE_TOPIC0 = HexBytes(
     "0x23428b18acfb3ea64b08dc0c1d296ea9c09702c09083ca5272e64d115b687d23"
 )

@@ -370,7 +370,11 @@ def _dw_read(redeemable):  # type: ignore[no-untyped-def]
     """Return the DepositWallet positions read the sweep sends."""
     return {
         "request_type": "fetch_all_positions",
-        "params": {"redeemable": redeemable, "address": DW_ADDRESS},
+        "params": {
+            "redeemable": redeemable,
+            "address": DW_ADDRESS,
+            "size_threshold": 0.01,
+        },
     }
 
 

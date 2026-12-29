@@ -33,6 +33,7 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wa
 )
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
     DUST_EPSILON,
+    PERMANENT_FAILURE_STATUSES,
     PolymarketWithdrawalBaseBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
@@ -53,7 +54,6 @@ from packages.valory.skills.decision_maker_abci.states.polymarket_withdraw impor
 # behaviour signals ``in_flight`` and defers the position to the next sweep
 # cycle rather than racing the in-flight match.
 DELAYED_ORDER_POLL_BACKOFFS_S: Tuple[float, ...] = (2.0, 5.0, 10.0, 15.0, 30.0, 60.0)
-PERMANENT_FAILURE_STATUSES = frozenset({"invalid", "market_resolved"})
 
 
 class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
@@ -247,7 +247,11 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         :yield: framework yields between dispatch and the connection response.
         :return: ``(positions_or_none, error_or_none)``.
         """
-        params: Dict[str, Any] = {"redeemable": False, "onchain": onchain}
+        params: Dict[str, Any] = {
+            "redeemable": False,
+            "onchain": onchain,
+            "size_threshold": DUST_EPSILON,
+        }
         dw_address = self._resolve_deposit_wallet()
         if dw_address:
             params["address"] = dw_address

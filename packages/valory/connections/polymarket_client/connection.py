@@ -1130,9 +1130,15 @@ class PolymarketClientConnection(BaseSyncConnection):
         try:
             resp: Dict = self.client.post_order(signed, OrderType.FAK)
 
-            if not resp:
-                error_msg = "post_order returned empty response"
-                self.logger.error(f"Sell of {token_id}: {error_msg}")
+            if not resp or not isinstance(resp, dict):
+                error_msg = (
+                    "post_order returned no JSON object"
+                    if resp
+                    else "post_order returned empty response"
+                )
+                self.logger.error(
+                    f"Sell of {token_id}: {error_msg}: {str(resp)[:200]!r}"
+                )
                 return {"error": error_msg, OUTCOME_UNKNOWN: True}, error_msg
 
             order_id = resp.get("orderID") or ""
@@ -1729,7 +1735,7 @@ class PolymarketClientConnection(BaseSyncConnection):
 
     def _positions_params(
         self,
-        size_threshold: int,
+        size_threshold: float,
         limit: int,
         sort_by: str,
         sort_direction: str,
@@ -1920,7 +1926,7 @@ class PolymarketClientConnection(BaseSyncConnection):
 
     def _get_positions(
         self,
-        size_threshold: int = 1,
+        size_threshold: float = 1,
         limit: int = DATA_API_PAGE_LIMIT,
         sort_by: str = "TOKENS",
         sort_direction: str = "DESC",
@@ -1958,7 +1964,7 @@ class PolymarketClientConnection(BaseSyncConnection):
 
     def _fetch_all_positions(
         self,
-        size_threshold: int = 1,
+        size_threshold: float = 1,
         sort_by: str = "TOKENS",
         sort_direction: str = "DESC",
         redeemable: Optional[bool] = None,

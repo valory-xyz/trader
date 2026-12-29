@@ -31,6 +31,7 @@ from packages.valory.skills.chatui_abci.models import (
     RowsKey,
     WITHDRAWAL_STATE_COMPLETE,
     WITHDRAWAL_STATE_ERRORED,
+    WithdrawalState,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
     TOP_LEVEL_ERROR_TOKEN_ID,
@@ -68,7 +69,7 @@ class OmenWithdrawalStore(WithdrawalStore):
         super().__init__(store_dir, filename, logger, unsaved)
         self._on_finished = on_finished
 
-    def set_state(self, state: str) -> bool:
+    def set_state(self, state: WithdrawalState) -> bool:
         """Save the state, and report a final result whose rows can be read.
 
         :param state: the new state.

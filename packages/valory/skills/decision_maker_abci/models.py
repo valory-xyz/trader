@@ -73,6 +73,9 @@ from packages.valory.skills.decision_maker_abci.redeem_info import (
 )
 from packages.valory.skills.decision_maker_abci.rounds import DecisionMakerAbciApp
 from packages.valory.skills.market_manager_abci.bets import Bet
+from packages.valory.skills.market_manager_abci.graph_tooling.utils import (
+    WithdrawablePosition,
+)
 from packages.valory.skills.market_manager_abci.models import (
     MarketManagerParams,
     Subgraph,
@@ -275,8 +278,7 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         # The positions a builder redeem was sent for, by condition id, until
         # the positions API stops listing them as redeemable.
         self.polymarket_builder_redeems_pending: Dict[str, List[Dict[str, Any]]] = {}
-        # Whether this withdrawal's one feed card was written; later sweeps
-        # update the result but add no card.
+        # Whether this withdrawal's one feed card was written.
         self.positions_sold_recorded: bool = False
         # The positions API can list just-moved positions in neither wallet for a while.
         self.position_move_submitted: bool = False
@@ -287,10 +289,14 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         # The withdrawal's fills and errors that could not be saved yet, by store key.
         self.withdrawal_unsaved_records: Dict[RowsKey, List[Dict[str, Any]]] = {}
         self.polymarket_unresolved_orders: List[UnresolvedOrder] = []
-        # Shares, by token id, that a sell with an unknown outcome and no id may have sold.
+        # Shares, by token id, that may be sold without a recorded fill; noted before each sell.
         self.polymarket_unanswered_sells: Dict[str, float] = {}
-        # Settled Omen sweeps whose receipt has not been read, by tx hash.
+        # Settled Omen sweeps whose sales are not recorded yet, by tx hash.
         self.omen_unread_sales: List[str] = []
+        # The positions of an Omen sweep that has not reached its settlement step.
+        self.omen_unsettled_positions: List[WithdrawablePosition] = []
+        # Omen positions sold by a sweep that never settled, by token id.
+        self.omen_lost_sales: Dict[str, WithdrawablePosition] = {}
         # Keys of the last paper trade (period_count, bet id, token id), prediction
         # (period_count, bet id) and ranking (period_count, request id) this run
         # recorded, so a re-entered round records none twice. In memory: the period

@@ -64,14 +64,13 @@ class SellablePositions(NamedTuple):
 
 
 class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
-    """Moves all sellable positions from the Safe to the DepositWallet.
+    """Moves the Safe's sellable positions to the DepositWallet, or finishes the withdrawal when none are left.
 
     Runs once before the withdrawal sell-loop. Fetches the unredeemable
     positions, resolves the DepositWallet, and builds a single Safe multisend
     with one ``safeBatchTransferFrom`` per ledger (V1 on the CTF, V2 on
     PositionManager) moving every sellable position to the DW so the loop's
-    DW-funded FAK sells have the shares to sell. When nothing is sellable the
-    round short-circuits to ``WITHDRAWAL_DONE``.
+    DW-funded FAK sells have the shares to sell.
     """
 
     matching_round = PolymarketWithdrawTopUpRound
@@ -92,7 +91,11 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         :yield: framework yields between dispatch and the connection response.
         :return: the sellable and unreadable positions, or ``None`` on error.
         """
-        params: Dict[str, Any] = {"redeemable": False, "onchain": True}
+        params: Dict[str, Any] = {
+            "redeemable": False,
+            "onchain": True,
+            "size_threshold": DUST_EPSILON,
+        }
         if address:
             params["address"] = address
         response = yield from self._send_polymarket_request(
@@ -151,7 +154,7 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         return SAFE_BATCH_TRANSFER_SELECTOR + encoded_args
 
     def _prepare_withdraw_top_up(self) -> Generator[None, None, None]:
-        """Resolve the DW and build the per-ledger batch-transfer multisend.
+        """Settle open orders, then prepare the move to the DepositWallet or finish the withdrawal.
 
         Sets ``self.payload`` carrying the FSM event to emit
         (WITHDRAWAL_DONE / PREPARE_TX / NONE).
@@ -231,7 +234,7 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
     def _finish_without_selling(
         self, dw_address: Optional[str], unreadable: List[Tuple[str, float, str]]
     ) -> Generator[None, None, None]:
-        """End a check that found nothing in the Safe, completing the withdrawal if it can.
+        """End a check that found nothing to sell in the Safe, completing the withdrawal if it can.
 
         :param dw_address: the DepositWallet, which may still hold positions.
         :param unreadable: the Safe's rows that could not be read.
@@ -248,8 +251,9 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         self._set_payload(Event.WITHDRAWAL_DONE, None)
         if not dw_address and (self.params.store_path / DEPOSIT_WALLET_STORE).exists():
             self.context.logger.warning(
-                "The recorded DepositWallet can't be used, so it can't be checked "
-                "for positions; checking again next cycle."
+                f"The DepositWallet in {self.params.store_path / DEPOSIT_WALLET_STORE} "
+                f"can't be used ({self._unusable_wallet_reason()}), so it can't be "
+                "checked for positions; checking again next cycle."
             )
             return
 
@@ -285,6 +289,15 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
             self.context.logger.info("No new sellable positions; result unchanged.")
         if not unreadable:
             self.shared_state.withdrawal_unsold_positions = frozenset()
+
+    def _unusable_wallet_reason(self) -> str:
+        """Return why the recorded DepositWallet can't be resolved."""
+        record = self._read_deposit_wallet_file()
+        if not isinstance(record, dict):
+            return "the record can't be read"
+        if not record.get("dw_address"):
+            return "the record has no address"
+        return "the record belongs to another agent"
 
     def _set_payload(self, event: Event, tx_hash: Optional[str]) -> None:
         """Build the top-up payload carrying the onward event.

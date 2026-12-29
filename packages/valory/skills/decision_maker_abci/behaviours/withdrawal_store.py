@@ -33,10 +33,13 @@ from packages.valory.skills.chatui_abci.models import (
     RowsKey,
     WITHDRAWAL_STATE_COMPLETE,
     WITHDRAWAL_STATE_KEY,
+    WithdrawalKey,
+    WithdrawalState,
 )
 
 # The ``token_id`` of a row that is not about one identifiable position.
 TOP_LEVEL_ERROR_TOKEN_ID = ""  # nosec B105
+UNKNOWN_SALE_REASON = "a sale's outcome is unknown"
 
 
 class WithdrawalStore:
@@ -93,26 +96,32 @@ class WithdrawalStore:
         try:
             write_json_atomically(self.path(), store)
         except OSError as exc:
-            self._logger.error(f"{self.log_prefix}: failed to write store: {exc}")
+            self._logger.error(
+                f"{self.log_prefix}: failed to write store {self.path()}: {exc}"
+            )
             return False
         return True
 
-    def update(self, changes: Dict[str, Any]) -> bool:
+    def update(self, changes: Dict[WithdrawalKey, Any]) -> bool:
         """Save the unsaved rows and then the given fields, leaving the rest as is.
 
         :param changes: the fields to overwrite.
         :return: whether they were saved.
         """
         store = self._load()
-        if store is None:
-            return False
-        for key, rows in self._unsaved.items():
-            store[key] = (store.get(key) or []) + rows
-        store.update(changes)
-        if not self._write(store):
-            return False
-        self._unsaved.clear()
-        return True
+        if store is not None:
+            for key, rows in self._unsaved.items():
+                store[key] = (store.get(key) or []) + rows
+            for changed_key, value in changes.items():
+                store[changed_key] = value
+            if self._write(store):
+                self._unsaved.clear()
+                return True
+        self._logger.error(
+            f"{self.log_prefix}: not saved to {self.path()}: "
+            f"{sorted({*self._unsaved, *changes})}"
+        )
+        return False
 
     def append(self, key: RowsKey, row: Dict[str, Any]) -> None:
         """Add a fill or error row, kept in memory until it is saved."""
@@ -152,7 +161,7 @@ class WithdrawalStore:
         self._unsaved.pop(ERRORS_KEY, None)
         self.update({ERRORS_KEY: []})
 
-    def set_state(self, state: str) -> bool:
+    def set_state(self, state: WithdrawalState) -> bool:
         """Update ``withdrawal_state`` on disk and log the transition.
 
         :param state: the new state.

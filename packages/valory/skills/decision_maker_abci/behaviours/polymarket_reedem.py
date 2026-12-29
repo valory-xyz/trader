@@ -43,6 +43,9 @@ from packages.valory.skills.decision_maker_abci.behaviours.base import Multisend
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
     PolymarketDepositWalletBehaviour,
 )
+from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
+    DUST_EPSILON,
+)
 from packages.valory.skills.decision_maker_abci.behaviours.storage_manager import (
     StorageManagerBehaviour,
 )
@@ -230,7 +233,11 @@ class PolymarketRedeemBehaviour(
         for redeemable in (True, False):
             response = yield from self._send_polymarket_request(
                 RequestType.FETCH_ALL_POSITIONS,
-                {"redeemable": redeemable, "address": dw_address},
+                {
+                    "redeemable": redeemable,
+                    "address": dw_address,
+                    "size_threshold": DUST_EPSILON,
+                },
             )
             if not isinstance(response, list):
                 self.context.logger.warning(

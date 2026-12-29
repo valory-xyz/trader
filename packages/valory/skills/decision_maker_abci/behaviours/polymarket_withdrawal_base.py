@@ -42,29 +42,24 @@ from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wa
     PolymarketDepositWalletBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
+    UNKNOWN_SALE_REASON,
     WithdrawalStore,
 )
 from packages.valory.skills.decision_maker_abci.models import UnresolvedOrder
 
-# Dust threshold for both whole-position filtering and per-position residual
-# completion. 0.01 CTF shares is at most ~1¢ of stuck value at any realistic
-# CTF price (0 < p < 1 USDC/share), and below this the SDK's 6-decimal-fixed
-# maker/taker amount calc can round to 0 — the CLOB rejects such orders with
-# "invalid amounts, maker and taker amount must be higher than 0". Treating
-# such residuals as fully sold avoids a guaranteed-failing retry burn.
+# Below this, an order's amounts can round to 0 and the CLOB rejects it.
 DUST_EPSILON = 1e-2
-# Terminal status vocabulary observed empirically from get_order responses.
-# Permanent-failure values (``invalid``, ``market_resolved``) short-circuit
-# the per-position retry loop because retrying them is mathematically
-# guaranteed to fail. ``canceled`` stays in the retryable bucket — without
-# production data we cannot distinguish FAK kills from external cancels.
-# Unrecognized values fall through to ``unmatched`` (retryable) defensively.
+# "canceled" is retryable: a FAK kill can't be told from an external cancel.
 TERMINAL_STATUS_MAP = {
     ORDER_STATUS_MATCHED: "matched",
     ORDER_STATUS_CANCELED: "canceled",
     ORDER_STATUS_INVALID: "invalid",
     ORDER_STATUS_CANCELED_MARKET_RESOLVED: "market_resolved",
 }
+PERMANENT_FAILURE_STATUSES = frozenset(
+    TERMINAL_STATUS_MAP[status]
+    for status in (ORDER_STATUS_INVALID, ORDER_STATUS_CANCELED_MARKET_RESOLVED)
+)
 
 
 class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
@@ -97,7 +92,7 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
                     f"withdrawal: up to {unanswered[token_id]} of {token_id} may be "
                     "sold without a recorded fill"
                 )
-                self._record_error(token_id, 0.0, "a sale's outcome is unknown")
+                self._record_error(token_id, 0.0, UNKNOWN_SALE_REASON)
         state = WITHDRAWAL_STATE_COMPLETE if complete else WITHDRAWAL_STATE_ERRORED
         if not self._store.set_state(state):
             return
@@ -211,17 +206,7 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
     ) -> Dict[str, Any]:
         """Compute fill response fields from a terminal ``get_order`` payload.
 
-        ``size_matched`` is fixed-math 6-decimal shares; ``price`` is decimal
-        USDC/share (the order's price field, used as an approximation of the
-        fill price — for a multi-level fill this may diverge from VWAP, but
-        the value is operator-reporting-only and not used in any decision
-        logic).
-
-        Maps the raw ``ORDER_STATUS_*`` value to a normalized status the
-        per-position retry loop can branch on. Unmapped values fall through
-        to ``"unmatched"`` (retryable) so an SDK contract change introducing
-        a new status doesn't crash the sweep — instead a warning is logged
-        so the new status can be added to the map deliberately.
+        ``price`` is the order's own price, so a multi-level fill is approximate.
 
         :param order: terminal ``get_order`` payload.
         :param order_id: order id (passthrough; ``order['id']`` may be unset).
@@ -247,6 +232,10 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
             fill_price = float(price_str)  # type: ignore[arg-type]
         except (ValueError, TypeError) as e:
             error_msg = f"price={price_str!r} not parseable as float: {e}"
+            self.context.logger.error(error_msg)
+            return {"error": error_msg}
+        if not math.isfinite(fill_price):
+            error_msg = f"price={price_str!r} is not a finite number"
             self.context.logger.error(error_msg)
             return {"error": error_msg}
         filled_usdc = filled_shares * fill_price
