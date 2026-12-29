@@ -21,7 +21,6 @@
 
 from typing import Generator
 
-from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.abstract_round_abci.base import BaseTxPayload
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
     PolymarketDepositWalletBehaviour,
@@ -61,11 +60,9 @@ class PolymarketSweepBehaviour(PolymarketDepositWalletBehaviour):
         :yield: framework yields between dispatch and the connection response.
         """
         dw_address = self._resolve_deposit_wallet()
-        response = yield from self._send_polymarket_request(
-            RequestType.SWEEP_DW,
-            {"dw_address": dw_address, "token_ids": self._position_token_ids()},
+        response = yield from self._send_dw_sweep(
+            dw_address, self._position_token_ids()
         )
-
         if response is None:
             self.context.logger.warning(
                 "DepositWallet sweep failed; looping until the next pass."

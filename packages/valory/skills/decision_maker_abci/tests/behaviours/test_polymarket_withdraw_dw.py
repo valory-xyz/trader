@@ -21,7 +21,10 @@
 
 import json
 from pathlib import Path
+from typing import Optional
 from unittest.mock import MagicMock, PropertyMock, patch
+
+import pytest
 
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdraw import (
     PolymarketWithdrawBehaviour,
@@ -35,6 +38,9 @@ def _make_behaviour():  # type: ignore[no-untyped-def]
     behaviour = object.__new__(PolymarketWithdrawBehaviour)
     context = MagicMock()
     context.agent_address = "agent"
+    context.state.position_move_submitted = False
+    context.state.withdrawal_unsaved_records = {}
+    context.state.polymarket_unanswered_sells = {}
     behaviour.__dict__["_context"] = context
     return behaviour
 
@@ -112,6 +118,7 @@ class TestRequestFetchPositionsAddress:
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._request_fetch_positions())
         assert captured["payload"]["params"]["address"] == DW
+        assert captured["payload"]["params"]["onchain"] is True
 
     def test_no_address_when_dw_absent(self) -> None:
         """When no DW is known, the fetch omits the address override."""
@@ -138,12 +145,12 @@ class TestSweepDwToSafe:
     """The post-loop sweep back to the Safe."""
 
     def test_success_logs_info(self) -> None:
-        """A successful sweep logs the result and forwards the token ids."""
+        """A successful sweep logs the result, forwards the token ids and counts as a move."""
         b = _make_behaviour()
         captured: dict = {}
 
         def _send(payload):  # type: ignore[no-untyped-def]
-            captured["payload"] = payload
+            captured.update(payload["params"])
             yield
             return {"swept": True, "amount": 5}
 
@@ -151,22 +158,50 @@ class TestSweepDwToSafe:
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe([42, 43]))
         b.context.logger.info.assert_called()
-        assert captured["payload"]["params"]["token_ids"] == [42, 43]
+        assert captured["token_ids"] == [42, 43]
+        assert b.context.state.position_move_submitted is True
 
     def test_default_token_ids_empty(self) -> None:
-        """No token ids forwards an empty list (pUSD-only sweep)."""
+        """No token ids forwards an empty list; a sweep of nothing is not a move."""
         b = _make_behaviour()
         captured: dict = {}
 
         def _send(payload):  # type: ignore[no-untyped-def]
-            captured["payload"] = payload
+            captured.update(payload["params"])
             yield
             return {"swept": False}
 
         b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
         b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
         _run(b._sweep_dw_to_safe())
-        assert captured["payload"]["params"]["token_ids"] == []
+        assert captured["token_ids"] == []
+        assert b.context.state.position_move_submitted is False
+
+    @pytest.mark.parametrize(
+        "reply,is_move",
+        [
+            (None, True),
+            ({"error": "timed out", "outcome_unknown": True}, True),
+            ({"error": "boom"}, False),
+        ],
+    )
+    def test_failed_sweep_counts_as_a_move_unless_refused(
+        self, reply: Optional[dict], is_move: bool
+    ) -> None:
+        """The relayer may have accepted a sweep whose reply was lost."""
+        b = _make_behaviour()
+
+        def _send(*_request):  # type: ignore[no-untyped-def]
+            yield
+            return reply
+
+        b.send_polymarket_connection_request = _send  # type: ignore[method-assign]
+        b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
+        _run(b._sweep_dw_to_safe([42]))
+        assert b.context.state.position_move_submitted is is_move
+        b.context.logger.warning.assert_called()
+        cause = reply["error"] if reply else "no response from connection"
+        assert cause in str(b.context.logger.error.call_args)
 
     def test_unknown_dw_skips_dispatch(self) -> None:
         """An unknown DW address warns and skips the dispatch entirely."""
@@ -202,30 +237,12 @@ class TestSweepDwToSafe:
         assert b._asset_token_ids(sellable) == [42, 43]
         assert b.context.logger.warning.call_count == 3
 
-    def test_none_response_warns(self) -> None:
-        """A missing sweep response logs a warning (non-fatal)."""
-        b = _make_behaviour()
-        b.send_polymarket_connection_request = lambda p: ((yield) or None)  # type: ignore[method-assign]
-        b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
-        _run(b._sweep_dw_to_safe())
-        b.context.logger.warning.assert_called()
-
-    def test_error_response_warns(self) -> None:
-        """An error sweep response logs a warning (non-fatal)."""
-        b = _make_behaviour()
-        b.send_polymarket_connection_request = lambda p: (  # type: ignore[method-assign]
-            (yield) or {"error": "boom"}
-        )
-        b._resolve_deposit_wallet = lambda: DW  # type: ignore[method-assign]
-        _run(b._sweep_dw_to_safe())
-        b.context.logger.warning.assert_called()
-
 
 class TestPositionsSoldOnFinish:
-    """``_set_state`` reports the sell-off once the sweep ends."""
+    """``_finish_withdrawal`` reports the sell-off once the sweep ends."""
 
     def test_terminal_state_reports_the_sweep(self, tmp_path: Path) -> None:
-        """Complete or errored hands the sweep's fills and errors to the feed writer."""
+        """The withdrawal's fills and the latest sweep's errors go to the feed writer."""
         behaviour = _make_behaviour()
         behaviour.context.params.store_path = tmp_path
         behaviour._record_positions_sold = MagicMock()  # type: ignore[method-assign]
@@ -235,7 +252,26 @@ class TestPositionsSoldOnFinish:
             json.dumps({"withdrawal_fills": fills, "withdrawal_errors": errors})
         )
 
-        behaviour._set_state("selling")
-        behaviour._record_positions_sold.assert_not_called()  # type: ignore[attr-defined]
-        behaviour._set_state("complete")
+        behaviour._finish_withdrawal(complete=True)
         behaviour._record_positions_sold.assert_called_once_with(fills, errors, True)  # type: ignore[attr-defined]
+
+    def test_nothing_sold_leaves_the_card_to_a_real_sale(self, tmp_path: Path) -> None:
+        """A sell-off that ends without fills does not use up the feed's one card."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.store_path = tmp_path
+        behaviour._record_positions_sold = MagicMock()  # type: ignore[method-assign]
+
+        behaviour._finish_withdrawal(complete=True)
+        behaviour._record_positions_sold.assert_not_called()  # type: ignore[attr-defined]
+
+    def test_unsaved_result_is_not_reported(self, tmp_path: Path) -> None:
+        """The one feed card is not spent on a result that was not saved."""
+        behaviour = _make_behaviour()
+        behaviour.context.params.store_path = tmp_path
+        behaviour._record_positions_sold = MagicMock()  # type: ignore[method-assign]
+        (tmp_path / "chatui_param_store.json").write_text(
+            json.dumps({"withdrawal_fills": [{"token_id": "1"}]})
+        )
+        with patch.object(behaviour._store, "_write", return_value=False):
+            behaviour._finish_withdrawal(complete=True)
+        behaviour._record_positions_sold.assert_not_called()  # type: ignore[attr-defined]

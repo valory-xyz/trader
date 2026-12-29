@@ -24,8 +24,8 @@ fingerprint:
   graph_tooling/queries/omen.py: bafybeihpcx4il6esnudevyifa74e3opvrl3yccaciyi5ldy4fqbheyohzu
   graph_tooling/queries/realitio.py: bafybeigasvg5iyaa5bxljytncokwvzppnqnybd4mqui5pfffirasltmkfi
   graph_tooling/queries/trades.py: bafybeicg4gj5ys7z4saupfsbpfjvfct4bilkbg7tdcqldzjtczxkjev7nm
-  graph_tooling/requests.py: bafybeiaaddf6acj4t4ljocupoqag64nkop45r6k3x7u3wrfocbd2nb3xg4
-  graph_tooling/utils.py: bafybeibabpzrrvwg5ryuc5gam33meoeexnzviptvpsmf47ylcjfrhd7z3u
+  graph_tooling/requests.py: bafybeihbjjmwgoecx4cdz6b6vcsty3czx5ngjmu6cuzyaehh6vv5qevwt4
+  graph_tooling/utils.py: bafybeigmv6gwa4ityzdzjoqvchzqpjycmoaz3akzz7ohpu5enlyg3o2hhq
   handlers.py: bafybeic7o2zjg2wkmtfbgzvivuwsktgneevwjcisgmji5upmtxqc5xuoui
   models.py: bafybeidk4e7x7fvgi5y6yfhlicrx6xoadpvqjgkswetoejjojyzndavhje
   payloads.py: bafybeiduptsixzxaut2zvak3htjmhkm2jgvprlvkaiiwjjtel7w5cwhw2y
@@ -50,10 +50,10 @@ fingerprint:
   tests/test_models.py: bafybeiabezg2jut2bppilzipwsnax4mmmwbezbggu2d4c76lmjqpncopf4
   tests/test_payloads.py: bafybeidvld43p5c4wpwi7m6rfzontkheqqgxdchjnme5b54wmldojc5dmm
   tests/test_rounds.py: bafybeigru3mjbmbakula5f2zaaui6pnt3hs4mdqkza4oxnr5ciqny6s2oi
-  tests/test_utils.py: bafybeifrgs4s6nkgeuuqj3ajvhcp7pn5edvxzzyleandkbv75kricq3nwa
+  tests/test_utils.py: bafybeiavltgxm4yg2u3iombrvr2u7nradezp75otwzkcapt4fzlpro4jeq
 fingerprint_ignore_patterns: []
 connections:
-- valory/polymarket_client:0.1.0:bafybeiagz7lalkr3422wb2nnfwuktahpwuvcoywzl4cmisxwebhyycemoe
+- valory/polymarket_client:0.1.0:bafybeie4gtocim375nkrcmke4vvi5dqgmoivuf32khjaqcopj5cat5mmu4
 contracts: []
 protocols:
 - valory/http:1.0.0:bafybeidxkp3vga7t6x2pbt2tpkgyaxa5bgpdgryao54py7w3yxyzr7neoy

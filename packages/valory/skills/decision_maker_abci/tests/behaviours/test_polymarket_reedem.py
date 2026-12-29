@@ -21,6 +21,7 @@
 
 import json
 from io import StringIO
+from typing import Optional
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -32,6 +33,7 @@ from hexbytes import HexBytes
 from packages.valory.connections.polymarket_client.relayer_proxy import (
     RelayerProxyError,
 )
+from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.connections.polymarket_client.tests import test_connection as pm
 from packages.valory.skills.agent_performance_summary_abci.feed import EventType
 from packages.valory.skills.decision_maker_abci.behaviours.base import ZERO_ADDRESS
@@ -221,14 +223,17 @@ class TestUpdatePolicyForRedeemablePositions:
 
         behaviour._update_policy_for_redeemable_positions(positions)
 
-    def test_skips_position_without_tool(self) -> None:
-        """Should skip positions where tool is not in utilized_tools."""
+    @pytest.mark.parametrize("cur_price,is_warned", [(1, True), (0, False)])
+    def test_skips_position_without_tool(self, cur_price: int, is_warned: bool) -> None:
+        """A missing tool is expected only for a position that stays listed."""
         behaviour = _make_behaviour()
         behaviour._utilized_tools = {}
 
-        positions = [{"conditionId": "cond_unknown", "curPrice": 1.0}]
+        behaviour._update_policy_for_redeemable_positions(
+            [_position("cond_unknown", 0.5, cur_price)]
+        )
 
-        behaviour._update_policy_for_redeemable_positions(positions)
+        assert behaviour.context.logger.warning.called is is_warned
 
     def test_skips_position_without_cur_price(self) -> None:
         """Should skip positions without curPrice."""
@@ -332,10 +337,21 @@ class TestFetchRedeemablePositions:
 DW_ADDRESS = "0xDepositWallet"
 
 
+@pytest.mark.parametrize(
+    "reply,is_move", [({"swept": True}, True), ({"swept": False}, False), (None, True)]
+)
+def test_dw_sweep_counts_as_a_move(reply: Optional[dict], is_move: bool) -> None:
+    """A withdrawal check waits after a sweep that was or may have been accepted."""
+    behaviour, _ = _sweep_dw([{"asset": "11"}], [], reply)
+
+    assert behaviour.context.state.position_move_submitted is is_move
+
+
 def _sweep_dw(*responses):  # type: ignore[no-untyped-def]
     """Run the DepositWallet sweep against ``responses``; return the behaviour and its requests."""
     behaviour = _make_behaviour()
     behaviour._resolve_deposit_wallet = lambda: DW_ADDRESS  # type: ignore[method-assign]
+    behaviour.context.state.position_move_submitted = False
     requests = []
     replies = iter(responses)
 
@@ -344,7 +360,11 @@ def _sweep_dw(*responses):  # type: ignore[no-untyped-def]
         yield
         return next(replies)
 
+    def send_raw(request):  # type: ignore[no-untyped-def]
+        return send(RequestType(request["request_type"]), request["params"])
+
     behaviour._send_polymarket_request = send  # type: ignore[method-assign]
+    behaviour.send_polymarket_connection_request = send_raw  # type: ignore[method-assign]
     _run(behaviour._sweep_deposit_wallet_positions())
     return behaviour, requests
 
@@ -353,7 +373,11 @@ def _dw_read(redeemable):  # type: ignore[no-untyped-def]
     """Return the DepositWallet positions read the sweep sends."""
     return {
         "request_type": "fetch_all_positions",
-        "params": {"redeemable": redeemable, "address": DW_ADDRESS},
+        "params": {
+            "redeemable": redeemable,
+            "address": DW_ADDRESS,
+            "size_threshold": 0.01,
+        },
     }
 
 
@@ -1735,6 +1759,34 @@ class TestAsyncAct:
         assert [p.event for p in payloads_sent] == ["no_redeeming"]
         assert behaviour._utilized_tools == {"cond1": "tool1"}
 
+    @pytest.mark.parametrize("sizes,left_out", [((0.5, 0.9, 2), 2), ((2,), 0)])
+    def test_async_act_logs_the_positions_left_out(
+        self, sizes: tuple, left_out: int
+    ) -> None:
+        """One line gives how many worthless positions are not redeemed, if any."""
+        behaviour = _make_behaviour()
+        behaviour._policy = _make_policy()
+        behaviour._mech_tools = {"tool1"}
+        behaviour.context.params.polymarket_builder_program_enabled = True
+        behaviour._setup_policy_and_tools = lambda: _return_gen(True)  # type: ignore[method-assign]
+        behaviour._fetch_redeemable_positions = lambda: _return_gen(  # type: ignore[method-assign]
+            [_position(f"0x{index}", size, 0) for index, size in enumerate(sizes)]
+        )
+        behaviour._redeem_via_builder = lambda *_: _noop_gen()  # type: ignore[method-assign]
+        behaviour.finish_behaviour = lambda payload: _noop_gen()  # type: ignore[method-assign]
+        behaviour.payload = None
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(is_policy_set=True)
+            _run(behaviour.async_act())
+
+        lines = [call.args[0] for call in behaviour.context.logger.info.call_args_list]
+        assert [line for line in lines if line.startswith("Not redeeming")] == [
+            f"Not redeeming {left_out} settled position(s): worthless, or not claimable"
+        ] * bool(left_out)
+
     def test_async_act_failed_positions_read_keeps_the_pending(self) -> None:
         """A failed positions read writes no payout card and keeps the pending builder redeems."""
         behaviour = _make_behaviour()
@@ -2126,6 +2178,30 @@ def test_v2_position_losing_row_not_claimed(builder) -> None:  # type: ignore[no
     with pm._v2_world({pm.V2_SAFE: rows}, pm._ledger(pm.V2_SAFE, *held)) as conn:
         _, claims = _redeem_period(conn, builder)
     assert claims == [_v1_claim(pm.V1_LOSE)]
+
+
+@pytest.mark.parametrize("builder", [False, True])
+def test_small_positions_are_claimed_unless_worthless(builder) -> None:  # type: ignore[no-untyped-def]
+    """The Safe claims a winning row of under 1 share; a losing one only updates its tool."""
+    won, lost = ({**row, "current_size": 0.5} for row in (pm.V1_WIN, pm.V1_LOSE))
+    policy, expected = _make_policy(), _make_policy()
+    for winning in (True, False):
+        expected.update_accuracy_store("tool1", winning=winning)
+    tools = {row["condition_id"]: "tool1" for row in (won, lost)}
+    with pm._safe_world(won, lost) as conn:
+        _, claims = _redeem_period(conn, builder, tools, policy)
+    assert claims == [_v1_claim(pm.V1_WIN)]
+    assert policy.accuracy_store == expected.accuracy_store
+
+
+@pytest.mark.parametrize(
+    "size,cur_price,is_redeemed",
+    [(1, 0, True), (0.99, 0, False), (0.02, 0.5, True), (0.5, None, True)],
+)
+def test_worthless_remainder_is_not_redeemed(size, cur_price, is_redeemed) -> None:  # type: ignore[no-untyped-def]
+    """Only a V1 row known to be worthless and under 1 share is left out."""
+    position = _position("0xa", size, cur_price)
+    assert PolymarketRedeemBehaviour._should_redeem(position) is is_redeemed
 
 
 def test_v2_position_accuracy_updated_once() -> None:

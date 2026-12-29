@@ -33,6 +33,7 @@ def _make_behaviour():  # type: ignore[no-untyped-def]
     behaviour = object.__new__(PolymarketSweepBehaviour)
     context = MagicMock()
     context.agent_address = "agent"
+    context.state.position_move_submitted = False
     context.srr_dialogues.create.return_value = (MagicMock(), MagicMock())
     behaviour.__dict__["_context"] = context
     return behaviour
@@ -67,23 +68,26 @@ class TestPolymarketSweepBehaviour:
     """Tests for PolymarketSweepBehaviour."""
 
     def test_sweep_success_emits_done(self) -> None:
-        """A successful sweep emits the DONE event."""
+        """A successful sweep emits the DONE event and counts as a move."""
         behaviour = _make_behaviour()
         response = MagicMock()
         response.error = None
         response.payload = json.dumps({"swept": True, "amount": 100})
         behaviour.do_connection_request = lambda m, d: ((yield) or response)  # type: ignore[method-assign]
-        with patch.object(
-            PolymarketSweepBehaviour,
-            "synchronized_data",
-            new_callable=PropertyMock,
-            return_value=_synced("0xDW"),
-        ):
+        behaviour._resolve_deposit_wallet = lambda: "0xDW"  # type: ignore[method-assign]
+        bet = MagicMock(outcome_token_ids={"Yes": "123", "No": "456"})
+        with patch.object(PolymarketSweepBehaviour, "sampled_bet", bet):
             payload = _drive(behaviour)
         assert payload.event == Event.DONE.value
+        sent = behaviour.context.srr_dialogues.create.call_args.kwargs["payload"]
+        assert json.loads(sent) == {
+            "request_type": "sweep_dw",
+            "params": {"dw_address": "0xDW", "token_ids": [123, 456]},
+        }
+        assert behaviour.context.state.position_move_submitted is True
 
     def test_sweep_failure_emits_none(self) -> None:
-        """A failed sweep (no response) emits the NONE event (loop)."""
+        """A failed sweep loops, and counts as a move since it may have been accepted."""
         behaviour = _make_behaviour()
         behaviour.do_connection_request = lambda m, d: ((yield) or None)  # type: ignore[method-assign]
         with patch.object(
@@ -94,12 +98,14 @@ class TestPolymarketSweepBehaviour:
         ):
             payload = _drive(behaviour)
         assert payload.event == Event.NONE.value
+        assert behaviour.context.state.position_move_submitted is True
 
     def test_sweep_error_response_emits_none(self) -> None:
         """An error response emits the NONE event."""
         behaviour = _make_behaviour()
         response = MagicMock()
         response.error = "boom"
+        response.payload = json.dumps({"error": "boom"})
         behaviour.do_connection_request = lambda m, d: ((yield) or response)  # type: ignore[method-assign]
         with patch.object(
             PolymarketSweepBehaviour,

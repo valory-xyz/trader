@@ -797,15 +797,14 @@ class DecisionMakerBaseBehaviour(BetsManagerBehaviour, ABC):
 
         A position counts once, and as sold if any retry sold it.
 
-        :param fills: the sweep's fills.
-        :param errors: the sweep's errors.
-        :param complete: whether the sweep ended without errors.
+        :param fills: the withdrawal's fills so far.
+        :param errors: the latest sweep's errors.
+        :param complete: whether the withdrawal is finished.
         """
         if self.shared_state.positions_sold_recorded:
             return
         if not complete and not fills:
-            # An errored sweep that sold nothing is retried the next cycle,
-            # so leave the card to the sweep that does the selling.
+            # Leave the withdrawal's one card to a later sweep.
             return
         try:
             sold = {self._swept_position(fill) for fill in fills}

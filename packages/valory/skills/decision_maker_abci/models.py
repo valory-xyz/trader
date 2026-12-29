@@ -64,6 +64,7 @@ from packages.valory.skills.agent_performance_summary_abci.feed import Field
 from packages.valory.skills.agent_performance_summary_abci.models import (
     AgentPerformanceSummaryParams,
 )
+from packages.valory.skills.chatui_abci.models import RowsKey
 from packages.valory.skills.chatui_abci.models import SharedState as ChatUISharedState
 from packages.valory.skills.decision_maker_abci.policy import EGreedyPolicy
 from packages.valory.skills.decision_maker_abci.redeem_info import (
@@ -72,6 +73,9 @@ from packages.valory.skills.decision_maker_abci.redeem_info import (
 )
 from packages.valory.skills.decision_maker_abci.rounds import DecisionMakerAbciApp
 from packages.valory.skills.market_manager_abci.bets import Bet
+from packages.valory.skills.market_manager_abci.graph_tooling.utils import (
+    WithdrawablePosition,
+)
 from packages.valory.skills.market_manager_abci.models import (
     MarketManagerParams,
     Subgraph,
@@ -239,6 +243,17 @@ class PaperStrategyCall(NamedTuple):
     results: Dict[str, Any]
 
 
+@dataclass
+class UnresolvedOrder:
+    """A Polymarket sell order whose outcome is not known yet."""
+
+    token_id: str
+    shares: float
+    order_id: str
+    # Shares that this order or earlier sells may have sold without a recorded fill.
+    unrecorded: float
+
+
 class SharedState(ChatUISharedState, MechInteractSharedState):
     """Keep the current shared state of the skill."""
 
@@ -263,9 +278,25 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         # The positions a builder redeem was sent for, by condition id, until
         # the positions API stops listing them as redeemable.
         self.polymarket_builder_redeems_pending: Dict[str, List[Dict[str, Any]]] = {}
-        # Withdrawal mode lasts until a restart, re-running the sweep each
-        # cycle; only its first result is the withdrawal the user asked for.
+        # Whether this withdrawal's one feed card was written.
         self.positions_sold_recorded: bool = False
+        # The positions API can list just-moved positions in neither wallet for a while.
+        self.position_move_submitted: bool = False
+        # Token ids the withdrawal has moved for selling and not sold yet.
+        self.withdrawal_unsold_positions: FrozenSet[str] = frozenset()
+        # Whether the withdrawal's last read of the Safe had a row it could not read.
+        self.withdrawal_has_unreadable_position: bool = False
+        # The withdrawal's fills and errors that could not be saved yet, by store key.
+        self.withdrawal_unsaved_records: Dict[RowsKey, List[Dict[str, Any]]] = {}
+        self.polymarket_unresolved_orders: List[UnresolvedOrder] = []
+        # Shares, by token id, that may be sold without a recorded fill; noted before each sell.
+        self.polymarket_unanswered_sells: Dict[str, float] = {}
+        # Settled Omen sweeps whose sales are not recorded yet, by tx hash.
+        self.omen_unread_sales: List[str] = []
+        # Positions of Omen sweeps that have not reached their settlement step, by token id.
+        self.omen_unsettled_positions: Dict[str, WithdrawablePosition] = {}
+        # Omen positions that a sweep may have sold without settling, by token id.
+        self.omen_lost_sales: Dict[str, WithdrawablePosition] = {}
         # Keys of the last paper trade (period_count, bet id, token id), prediction
         # (period_count, bet id) and ranking (period_count, request id) this run
         # recorded, so a re-entered round records none twice. In memory: the period

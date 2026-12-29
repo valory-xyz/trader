@@ -19,39 +19,31 @@
 
 """Polymarket withdrawal behaviour — sells unredeemable positions on FAK."""
 
-import json
-import time
-from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
 from packages.valory.connections.polymarket_client.connection import V2_BALANCE_KEY
-from packages.valory.connections.polymarket_client.request_types import RequestType
-from packages.valory.skills.chatui_abci.models import (
-    CHATUI_PARAM_STORE,
-    WITHDRAWAL_STATE_COMPLETE,
-    WITHDRAWAL_STATE_ERRORED,
-    WITHDRAWAL_STATE_SELLING,
+from packages.valory.connections.polymarket_client.request_types import (
+    OUTCOME_UNKNOWN,
+    RequestType,
 )
+from packages.valory.skills.chatui_abci.models import WITHDRAWAL_STATE_SELLING
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
-    ORDER_STATUS_CANCELED,
-    ORDER_STATUS_CANCELED_MARKET_RESOLVED,
-    ORDER_STATUS_INVALID,
-    ORDER_STATUS_MATCHED,
-    PolymarketDepositWalletBehaviour,
+    DUST_EPSILON,
+    POST_STATUS_DELAYED,
+    POST_STATUS_MATCHED,
 )
+from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
+    PERMANENT_FAILURE_STATUSES,
+    PolymarketWithdrawalBaseBehaviour,
+)
+from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
+    TOP_LEVEL_ERROR_TOKEN_ID,
+)
+from packages.valory.skills.decision_maker_abci.models import UnresolvedOrder
 from packages.valory.skills.decision_maker_abci.payloads import WithdrawalPayload
 from packages.valory.skills.decision_maker_abci.states.polymarket_withdraw import (
     PolymarketWithdrawRound,
 )
-
-# Dust threshold for both whole-position filtering and per-position residual
-# completion. 0.01 CTF shares is at most ~1¢ of stuck value at any realistic
-# CTF price (0 < p < 1 USDC/share), and below this the SDK's 6-decimal-fixed
-# maker/taker amount calc can round to 0 — the CLOB rejects such orders with
-# "invalid amounts, maker and taker amount must be higher than 0". Treating
-# such residuals as fully sold avoids a guaranteed-failing retry burn.
-DUST_EPSILON = 1e-2
-TOP_LEVEL_ERROR_TOKEN_ID = ""  # nosec B105
 
 # Backoffs for polling get_order after a post_order ``delayed`` response.
 # CLOB defers async matching for FAK orders; the post reply returns before
@@ -62,25 +54,9 @@ TOP_LEVEL_ERROR_TOKEN_ID = ""  # nosec B105
 # behaviour signals ``in_flight`` and defers the position to the next sweep
 # cycle rather than racing the in-flight match.
 DELAYED_ORDER_POLL_BACKOFFS_S: Tuple[float, ...] = (2.0, 5.0, 10.0, 15.0, 30.0, 60.0)
-# Terminal status vocabulary observed empirically from get_order responses.
-# Permanent-failure values (``invalid``, ``market_resolved``) short-circuit
-# the per-position retry loop because retrying them is mathematically
-# guaranteed to fail. ``canceled`` stays in the retryable bucket — without
-# production data we cannot distinguish FAK kills from external cancels.
-# Unrecognized values fall through to ``unmatched`` (retryable) defensively.
-TERMINAL_STATUS_MAP = {
-    ORDER_STATUS_MATCHED: "matched",
-    ORDER_STATUS_CANCELED: "canceled",
-    ORDER_STATUS_INVALID: "invalid",
-    ORDER_STATUS_CANCELED_MARKET_RESOLVED: "market_resolved",
-}
-PERMANENT_FAILURE_STATUSES = frozenset({"invalid", "market_resolved"})
-# Polymarket CTF tokens use 6-decimal fixed-point scaling for share amounts
-# in the get_order payload's ``size_matched`` field.
-CTF_DECIMAL_FACTOR = 10**6
 
 
-class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
+class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
     """Sells every unredeemable Polymarket position via market FAK orders.
 
     Lifecycle (see WITHDRAWAL_POLYMARKET_IMPL_SPEC.md §3.1):
@@ -88,41 +64,41 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
     1. Persist ``selling`` to the JSON store.
     2. Refresh CLOB balance/allowance (top-level retry).
     3. Fetch unredeemable positions (top-level retry).
-    4. Filter to sellable shares (size > epsilon, has a token id).
-    5. Per position: FAK sell, retry on partial / SDK errors (per-position retry).
+    4. Filter to sellable shares (size > epsilon, numeric token id).
+    5. Per position: FAK sell, retry on partial / SDK errors (per-position retry);
+       an order whose outcome is unknown stops the position.
     6. Append fill / error records as they happen.
-    7. Persist ``complete`` (no errors) or ``errored`` (any errors), then finish.
+    7. Persist ``errored`` (any errors), ``complete`` (nothing left), or stay
+       ``selling`` while a position is unlisted or unreadable.
     """
 
     matching_round = PolymarketWithdrawRound
 
     def async_act(self) -> Generator:
         """Run the sell-off."""
-        self._set_state(WITHDRAWAL_STATE_SELLING)
-        # Reset per-session records so the GET endpoint and end-of-sweep
-        # state reflect THIS sweep only. Without this, an automatic
-        # re-entry (flag still True after a prior errored sweep) would
-        # carry forward stale errors and force every subsequent sweep to
-        # end ``errored`` regardless of its actual outcome. Mirrors the
-        # POST handler's idle → armed reset.
-        self._reset_session_records()
+        # Stale errors would end every later sweep ``errored``.
+        self._store.clear_errors()
+        self._store.set_state(WITHDRAWAL_STATE_SELLING)
+        for order in self.shared_state.polymarket_unresolved_orders:
+            self._record_error(
+                order.token_id,
+                order.shares,
+                f"order {order.order_id} is still unresolved",
+            )
+        fills_before = self._store.fills()
 
         positions = yield from self._with_top_level_retry(
             "fetch_positions",
             self._request_fetch_positions,
         )
         if positions is None:
-            self._set_state(WITHDRAWAL_STATE_ERRORED)
+            self._finish_withdrawal(complete=False)
             yield from self._finish()
             return
 
         sellable = self._filter_sellable(positions)
         if not sellable:
-            store = self._read_store()
-            if store.get("withdrawal_errors"):
-                self._set_state(WITHDRAWAL_STATE_ERRORED)
-            else:
-                self._set_state(WITHDRAWAL_STATE_COMPLETE)
+            self._set_result(positions, fills_before)
             yield from self._finish()
             return
 
@@ -141,12 +117,52 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
         token_ids = self._asset_token_ids(sellable)
         yield from self._sweep_dw_to_safe(token_ids)
 
-        store = self._read_store()
-        if store.get("withdrawal_errors"):
-            self._set_state(WITHDRAWAL_STATE_ERRORED)
-        else:
-            self._set_state(WITHDRAWAL_STATE_COMPLETE)
+        self._set_result(positions, fills_before)
         yield from self._finish()
+
+    def _set_result(
+        self, listed: List[Dict[str, Any]], fills_before: Optional[List[Dict[str, Any]]]
+    ) -> None:
+        """Persist how the sell-off of the DepositWallet's positions ended.
+
+        :param listed: every position the DepositWallet listed for this sell-off.
+        :param fills_before: the withdrawal's fills before it, ``None`` if unreadable.
+        """
+        errors = self._store.errors()
+        if errors is None:
+            # Any moved position may be unsold, so all of them stay expected.
+            self.context.logger.error(
+                "withdrawal: can't read the recorded errors, so the result is not "
+                "complete"
+            )
+            self._finish_withdrawal(complete=False)
+            return
+        unlisted = self.shared_state.withdrawal_unsold_positions - {
+            str(p.get("asset")) for p in listed
+        }
+        self.shared_state.withdrawal_unsold_positions = unlisted | {
+            e["token_id"] for e in errors if e["token_id"]
+        }
+        if errors:
+            self._finish_withdrawal(complete=False)
+            return
+        has_unreadable = self.shared_state.withdrawal_has_unreadable_position
+        if not unlisted and not has_unreadable:
+            self._finish_withdrawal(complete=True)
+            return
+        if unlisted:
+            self.context.logger.info(
+                f"withdrawal: moved position(s) {sorted(unlisted)} not listed in the "
+                "DepositWallet yet; checking again next cycle"
+            )
+        if has_unreadable:
+            self.context.logger.info(
+                "withdrawal: the Safe has a position that can't be read; checking "
+                "again next cycle"
+            )
+        fills = self._store.fills()
+        if fills and fills_before is not None and len(fills) > len(fills_before):
+            self._record_positions_sold(fills, errors, complete=False)
 
     def _sweep_dw_to_safe(
         self, token_ids: Optional[List[int]] = None
@@ -166,12 +182,8 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
                 "withdrawal: DepositWallet address unknown; skipping sweep."
             )
             return
-        payload = {
-            "request_type": RequestType.SWEEP_DW.value,
-            "params": {"dw_address": dw_address, "token_ids": token_ids or []},
-        }
-        response = yield from self.send_polymarket_connection_request(payload)
-        if response is None or (isinstance(response, dict) and response.get("error")):
+        response = yield from self._send_dw_sweep(dw_address, token_ids or [])
+        if response is None:
             self.context.logger.warning(
                 "withdrawal: DepositWallet sweep failed; residual reclaimed next cycle."
             )
@@ -221,7 +233,7 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
     # ------------------------------------------------------------------ #
 
     def _request_fetch_positions(
-        self,
+        self, onchain: bool = True
     ) -> Generator[None, None, Tuple[Optional[List[Dict[str, Any]]], Optional[str]]]:
         """Send FETCH_ALL_POSITIONS with ``redeemable=False`` against the DW.
 
@@ -231,16 +243,15 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
         the DW address so the sell-loop and locked-funds snapshot see the
         shares they are about to sell.
 
+        :param onchain: whether to take the sizes from the chain.
         :yield: framework yields between dispatch and the connection response.
         :return: ``(positions_or_none, error_or_none)``.
         """
-        params: Dict[str, Any] = {"redeemable": False}
-        dw_address = self._resolve_deposit_wallet()
-        if dw_address:
-            params["address"] = dw_address
         payload = {
             "request_type": RequestType.FETCH_ALL_POSITIONS.value,
-            "params": params,
+            "params": self._open_positions_params(
+                self._resolve_deposit_wallet(), onchain
+            ),
         }
         response = yield from self.send_polymarket_connection_request(payload)
         # The connection returns either a list of positions on success or an
@@ -278,63 +289,6 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
         response = yield from self.send_polymarket_connection_request(payload)
         return self._extract_response_or_error(response)
 
-    def _fill_from_terminal_get_order(
-        self, order: Dict[str, Any], order_id: str
-    ) -> Dict[str, Any]:
-        """Compute fill response fields from a terminal ``get_order`` payload.
-
-        ``size_matched`` is fixed-math 6-decimal shares; ``price`` is decimal
-        USDC/share (the order's price field, used as an approximation of the
-        fill price — for a multi-level fill this may diverge from VWAP, but
-        the value is operator-reporting-only and not used in any decision
-        logic).
-
-        Maps the raw ``ORDER_STATUS_*`` value to a normalized status the
-        per-position retry loop can branch on. Unmapped values fall through
-        to ``"unmatched"`` (retryable) so an SDK contract change introducing
-        a new status doesn't crash the sweep — instead a warning is logged
-        so the new status can be added to the map deliberately.
-
-        :param order: terminal ``get_order`` payload.
-        :param order_id: order id (passthrough; ``order['id']`` may be unset).
-        :return: response dict matching ``_request_sell``'s return shape.
-        """
-        size_matched_raw = order.get("size_matched") or "0"
-        price_str = order.get("price") or "0"
-        try:
-            filled_shares = int(size_matched_raw) / CTF_DECIMAL_FACTOR
-        except (ValueError, TypeError) as e:
-            error_msg = (
-                f"size_matched={size_matched_raw!r} not parseable as "
-                f"6-decimal fixed-point int: {e}"
-            )
-            self.context.logger.error(error_msg)
-            return {"error": error_msg}
-        try:
-            fill_price = float(price_str)
-        except (ValueError, TypeError) as e:
-            error_msg = f"price={price_str!r} not parseable as float: {e}"
-            self.context.logger.error(error_msg)
-            return {"error": error_msg}
-        filled_usdc = filled_shares * fill_price
-        status_raw = order.get("status") or ""
-        status_norm = TERMINAL_STATUS_MAP.get(status_raw)
-        if status_norm is None:
-            self.context.logger.warning(
-                f"withdrawal: unrecognized terminal status {status_raw!r}; "
-                "treating as unmatched (retryable). Possibly an SDK contract "
-                "change — verify against current Polymarket CLOB behaviour."
-            )
-            status_norm = "unmatched"
-        return {
-            "order_id": order_id,
-            "status": status_norm,
-            "filled_shares": filled_shares,
-            "filled_usdc": filled_usdc,
-            "fill_price": fill_price,
-            "raw": order,
-        }
-
     # ------------------------------------------------------------------ #
     # Position filtering                                                 #
     # ------------------------------------------------------------------ #
@@ -345,25 +299,14 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
         for p in positions:
             if p.get("redeemable", False):
                 continue
-            asset = p.get("asset")
-            if not asset:
+            size = self._position_size(p) or 0.0
+            reason = self._unreadable_reason(p)
+            if reason is not None:
                 self.context.logger.warning(
-                    f"withdrawal: dropping position without asset id: {p!r}"
+                    f"withdrawal: dropping unreadable position: {p!r}"
                 )
-                self._record_error(
-                    TOP_LEVEL_ERROR_TOKEN_ID,
-                    float(p.get("size") or 0.0),
-                    "malformed position record (missing asset)",
-                )
-                continue
-            try:
-                size = float(p.get("size") or 0.0)
-            except (TypeError, ValueError):
-                self._record_error(
-                    asset,
-                    0.0,
-                    "malformed position record (non-numeric size)",
-                )
+                asset = str(p.get("asset") or TOP_LEVEL_ERROR_TOKEN_ID)
+                self._record_error(asset, size, reason)
                 continue
             if size <= DUST_EPSILON:
                 continue
@@ -386,60 +329,73 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
         :yield: framework yields between FAK attempts and inter-attempt sleeps.
         """
         token_id = position["asset"]
-        shares = float(position["size"])
-        residual = shares
-        total_filled = 0.0
-        total_usdc = 0.0
+        residual = float(position["size"])
         last_error: Optional[str] = None
 
         max_attempts = self.context.params.withdrawal_max_fak_attempts
         backoff = self._retry_schedule()  # length == max_attempts - 1
-        self.context.logger.info(f"withdrawal: selling {token_id} size={shares}")
+        self.context.logger.info(f"withdrawal: selling {token_id} size={residual}")
 
         for attempt in range(max_attempts):
-            response, error = yield from self._request_sell(token_id, residual)
-            if error is not None:
-                last_error = error
-            else:
-                resp = response or {}
-                if resp.get("status") == "delayed" and resp.get("order_id"):
-                    # Async-match path: post_order returned ``delayed``. Resolve
-                    # it via the cooperative poll loop; a ``True`` second element
-                    # means a terminal/defer condition already flushed records so
-                    # the caller returns. Otherwise ``delayed_resp`` is the
-                    # terminal fill payload processed like the synchronous path.
-                    delayed_resp, should_return = (
-                        yield from self._resolve_delayed_order(
-                            resp["order_id"],
-                            token_id,
-                            total_filled,
-                            total_usdc,
-                            residual,
-                        )
-                    )
-                    if should_return:
-                        return
-                    resp = delayed_resp or {}
+            # Noted before each wait, as the round can time out during it.
+            unanswered = self.shared_state.polymarket_unanswered_sells.get(
+                token_id, 0.0
+            )
+            # An open order may already have sold shares that are no longer offered.
+            open_orders = self._unresolved_orders_of(token_id)
+            unrecorded = max(
+                unanswered, residual, *(order.unrecorded for order in open_orders)
+            )
+            self._note_unanswered(token_id, unrecorded)
+            response, last_error = yield from self._request_sell(token_id, residual)
+            reply = response or {}
+            resp: Optional[Dict[str, Any]] = reply
+            stop_reason: Optional[str] = None
+            status = reply.get("status")
+            order_id = reply.get("order_id") or None
+            order: Optional[UnresolvedOrder] = None
+            needs_lookup = response is None or self._needs_lookup(reply)
+            if order_id and needs_lookup:
+                order = UnresolvedOrder(token_id, residual, order_id, unrecorded)
+                self.shared_state.polymarket_unresolved_orders.append(order)
+            if order_id or not needs_lookup:
+                self._note_unanswered(token_id, unanswered)
+            if response is None or reply.get(OUTCOME_UNKNOWN):
+                # It may have sold, so another order could sell the shares twice.
+                resp, stop_reason = None, f"order outcome unknown: {last_error}"
+            elif status == POST_STATUS_DELAYED and order_id:
+                resp, stop_reason = yield from self._resolve_delayed_order(
+                    order_id, token_id
+                )
+            elif needs_lookup:
+                self.context.logger.error(
+                    f"withdrawal: contradictory sell reply for {token_id}: {response!r}"
+                )
+                resp, stop_reason = None, (
+                    f"order outcome unknown: contradictory {status!r} reply"
+                )
+
+            if resp is not None:
+                if order is not None:
+                    self.shared_state.polymarket_unresolved_orders.remove(order)
                 filled = float(resp.get("filled_shares") or 0.0)
                 if filled > 0:
-                    total_filled += filled
-                    total_usdc += float(resp.get("filled_usdc") or 0.0)
+                    filled_usdc = float(resp.get("filled_usdc") or 0.0)
+                    self._record_fill(token_id, filled, filled_usdc / filled)
                     residual -= filled
-                if residual <= DUST_EPSILON:
-                    fill_price = total_usdc / total_filled if total_filled > 0 else 0.0
                     self.context.logger.info(
-                        f"withdrawal: sold {total_filled} of {token_id} "
-                        f"@ {fill_price} (residual=0.0)"
+                        f"withdrawal: sold {filled} of {token_id} (residual={residual})"
                     )
-                    self._flush_position_records(
-                        token_id,
-                        total_filled,
-                        total_usdc,
-                        residual,
-                        error_reason=None,
-                    )
+                if residual <= DUST_EPSILON:
                     return
-                last_error = f"partial fill, residual={residual}"
+            if resp is None or stop_reason is not None:
+                stop_reason = stop_reason or "order outcome unknown"
+                self.context.logger.warning(
+                    f"withdrawal: stopped selling {token_id} residual={residual} "
+                    f"order={order_id} reason={stop_reason!r}"
+                )
+                self._record_error(token_id, residual, stop_reason)
+                return
 
             # ``backoff[attempt]`` is the gap AFTER attempt ``attempt``. No
             # sleep after the final attempt — the loop is exiting anyway.
@@ -450,44 +406,35 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
                 )
                 yield from self.sleep(backoff[attempt])
 
-        # Retries exhausted. Record the residual (and any partial fills) so
-        # the operator-facing audit trail is symmetric across exit paths.
-        # The on-chain record (via get_trades) is the authoritative source
-        # for what filled.
         reason = self._stuck_reason(last_error)
         self.context.logger.warning(
             f"withdrawal: stuck {residual} of {token_id} reason={reason!r}"
         )
-        self._flush_position_records(
-            token_id, total_filled, total_usdc, residual, error_reason=reason
+        self._record_error(token_id, residual, reason)
+
+    @staticmethod
+    def _needs_lookup(response: Dict[str, Any]) -> bool:
+        """Return whether only the order's own status can tell what it sold."""
+        status = response.get("status")
+        return (
+            bool(response.get(OUTCOME_UNKNOWN))
+            or status == POST_STATUS_DELAYED
+            or (
+                status == POST_STATUS_MATCHED
+                and not (response.get("filled_shares") and response.get("filled_usdc"))
+            )
         )
 
     def _resolve_delayed_order(
-        self,
-        order_id: str,
-        token_id: str,
-        total_filled: float,
-        total_usdc: float,
-        residual: float,
-    ) -> Generator[None, None, Tuple[Optional[Dict[str, Any]], bool]]:
+        self, order_id: str, token_id: str
+    ) -> Generator[None, None, Tuple[Optional[Dict[str, Any]], Optional[str]]]:
         """Resolve a ``delayed`` FAK order via the cooperative poll loop.
 
-        Drives ``_poll_order_until_terminal_cooperative`` and normalizes the
-        outcome to the same shape the synchronous path returns. The accumulated
-        ``total_filled``/``total_usdc``/``residual`` are needed so the terminal
-        and defer paths flush a complete position record before signalling the
-        caller to return.
-
         :param order_id: the CLOB order id to poll.
-        :param token_id: the CTF token id being sold (for record/logging).
-        :param total_filled: filled shares accumulated across prior attempts.
-        :param total_usdc: USDC received accumulated across prior attempts.
-        :param residual: shares still unsold at this attempt.
+        :param token_id: the CTF token id being sold (for logging).
         :yield: framework yields between cooperative polls.
-        :return: ``(fill_resp, should_return)`` — when ``should_return`` is
-            ``True`` the records were already flushed and the caller must
-            ``return``; otherwise ``fill_resp`` is the terminal fill payload to
-            process normally.
+        :return: ``(fill, stop_reason)``: the order's fill, or ``None`` while its
+            outcome is unknown, and why the position must not be retried, if so.
         """
         terminal, poll_error = yield from self._poll_order_until_terminal_cooperative(
             order_id, DELAYED_ORDER_POLL_BACKOFFS_S, "withdrawal: "
@@ -497,14 +444,7 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
             # Polymarket API was unreachable for the entire poll window, so
             # retrying the SELL would race whatever the chain settled. Record a
             # distinct reason so the diagnostic doesn't masquerade as a match.
-            self._flush_position_records(
-                token_id,
-                total_filled,
-                total_usdc,
-                residual,
-                error_reason=f"polymarket API unreachable during poll: {poll_error}",
-            )
-            return None, True
+            return None, f"polymarket API unreachable during poll: {poll_error}"
         if terminal is None:
             # Poll exhausted while still LIVE: retrying with the full residual
             # would race the in-flight match and hit ``not enough balance`` once
@@ -515,87 +455,32 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
                 f"withdrawal: order {order_id} in-flight after poll exhausted; "
                 f"deferring {token_id} to next sweep cycle"
             )
-            self._flush_position_records(
-                token_id,
-                total_filled,
-                total_usdc,
-                residual,
-                error_reason=(
-                    "in-flight after CLOB delayed-poll exhausted; "
-                    "will resolve next sweep cycle"
-                ),
+            return None, (
+                "in-flight after CLOB delayed-poll exhausted; "
+                "will resolve next sweep cycle"
             )
-            return None, True
-        resp = self._fill_from_terminal_get_order(terminal, order_id)
-        # Parse failure on the terminal payload: surface as a position-level
-        # error rather than silently dropping to a "no fill" iteration. The
-        # on-chain state is now ambiguous, so retrying with the full residual
-        # would risk racing whatever the chain settled. Record and move on.
-        if resp.get("error"):
-            self._flush_position_records(
-                token_id,
-                total_filled,
-                total_usdc,
-                residual,
-                error_reason=f"sdk error: {resp['error']}",
-            )
-            return None, True
+        fill = self._fill_from_terminal_get_order(terminal, order_id)
+        # The fill is unknown, so another order could sell the shares twice.
+        if fill.get("error"):
+            return None, f"sdk error: {fill['error']}"
         # Permanent-failure terminal statuses: retrying is mathematically
         # guaranteed to fail. INVALID = signer mismatch (re-signing yields an
         # identical payload, same rejection). MARKET_RESOLVED = market settled,
         # liquidity gone forever. Short-circuit the FAK retry loop.
-        if resp.get("status") in PERMANENT_FAILURE_STATUSES:
-            permanent_status = resp.get("status")
+        if fill["status"] in PERMANENT_FAILURE_STATUSES:
             self.context.logger.info(
-                f"withdrawal: terminal status={permanent_status} for {token_id}; "
+                f"withdrawal: terminal status={fill['status']} for {token_id}; "
                 "short-circuiting retry loop"
             )
-            self._flush_position_records(
-                token_id,
-                total_filled,
-                total_usdc,
-                residual,
-                error_reason=f"permanent terminal status: {permanent_status}",
-            )
-            return None, True
-        return resp, False
+            return fill, f"permanent terminal status: {fill['status']}"
+        return fill, None
 
     @staticmethod
     def _stuck_reason(last_error: Optional[str]) -> str:
-        """Map the last loop-iteration error into a human-readable reason."""
-        if last_error is None or last_error.startswith("partial fill"):
+        """Map the last attempt's error into a human-readable reason."""
+        if last_error is None:
             return "no liquidity after FAK attempts"
         return f"sdk error: {last_error}"
-
-    def _flush_position_records(
-        self,
-        token_id: str,
-        total_filled: float,
-        total_usdc: float,
-        residual: float,
-        error_reason: Optional[str],
-    ) -> None:
-        """Emit fill + residual-error records at any per-position loop exit.
-
-        Normalizes the per-position exit paths (clean success / in_flight
-        defer / retries exhausted / permanent-status short-circuit / parse
-        failure) so a partial fill is always written when ``total_filled > 0``,
-        independent of whether the residual sold or stuck. Without this,
-        the in_flight and exhaustion paths would silently drop accumulated
-        partial fills from prior FAK attempts.
-
-        :param token_id: the CTF token id this loop iteration targeted.
-        :param total_filled: accumulated filled shares across all attempts.
-        :param total_usdc: accumulated USDC received across all attempts.
-        :param residual: shares still unsold after the loop's final attempt.
-        :param error_reason: human-readable reason for the residual; ``None``
-            on clean success (``residual <= DUST_EPSILON``).
-        """
-        if total_filled > 0:
-            fill_price = total_usdc / total_filled
-            self._record_fill(token_id, total_filled, fill_price)
-        if error_reason is not None and residual > DUST_EPSILON:
-            self._record_error(token_id, residual, error_reason)
 
     # ------------------------------------------------------------------ #
     # Configuration accessors                                            #
@@ -604,82 +489,6 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
     def _retry_schedule(self) -> List[float]:
         """Return the FAK backoff schedule from params."""
         return list(self.context.params.withdrawal_fak_backoff_s)
-
-    # ------------------------------------------------------------------ #
-    # Persistence (direct disk read/write — see spec §3.5 option A)      #
-    # ------------------------------------------------------------------ #
-
-    def _store_path(self) -> Path:
-        """Return the path of the chatui JSON store."""
-        return Path(self.context.params.store_path) / CHATUI_PARAM_STORE
-
-    def _read_store(self) -> Dict[str, Any]:
-        """Load the chatui JSON store, defensive against missing/invalid file."""
-        try:
-            with open(self._store_path(), "r") as f:
-                return json.load(f)
-        except (OSError, json.JSONDecodeError):
-            return {}
-
-    def _write_store(self, store: Dict[str, Any]) -> None:
-        """Persist the chatui JSON store."""
-        # Match the existing repo convention (no atomic-write helper —
-        # storage_manager.py, bet_placement.py, etc. all do the same).
-        try:
-            with open(self._store_path(), "w") as f:
-                json.dump(store, f, indent=4)
-        except OSError as e:
-            self.context.logger.error(f"withdrawal: failed to write store: {e}")
-
-    def _set_state(self, state: str) -> None:
-        """Update ``withdrawal_state`` on disk and log the transition."""
-        store = self._read_store()
-        store["withdrawal_state"] = state
-        self._write_store(store)
-        self.context.logger.info(f"withdrawal: state -> {state}")
-        if state in (WITHDRAWAL_STATE_COMPLETE, WITHDRAWAL_STATE_ERRORED):
-            self._record_positions_sold(
-                store.get("withdrawal_fills") or [],
-                store.get("withdrawal_errors") or [],
-                state == WITHDRAWAL_STATE_COMPLETE,
-            )
-
-    def _reset_session_records(self) -> None:
-        """Clear ``withdrawal_fills`` and ``withdrawal_errors`` on disk."""
-        store = self._read_store()
-        store["withdrawal_fills"] = []
-        store["withdrawal_errors"] = []
-        self._write_store(store)
-
-    def _record_fill(self, token_id: str, shares: float, fill_price: float) -> None:
-        """Append a fill record to ``withdrawal_fills`` on disk."""
-        store = self._read_store()
-        fills = store.setdefault("withdrawal_fills", [])
-        fills.append(
-            {
-                "token_id": token_id,
-                "shares_sold": shares,
-                "fill_price": fill_price,
-                "ts": int(time.time()),
-            }
-        )
-        self._write_store(store)
-
-    def _record_error(
-        self, token_id: str, shares_remaining: float, reason: str
-    ) -> None:
-        """Append an error record to ``withdrawal_errors`` on disk."""
-        store = self._read_store()
-        errors = store.setdefault("withdrawal_errors", [])
-        errors.append(
-            {
-                "token_id": token_id,
-                "shares_remaining": shares_remaining,
-                "reason": reason,
-                "ts": int(time.time()),
-            }
-        )
-        self._write_store(store)
 
     def _record_top_level_error(self, op_name: str, reason: str) -> None:
         """Record a top-level error (no token_id) e.g. positions API down."""
@@ -731,7 +540,8 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
 
         :yield: framework yields between dispatch and response.
         """
-        positions, error = yield from self._request_fetch_positions()
+        # Shares just swept back to the Safe are still the user's, so no on-chain sizes.
+        positions, error = yield from self._request_fetch_positions(onchain=False)
         if error is not None or positions is None:
             self.context.logger.warning(
                 f"withdrawal: skipping locked-funds snapshot "
@@ -744,7 +554,7 @@ class PolymarketWithdrawBehaviour(PolymarketDepositWalletBehaviour):
             safe_positions = yield from self.send_polymarket_connection_request(
                 {
                     "request_type": RequestType.FETCH_ALL_POSITIONS.value,
-                    "params": {"redeemable": False},
+                    "params": self._open_positions_params(None, onchain=False),
                 }
             )
             if not isinstance(safe_positions, list):

@@ -19,18 +19,29 @@
 
 """This module contains the Polymarket (CLOB v2) DepositWallet withdrawal top-up behaviour."""
 
-from typing import Generator, List, Optional, Tuple
+from typing import Generator, List, NamedTuple, Optional, Tuple
 
 from eth_abi import encode
 from eth_utils import keccak, to_checksum_address  # type: ignore[import-not-found]
 from hexbytes import HexBytes
 
-from packages.valory.connections.polymarket_client.connection import V2_BALANCE_KEY
+from packages.valory.connections.polymarket_client.connection import (
+    CTF_DECIMAL_FACTOR,
+    V2_BALANCE_KEY,
+)
 from packages.valory.connections.polymarket_client.request_types import RequestType
 from packages.valory.skills.abstract_round_abci.base import BaseTxPayload
+from packages.valory.skills.chatui_abci.models import WITHDRAWAL_STATE_SELLING
 from packages.valory.skills.decision_maker_abci.behaviours.base import MultisendBatch
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
-    PolymarketDepositWalletBehaviour,
+    DEPOSIT_WALLET_STORE,
+    DUST_EPSILON,
+)
+from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
+    PolymarketWithdrawalBaseBehaviour,
+)
+from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
+    TOP_LEVEL_ERROR_TOKEN_ID,
 )
 from packages.valory.skills.decision_maker_abci.payloads import PolymarketTopUpPayload
 from packages.valory.skills.decision_maker_abci.states.base import Event
@@ -38,28 +49,22 @@ from packages.valory.skills.decision_maker_abci.states.polymarket_withdraw_top_u
     PolymarketWithdrawTopUpRound,
 )
 
-# CTF ERC-1155 positions are 6-decimal fixed-point (mirrors USDC/pUSD), so a
-# human ``size`` of 1.0 share is 1_000_000 base units.
-CTF_DECIMAL_FACTOR = 10**6
-# Matches the withdrawal sell-loop's dust floor (polymarket_withdraw.DUST_EPSILON):
-# don't move a position Safe→DW that the loop would then refuse to sell, leaving
-# it stranded in the DW.
-DUST_EPSILON = 1e-2
 SAFE_BATCH_TRANSFER_SELECTOR = keccak(
     text="safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)"
 )[:4]
 
 
-class PolymarketWithdrawTopUpBehaviour(PolymarketDepositWalletBehaviour):
-    """Moves all sellable positions from the Safe to the DepositWallet.
+class SellablePositions(NamedTuple):
+    """A wallet's positions, split into sellable and unreadable rows."""
 
-    Runs once before the withdrawal sell-loop. Fetches the unredeemable
-    positions, resolves the DepositWallet, and builds a single Safe multisend
-    with one ``safeBatchTransferFrom`` per ledger (V1 on the CTF, V2 on
-    PositionManager) moving every sellable position to the DW so the loop's
-    DW-funded FAK sells have the shares to sell. When nothing is sellable the
-    round short-circuits to ``WITHDRAWAL_DONE``.
-    """
+    # Each position's ledger, token id and amount in base units.
+    sellable: List[Tuple[str, int, int]]
+    # Each unreadable row's token id and shares, as far as they could be read, and why.
+    unreadable: List[Tuple[str, float, str]]
+
+
+class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
+    """Moves the Safe's sellable positions to the DepositWallet, or finishes the withdrawal when none are left."""
 
     matching_round = PolymarketWithdrawTopUpRound
 
@@ -71,42 +76,41 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketDepositWalletBehaviour):
         yield from self.finish_behaviour(self.payload)
 
     def _fetch_sellable(
-        self,
-    ) -> Generator[None, None, Optional[List[Tuple[str, int, int]]]]:
-        """Fetch unredeemable positions and return ``(ledger, token_id, amount)``.
+        self, address: Optional[str] = None
+    ) -> Generator[None, None, Optional[SellablePositions]]:
+        """Fetch a wallet's unredeemable positions, without the dust.
 
+        :param address: the wallet to read; the Safe by default.
         :yield: framework yields between dispatch and the connection response.
-        :return: list of ``(ledger, token_id_int, amount_base_units)`` for sellable
-            positions, or ``None`` on error.
+        :return: the sellable and unreadable positions, or ``None`` on error.
         """
-        # Query the Safe (the connection default): this runs BEFORE the top-up
-        # moves anything, so the sellable positions are still held by the Safe. (The
-        # round is only re-entered on a pre-PREPARE_TX failure — never after the
-        # Safe→DW batch settles — so the holder is always the Safe here. The
-        # post-move DW query lives in the sell-loop's _request_fetch_positions.)
         response = yield from self._send_polymarket_request(
-            RequestType.FETCH_ALL_POSITIONS, {"redeemable": False}
+            RequestType.FETCH_ALL_POSITIONS, self._open_positions_params(address)
         )
         if response is None or isinstance(response, dict):
             return None
 
-        sellable: List[Tuple[str, int, int]] = []
+        positions = SellablePositions([], [])
         for position in response:
-            asset = position.get("asset")
-            try:
-                size = float(position.get("size") or 0.0)
-            except (TypeError, ValueError):
+            size = self._position_size(position) or 0.0
+            asset = str(position.get("asset") or TOP_LEVEL_ERROR_TOKEN_ID)
+            reason = self._unreadable_reason(position)
+            if reason is not None:
+                self.context.logger.warning(
+                    f"Unreadable position in {address or 'the Safe'}: {reason}: "
+                    f"{position!r}"
+                )
+                positions.unreadable.append((asset, size, reason))
                 continue
-            amount = int(round(size * CTF_DECIMAL_FACTOR))
+            if size <= DUST_EPSILON:
+                continue
             ledger = self.params.polymarket_ctf_address
-            if V2_BALANCE_KEY in position:  # the exact balance; sizes are rounded
+            amount = round(size * CTF_DECIMAL_FACTOR)
+            if V2_BALANCE_KEY in position:
                 ledger = self.params.polymarket_position_manager_address
                 amount = position[V2_BALANCE_KEY]
-                size = amount / CTF_DECIMAL_FACTOR
-            if not asset or size <= DUST_EPSILON:
-                continue
-            sellable.append((ledger, int(asset), amount))
-        return sellable
+            positions.sellable.append((ledger, int(asset), amount))
+        return positions
 
     def _build_safe_batch_transfer_data(
         self,
@@ -136,31 +140,35 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketDepositWalletBehaviour):
         return SAFE_BATCH_TRANSFER_SELECTOR + encoded_args
 
     def _prepare_withdraw_top_up(self) -> Generator[None, None, None]:
-        """Resolve the DW and build the per-ledger batch-transfer multisend.
+        """Settle open orders, then prepare the move to the DepositWallet or finish the withdrawal.
 
         Sets ``self.payload`` carrying the FSM event to emit
         (WITHDRAWAL_DONE / PREPARE_TX / NONE).
 
         :yield: framework yields between the fetch request and tx-hash builds.
         """
+        yield from self._settle_unresolved_orders()
+
+        in_safe = yield from self._fetch_sellable()
+        if in_safe is None:
+            self._handle_failed_read("Safe")
+            return
+        sellable = in_safe.sellable
+        self.shared_state.withdrawal_has_unreadable_position = bool(in_safe.unreadable)
         dw_address = self._resolve_deposit_wallet()
+        if not sellable:
+            yield from self._finish_without_selling(dw_address, in_safe.unreadable)
+            return
         if not dw_address:
             self.context.logger.warning(
                 "DepositWallet not yet available; deferring withdrawal top-up."
             )
-            self._set_payload(Event.NONE, None)
-            return
-
-        sellable = yield from self._fetch_sellable()
-        if sellable is None:
-            self.context.logger.warning("Failed to fetch positions for withdrawal.")
-            self._set_payload(Event.NONE, None)
-            return
-        if not sellable:
-            self.context.logger.info("No sellable positions; withdrawal complete.")
+            # Not NONE, which repeats this round: only a new cycle deploys the wallet.
             self._set_payload(Event.WITHDRAWAL_DONE, None)
             return
 
+        self._store.clear_errors()
+        self._store.set_state(WITHDRAWAL_STATE_SELLING)
         for ledger in (
             self.params.polymarket_ctf_address,
             self.params.polymarket_position_manager_address,
@@ -191,7 +199,82 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketDepositWalletBehaviour):
             self._set_payload(Event.NONE, None)
             return
 
+        self.shared_state.position_move_submitted = True
+        self.shared_state.withdrawal_unsold_positions |= {
+            str(token_id) for _, token_id, _ in sellable
+        }
         self._set_payload(Event.PREPARE_TX, self.tx_hex)
+
+    def _handle_failed_read(self, wallet: str) -> None:
+        """Leave the status as it is, so the next cycle reads the positions again.
+
+        :param wallet: the name of the wallet that could not be read.
+        """
+        self.context.logger.warning(
+            f"Failed to fetch the {wallet}'s positions for withdrawal; "
+            "checking again next cycle."
+        )
+        self._set_payload(Event.WITHDRAWAL_DONE, None)
+
+    def _finish_without_selling(
+        self, dw_address: Optional[str], unreadable: List[Tuple[str, float, str]]
+    ) -> Generator[None, None, None]:
+        """End a check that found nothing to sell in the Safe, completing the withdrawal if it can.
+
+        :param dw_address: the DepositWallet, which may still hold positions.
+        :param unreadable: the Safe's rows that could not be read.
+        :yield: framework yields between dispatch and the connection response.
+        """
+        in_deposit_wallet = SellablePositions([], [])
+        if dw_address:
+            read = yield from self._fetch_sellable(dw_address)
+            if read is None:
+                self._handle_failed_read("DepositWallet")
+                return
+            in_deposit_wallet = read
+
+        self._set_payload(Event.WITHDRAWAL_DONE, None)
+        record_path = self.params.store_path / DEPOSIT_WALLET_STORE
+        if not dw_address and record_path.exists():
+            _, reason = self._check_deposit_wallet_record()
+            self.context.logger.warning(
+                f"The DepositWallet in {record_path} can't be used ({reason}), so it "
+                "can't be checked for positions; checking again next cycle."
+            )
+            return
+
+        was_moved = self.shared_state.position_move_submitted
+        self.shared_state.position_move_submitted = False
+        if in_deposit_wallet.sellable:
+            token_ids = [token_id for _, token_id, _ in in_deposit_wallet.sellable]
+            self.context.logger.info(
+                f"Positions {token_ids} are still in the DepositWallet {dw_address}; "
+                "checking again next cycle."
+            )
+            return
+        if was_moved:
+            self.context.logger.info(
+                "No sellable positions, but some were moved since the last check and "
+                "may not be listed yet; checking again next cycle."
+            )
+            return
+        if self.shared_state.polymarket_unresolved_orders:
+            self.context.logger.info(
+                "No sellable positions, but the outcome of an order is still unknown; "
+                "checking again next cycle."
+            )
+            return
+
+        unreadable = unreadable + in_deposit_wallet.unreadable
+        if self._store.is_complete() is False:
+            self._store.clear_errors()
+            for token_id, shares, reason in unreadable:
+                self._record_error(token_id, shares, reason)
+            self._finish_withdrawal(complete=not unreadable)
+        else:
+            self.context.logger.info("No new sellable positions; result unchanged.")
+        if not unreadable:
+            self.shared_state.withdrawal_unsold_positions = frozenset()
 
     def _set_payload(self, event: Event, tx_hash: Optional[str]) -> None:
         """Build the top-up payload carrying the onward event.

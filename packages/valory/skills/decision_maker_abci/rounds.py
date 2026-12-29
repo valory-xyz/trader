@@ -638,7 +638,6 @@ class DecisionMakerAbciApp(AbciApp[Event]):
         PolymarketWithdrawTopUpRound: {
             # CTF batch transfer Safe→DW built → settle, then enter the loop.
             Event.PREPARE_TX: FinishedPolymarketWithdrawTopUpTxPreparationRound,
-            # Nothing sellable → skip straight to idle.
             Event.WITHDRAWAL_DONE: WithdrawalIdleRound,
             Event.NONE: PolymarketWithdrawTopUpRound,
             # DONE / MOCK_TX / INSUFFICIENT_BALANCE inherited from

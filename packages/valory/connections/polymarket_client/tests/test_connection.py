@@ -35,10 +35,12 @@ from hexbytes import HexBytes
 from py_clob_client_v2 import ClobClient
 from py_clob_client_v2.exceptions import PolyApiException
 from web3 import Web3
+from web3.exceptions import BadResponseFormat, Web3RPCError
 
 from packages.valory.connections.polymarket_client.connection import (
     API_REQUEST_TIMEOUT,
     CLOB_REQUEST_TYPES,
+    CTF_DECIMAL_FACTOR,
     DATA_API_BASE_URL,
     DATA_API_POSITIONS_URL,
     DATA_API_TRADES_URL,
@@ -1415,6 +1417,62 @@ class TestSellPosition:
         assert error == "insufficient liquidity"
         assert response["error"] == "insufficient liquidity"
 
+    @pytest.mark.parametrize(
+        "status,is_unknown", [(400, False), (429, True), (502, True), (None, True)]
+    )
+    def test_post_error_tells_whether_the_order_may_have_sold(
+        self, status: Optional[int], is_unknown: bool
+    ) -> None:
+        """Only a definite refusal rules out a sale."""
+        conn = _make_connection()
+        exc = PolyApiException(error_msg="boom")
+        exc.status_code = status
+        conn.client.post_order.side_effect = exc
+        response, error = conn._sell_position(
+            token_id="tok123", amount=1.0  # nosec B106
+        )
+        assert error and response["error"] == error
+        assert response.get("outcome_unknown", False) is is_unknown
+        logged = conn.logger.error.call_args.args[0]
+        assert "tok123" in logged
+        assert f"HTTP status: {status}, outcome unknown: {is_unknown}" in logged
+
+    @pytest.mark.parametrize("status", [None, 502])
+    def test_api_error_before_sending_cannot_have_sold(
+        self, status: Optional[int]
+    ) -> None:
+        """The CLOB failing to price an order is a definite failure."""
+        conn = _make_connection()
+        exc = PolyApiException(error_msg="boom")
+        exc.status_code = status
+        conn.client.create_market_order.side_effect = exc
+        response, error = conn._sell_position(
+            token_id="tok123", amount=1.0  # nosec B106
+        )
+        assert response == {"error": error}
+        conn.client.post_order.assert_not_called()
+
+    @pytest.mark.parametrize("status", ["MATCHED", "DELAYED"])
+    def test_status_is_lower_cased(self, status: str) -> None:
+        """The sell step compares it with the lower-case names."""
+        conn = _make_connection()
+        conn.client.post_order.return_value = {"status": status}
+        response, error = conn._sell_position(
+            token_id="tok123", amount=1.0  # nosec B106
+        )
+        assert (response["status"], error) == (status.lower(), None)
+
+    def test_unsent_order_cannot_have_sold(self) -> None:
+        """A failure while pricing or signing is a definite one."""
+        conn = _make_connection()
+        conn.client.create_market_order.side_effect = Exception("no match")
+        response, error = conn._sell_position(
+            token_id="tok123", amount=1.0  # nosec B106
+        )
+        assert error == "Error selling position: Exception('no match')"
+        assert response == {"error": error}
+        conn.client.post_order.assert_not_called()
+
     def test_normalizes_response_fields(self) -> None:
         """Response normalizes makingAmount→filled_shares, takingAmount→filled_usdc.
 
@@ -1471,6 +1529,81 @@ class TestSellPosition:
         assert response["filled_usdc"] == 0.0
         assert response["fill_price"] == 0.0
 
+    def test_refusal_in_a_normal_reply_is_an_error(self) -> None:
+        """The CLOB's own reason is returned and logged."""
+        conn = _make_connection()
+        conn.client.create_market_order.return_value = self._make_signed_order_v2()
+        conn.client.post_order.return_value = {
+            "success": False,
+            "errorMsg": "market is paused",
+            "orderID": "",
+            "status": "",
+        }
+
+        response, error = conn._sell_position(
+            token_id="tok123", amount=100.0  # nosec B106
+        )
+        assert error == "market is paused"
+        assert response["filled_shares"] == 0.0
+        assert "outcome_unknown" not in response
+        assert "market is paused" in str(conn.logger.error.call_args)
+
+    def test_fill_is_kept_beside_an_error(self) -> None:
+        """What was sold is returned even when the reply also has an error."""
+        conn = _make_connection()
+        conn.client.create_market_order.return_value = self._make_signed_order_v2()
+        conn.client.post_order.return_value = {
+            "errorMsg": "partly refused",
+            "orderID": "0xabc",
+            "status": "matched",
+            "makingAmount": "60",
+            "takingAmount": "25.8",
+        }
+
+        response, error = conn._sell_position(
+            token_id="tok123", amount=100.0  # nosec B106
+        )
+        assert error == "partly refused"
+        assert (response["filled_shares"], response["filled_usdc"]) == (60.0, 25.8)
+
+    @pytest.mark.parametrize("status", ["matched", "live"])
+    @pytest.mark.parametrize(
+        "amounts",
+        [
+            {"makingAmount": "x", "takingAmount": "1"},
+            {"makingAmount": "1", "takingAmount": ["1"]},
+            {"makingAmount": "NaN", "takingAmount": "1"},
+            {"makingAmount": "1", "takingAmount": "inf"},
+            {"makingAmount": 10**400, "takingAmount": "1"},
+        ],
+    )
+    def test_unreadable_amounts_keep_the_order_id(
+        self, amounts: Dict[str, Any], status: str
+    ) -> None:
+        """The order may have sold, and its id allows a lookup."""
+        conn = _make_connection()
+        conn.client.create_market_order.return_value = self._make_signed_order_v2()
+        conn.client.post_order.return_value = {
+            "orderID": "0xo",
+            "status": status,
+            **amounts,
+        }
+
+        response, error = conn._route_request(
+            {
+                "request_type": RequestType.SELL_POSITION.value,
+                "params": {"token_id": "tok123", "amount": 100.0},  # nosec B105
+            }
+        )
+        assert response == {
+            "order_id": "0xo",
+            "status": status,
+            "error": error,
+            "outcome_unknown": True,
+        }
+        assert "unreadable amounts" in error
+        assert repr(amounts["makingAmount"]) in str(conn.logger.error.call_args.args[0])
+
     # Old test ``test_post_order_none_response`` (which asserted the broken
     # ``return resp, None`` shape on falsy post_order) was replaced by
     # ``test_sell_position_returns_error_on_none_post_order`` further down,
@@ -1512,6 +1645,7 @@ class TestSellPosition:
         assert error == "post_order returned empty response"
         assert isinstance(response, dict)
         assert response.get("error") == "post_order returned empty response"
+        assert response["outcome_unknown"] is True
 
     def test_sell_position_returns_error_on_empty_dict_post_order(self) -> None:
         """An empty-dict ``post_order`` reply has the same SDK-error treatment."""
@@ -1526,6 +1660,20 @@ class TestSellPosition:
         assert error == "post_order returned empty response"
         assert isinstance(response, dict)
         assert response.get("error") == "post_order returned empty response"
+        assert response["outcome_unknown"] is True
+
+    def test_sell_position_logs_a_reply_that_is_not_json(self) -> None:
+        """A proxy's HTML page is an unknown outcome, and its text is logged."""
+        conn = _make_connection()
+        conn.client.post_order.return_value = "<html>502 upstream</html>"
+
+        response, error = conn._sell_position(
+            token_id="tok123", amount=20.4  # nosec B106
+        )
+
+        assert error == "post_order returned no JSON object"
+        assert response == {"error": error, "outcome_unknown": True}
+        assert "502 upstream" in conn.logger.error.call_args.args[0]
 
     def test_sell_position_logs_error_on_falsy_response(self) -> None:
         """The connection must log the empty-response error at error level."""
@@ -1536,7 +1684,7 @@ class TestSellPosition:
         conn._sell_position(token_id="tok123", amount=20.4)  # nosec B106
 
         assert any(
-            "post_order returned empty response" in str(call.args[0])
+            "tok123: post_order returned empty response" in str(call.args[0])
             for call in conn.logger.error.call_args_list
         )
 
@@ -1634,6 +1782,17 @@ class TestGetOrder:
 
         assert error is None
         assert response is None
+
+    def test_get_order_without_a_json_object_is_an_error(self) -> None:
+        """The client returns a non-JSON body as text, which has no status to read."""
+        conn = _make_connection()
+        conn.client.get_order.return_value = "<html>x</html>"
+
+        response, error = conn._get_order(order_id="0xpending")  # nosec B106
+
+        assert error == "get_order of 0xpending returned no JSON object"
+        assert response == {"error": error}
+        assert "<html>x</html>" in conn.logger.error.call_args.args[0]
 
     def test_get_order_propagates_poly_api_exception(self) -> None:
         """``PolyApiException`` is mapped to the standard error tuple shape."""
@@ -3078,7 +3237,13 @@ def _v2_world(pages: Dict[str, list], balances: Dict[tuple, int]) -> Generator:
         assert url == DATA_API_POSITIONS_URL, f"unexpected GET {url}"
         rows = pages.get(to_checksum_address(params["user"]), [])
         redeemable_only = params.get("status") == "REDEEMABLE"
-        return _v2_response([r for r in rows if r["redeemable"] or not redeemable_only])
+        listed = [
+            r
+            for r in rows
+            if (r["redeemable"] or not redeemable_only)
+            and r["current_size"] >= params["filter_amount"]
+        ]
+        return _v2_response(listed)
 
     with patch("requests.get", side_effect=get):
         yield conn
@@ -3165,6 +3330,71 @@ V1_ROWS = (V1_WIN, V1_LOSE, V1_OPEN, V1_00)  # V1_OPEN's token ID top byte is 0x
 def test_v2_layout_never_matches_a_v1_token(row: dict, possible_v2: bool) -> None:
     """A row could be V2 when its position ID's top byte is a V2 module and its low byte its outcome index."""
     assert PolymarketClientConnection._could_be_v2(row) is possible_v2
+
+
+def test_onchain_read_takes_sizes_from_the_chain() -> None:
+    """Rows of positions the holder no longer has are left out, on either ledger."""
+    no_id = {k: v for k, v in V1_WIN.items() if k != "token_id"}
+    rows = (V1_OPEN, V1_00, V2_OPEN, XI, no_id)
+    held = {**_ledger(V2_DW, V1_OPEN, V2_OPEN), **_ledger(V2_SAFE, V1_00, XI)}
+    held[(CTF_ADDRESS, V2_DW, int(V1_OPEN["token_id"]))] = 1234567
+    with _v2_world({V2_DW: list(rows)}, held) as conn:
+        positions, error = conn._fetch_all_positions(address=V2_DW, onchain=True)
+        listed, _ = conn._fetch_all_positions(address=V2_DW)
+    assert error is None
+    assert [(p.get("asset"), p["size"]) for p in positions] == [
+        (V1_OPEN["token_id"], 1.234567),
+        (V2_OPEN["token_id"], 10.0),
+        (None, V1_WIN["current_size"]),
+    ]
+    assert len(listed) == len(rows)
+    logged = str(conn.logger.info.call_args_list)
+    dropped = [row["token_id"] in logged for row in (V1_00, XI, V1_OPEN)]
+    assert dropped == [True, True, False]
+
+
+def test_ctf_decimal_factor() -> None:
+    """Outcome shares have 6 decimals."""
+    assert CTF_DECIMAL_FACTOR == 10**6
+
+
+@pytest.mark.parametrize(
+    "failure,logged",
+    [
+        (
+            requests.HTTPError(
+                "429 for url: https://rpc/v2/KEY", response=MagicMock(status_code=429)
+            ),
+            "HTTP status: 429, RPC error code: None",
+        ),
+        (
+            Web3RPCError(
+                "KEY", rpc_response={"error": {"code": -32005, "message": "KEY"}}
+            ),
+            "HTTP status: None, RPC error code: -32005",
+        ),
+        (
+            BadResponseFormat("KEY"),
+            "HTTP status: None, RPC error code: None",
+        ),
+    ],
+)
+@pytest.mark.parametrize("row", [V1_OPEN, V2_OPEN])
+def test_onchain_read_fails_without_the_chain(
+    row: Dict[str, Any], failure: Exception, logged: str
+) -> None:
+    """An RPC failure is an error, not an empty wallet, and never names the RPC."""
+    with _safe_world(row) as conn:
+        conn.w3.eth.call.side_effect = failure
+        positions, error = conn._route_request(
+            {"request_type": "fetch_all_positions", "params": {"onchain": True}}
+        )
+    assert positions == {"error": error}
+    assert error == f"Can't read the balances of {V2_SAFE}: {type(failure).__name__}"
+    message = conn.logger.error.call_args.args[0]
+    assert logged in message and "_erc1155_balance_of_batch" in message
+    assert "KEY" not in str(conn.logger.mock_calls)
+    conn.logger.exception.assert_not_called()
 
 
 @pytest.mark.parametrize("module", ["binary", "", "directional"])
@@ -4356,11 +4586,12 @@ class TestCheckApproval:
         """Returns (None, error) on generic exception."""
         conn = _make_connection()
         conn.configuration.config.get.return_value = {"polygon": SAFE_ADDRESS}
-        conn._check_erc20_allowance = MagicMock(side_effect=RuntimeError("web3 fail"))
+        conn._check_erc20_allowance = MagicMock(side_effect=RuntimeError("/v2/KEY"))
 
         result, error = conn._check_approval()
         assert result is None
-        assert "Error checking approvals" in error
+        assert error == "Error checking approvals: RuntimeError"
+        assert "KEY" not in str(conn.logger.mock_calls)
 
     def test_usdc_allowances_and_ctf_approvals_structure(self) -> None:
         """Response dict contains expected keys."""

@@ -202,9 +202,9 @@ class WithdrawablePosition:
     """A safe-held position that the Omen withdrawal sweep can sell.
 
     Built by :func:`get_withdrawable_positions` from the join of the
-    ConditionalTokens subgraph ``user_positions`` (authoritative source for
-    current ERC1155 balance — authoritative because it reflects on-chain
-    redemptions, unlike the immutable bet history) and the omen subgraph
+    ConditionalTokens subgraph ``user_positions`` (the ERC1155 balances,
+    which reflect redemptions, unlike the immutable bet history, but can lag
+    the chain) and the omen subgraph
     ``fpmm`` metadata (resolution state).
     """
 
@@ -278,7 +278,7 @@ def get_withdrawable_positions(
         providing FPMM metadata (``id``, ``condition.id``,
         ``answerFinalizedTimestamp``, ``isPendingArbitration``).
     :param user_positions: ConditionalTokens subgraph ``userPositions``
-        rows for the safe, providing the authoritative current ERC1155
+        rows for the safe, providing the last indexed ERC1155
         ``balance`` per position.
     :return: One :class:`WithdrawablePosition` per OPEN-bucket position.
     """
