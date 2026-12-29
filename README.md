@@ -121,6 +121,11 @@ export POLYGON_LEDGER_RPC="https://polygon.drpc.org"
 export SKILL_TRADER_ABCI_MODELS_MECHS_SUBGRAPH_ARGS_URL=https://subgraph.autonolas.tech/squid/marketplace-polygon/graphql
 export SKILL_TRADER_ABCI_MODELS_MECHS_SUBGRAPH_ARGS_QUERY_DIALECT=squid
 
+# Mechs the agent may use, and the marketplace it sends requests through
+export VALID_MECHS='["0x45f25db135e83d7a010b05ffc1202f8473e3ae7d","0xe7f818513a48d74c99b8bde153bee0b70dbb300b","0x76a9a29441c7acd072b03e63911f0e177de56ab7"]'
+export USE_MECH_MARKETPLACE=true
+export MECH_MARKETPLACE_CONFIG='{"mech_marketplace_address":"0x343F2B005cF6D70bA610CD9F1F1927049414B582","priority_mech_address":"0x1DCbC9368327776F8B20Dc041D40b8076C8AC173","priority_mech_staking_instance_address":"0x0000000000000000000000000000000000000000","priority_mech_service_id":25,"requester_staking_instance_address":"0x0000000000000000000000000000000000000000","response_timeout":300,"offchain_url":null,"auto_deposit_cap_per_cycle":5000000,"offchain_poll_interval_seconds":3.0,"offchain_poll_timeout_seconds":300.0,"offchain_failover_max_retries":2}'
+
 # Strategy + sizing knobs — pUSD (6 decimals), so values are scaled accordingly
 export TRADING_STRATEGY=kelly_criterion
 export STRATEGIES_KWARGS='{"floor_balance":0,"default_max_bet_size":2500000,"absolute_min_bet_size":1000000,"absolute_max_bet_size":2500000,"n_bets":1,"min_edge":0.01,"min_oracle_prob":0.5,"fee_per_trade":10000,"grid_points":500}'
