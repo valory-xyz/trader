@@ -155,7 +155,8 @@ Marketplace squid. In the `polymarket_trader` service,
 `POLYGON_MECH_SUBGRAPH_QUERY_DIALECT` the syntax it accepts: `squid` (the
 default) or `graph`. Set them together: a deployment that points the URL at a
 Graph source must also set `graph`, or the source refuses every query and the
-agent sends no mech requests. `make run-agent` ignores both; use the
+agent sends no mech requests. Under `make run-agent` neither variable reaches
+the mech list; use the
 [Polystrat override set](#polystrat-polymarket_trader--polygon--polymarket-clob-v2)
 instead.
 
