@@ -41,7 +41,7 @@ contracts: []
 skills:
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
 - valory/agent_performance_summary_abci:0.1.0:bafybeibludj5xkvd3sdpyvnooi7t2tl3razmiee3eyjqsz2uznizr3msru
-- valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
+- valory/mech_interact_abci:0.1.0:bafybeig54i7dwx7pjaoucbnglfkc3owiojblgk4djmfvrw5vyydjtgf43m
 handlers:
   abci:
     args: {}
