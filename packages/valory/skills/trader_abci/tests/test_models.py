@@ -157,6 +157,7 @@ def test_the_chat_can_read_mechs_through_the_composed_context() -> None:
     } <= set(models)
     assert models["params"]["class_name"] == "TraderParams"
     assert "marketplace_api_url" in models["params"]["args"]
+    assert models["mechs_subgraph"]["args"]["query_dialect"] == "graph"
 
 
 def test_composed_params_let_the_polymarket_redeem_skip_mech_setup(

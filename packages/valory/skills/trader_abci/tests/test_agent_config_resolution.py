@@ -61,6 +61,10 @@ HTTP_SERVER_TIMEOUT = 65.0
 # The path-derived env var the middleware exports for the (anonymous) mechs
 # marketplace subgraph url; open-aea derives this name from the config path.
 MECHS_SUBGRAPH_PATH_KEY = "SKILL_TRADER_ABCI_MODELS_MECHS_SUBGRAPH_ARGS_URL"
+QUERY_DIALECT_PATH_KEY = "SKILL_TRADER_ABCI_MODELS_MECHS_SUBGRAPH_ARGS_QUERY_DIALECT"
+
+POLYGON_SQUID = "https://subgraph.autonolas.tech/squid/marketplace-polygon/graphql"
+GNOSIS_SUBGRAPH = "https://api.subgraph.autonolas.tech/api/proxy/marketplace-gnosis"
 
 SAFE = "0x318bF3775A8DE43ac803cfeDE45F62e256e3a7EC"
 
@@ -117,15 +121,37 @@ def _resolve_service(service: str, env: Dict[str, str]) -> List[Dict[str, Any]]:
     return apply_env_variables(overrides, env)
 
 
+def _mech_source(docs: List[Dict[str, Any]]) -> Tuple[str, str]:
+    """Return the address and query dialect the mech list is read with.
+
+    :param docs: the resolved override documents of a service or the agent.
+    :return: the ``mechs_subgraph`` url and query dialect.
+    """
+    args = _override(docs, "trader_abci")["models"]["mechs_subgraph"]["args"]
+    return args["url"], args["query_dialect"]
+
+
 @pytest.mark.parametrize(
-    "chain, rpc_var, rpc_url",
+    "chain, rpc_var, rpc_url, marketplace_url, query_dialect",
     [
-        ("polygon", "POLYGON_LEDGER_RPC", "https://polygon.example/rpc"),
-        ("gnosis", "GNOSIS_LEDGER_RPC", "https://gnosis.example/rpc"),
+        (
+            "polygon",
+            "POLYGON_LEDGER_RPC",
+            "https://polygon.example/rpc",
+            POLYGON_SQUID,
+            "squid",
+        ),
+        (
+            "gnosis",
+            "GNOSIS_LEDGER_RPC",
+            "https://gnosis.example/rpc",
+            GNOSIS_SUBGRAPH,
+            "graph",
+        ),
     ],
 )
 def test_agent_config_resolves_consistently_per_chain(
-    chain: str, rpc_var: str, rpc_url: str
+    chain: str, rpc_var: str, rpc_url: str, marketplace_url: str, query_dialect: str
 ) -> None:
     """The resolved agent config is chain-consistent for both flavors.
 
@@ -136,14 +162,14 @@ def test_agent_config_resolves_consistently_per_chain(
     :param chain: the active deployment chain (e.g. ``polygon``/``gnosis``).
     :param rpc_var: the bare env var name carrying that chain's ledger RPC.
     :param rpc_url: the RPC url injected via ``rpc_var`` for the run.
+    :param marketplace_url: the chain's marketplace source.
+    :param query_dialect: the query syntax that source accepts.
     """
-    marketplace_url = (
-        f"https://api.subgraph.autonolas.tech/api/proxy/marketplace-{chain}"
-    )
     env = {
         "SAFE_CONTRACT_ADDRESSES": json.dumps({chain: SAFE}),
         rpc_var: rpc_url,
         MECHS_SUBGRAPH_PATH_KEY: marketplace_url,
+        QUERY_DIALECT_PATH_KEY: query_dialect,
     }
     docs = _resolve(env)
 
@@ -169,10 +195,33 @@ def test_agent_config_resolves_consistently_per_chain(
 
     # mechs marketplace subgraph must follow the active chain (anonymous
     # placeholder -> path-key), not the gnosis default baked into the yaml.
-    mechs_url = _override(docs, "trader_abci")["models"]["mechs_subgraph"]["args"][
-        "url"
-    ]
-    assert mechs_url == marketplace_url
+    assert _mech_source(docs) == (marketplace_url, query_dialect)
+
+
+def test_polystrat_mech_list_reads_the_squid() -> None:
+    """Polystrat's defaults name the Polygon squid and the syntax it accepts."""
+    docs = _resolve_service("polymarket_trader", {})
+    assert _mech_source(docs) == (POLYGON_SQUID, "squid")
+
+
+def test_omenstrat_mech_list_reads_the_gnosis_subgraph() -> None:
+    """Omenstrat sets only the address, and takes the agent's ``graph`` default."""
+    service = _override(_resolve_service("trader_pearl", {}), "trader_abci")
+    args = service["models"]["mechs_subgraph"]["args"]
+    assert args["url"] == GNOSIS_SUBGRAPH
+    assert "query_dialect" not in args
+    assert _mech_source(_resolve({})) == (GNOSIS_SUBGRAPH, "graph")
+
+
+def test_polystrat_mech_source_overrides() -> None:
+    """A deployment can point Polystrat at a Graph source by setting both variables."""
+    url = "https://graph.example/marketplace-polygon"
+    env = {
+        "POLYGON_MECH_SUBGRAPH_URL": url,
+        "POLYGON_MECH_SUBGRAPH_QUERY_DIALECT": "graph",
+    }
+    docs = _resolve_service("polymarket_trader", env)
+    assert _mech_source(docs) == (url, "graph")
 
 
 SKILL_YAML_PATH = _VALORY_DIR / "skills" / "trader_abci" / "skill.yaml"

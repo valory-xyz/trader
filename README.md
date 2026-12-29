@@ -117,6 +117,15 @@ export MECH_ANALYTICS_URL="<analytics URL supplied by deployment operator>"
 
 export POLYGON_LEDGER_RPC="https://polygon.drpc.org"
 
+# Source of the mech list and the query syntax it accepts
+export SKILL_TRADER_ABCI_MODELS_MECHS_SUBGRAPH_ARGS_URL=https://subgraph.autonolas.tech/squid/marketplace-polygon/graphql
+export SKILL_TRADER_ABCI_MODELS_MECHS_SUBGRAPH_ARGS_QUERY_DIALECT=squid
+
+# Mechs the agent may use, and the marketplace it sends requests through
+export VALID_MECHS='["0x45f25db135e83d7a010b05ffc1202f8473e3ae7d","0xe7f818513a48d74c99b8bde153bee0b70dbb300b","0x76a9a29441c7acd072b03e63911f0e177de56ab7"]'
+export USE_MECH_MARKETPLACE=true
+export MECH_MARKETPLACE_CONFIG='{"mech_marketplace_address":"0x343F2B005cF6D70bA610CD9F1F1927049414B582","priority_mech_address":"0x1DCbC9368327776F8B20Dc041D40b8076C8AC173","priority_mech_staking_instance_address":"0x0000000000000000000000000000000000000000","priority_mech_service_id":25,"requester_staking_instance_address":"0x0000000000000000000000000000000000000000","response_timeout":300,"offchain_url":null,"auto_deposit_cap_per_cycle":5000000,"offchain_poll_interval_seconds":3.0,"offchain_poll_timeout_seconds":300.0,"offchain_failover_max_retries":2}'
+
 # Strategy + sizing knobs — pUSD (6 decimals), so values are scaled accordingly
 export TRADING_STRATEGY=kelly_criterion
 export STRATEGIES_KWARGS='{"floor_balance":0,"default_max_bet_size":2500000,"absolute_min_bet_size":1000000,"absolute_max_bet_size":2500000,"n_bets":1,"min_edge":0.01,"min_oracle_prob":0.5,"fee_per_trade":10000,"grid_points":500}'
@@ -143,7 +152,18 @@ tool attribution and prediction responses use the existing analytics readers.
 Their response adapters, request-time bounds, and KPI arithmetic are unchanged.
 Gnosis retains its feature-flag-controlled Graph fallback. Deploy the analytics
 Marketplace migration first and verify its Polygon history before this release.
-The legacy `POLYGON_MECH_SUBGRAPH_URL` is no longer a runtime fallback for PSA.
+Performance summaries no longer fall back to `POLYGON_MECH_SUBGRAPH_URL`.
+
+Polystrat's mech list and the chat's report on a mech read the Polygon
+Marketplace squid. In the `polymarket_trader` service,
+`POLYGON_MECH_SUBGRAPH_URL` sets the source and
+`POLYGON_MECH_SUBGRAPH_QUERY_DIALECT` the syntax it accepts: `squid` (the
+default) or `graph`. Set them together: a deployment that points the URL at a
+Graph source must also set `graph`, or the source refuses every query and the
+agent sends no mech requests. Under `make run-agent` neither variable reaches
+the mech list; use the
+[Polystrat override set](#polystrat-polymarket_trader--polygon--polymarket-clob-v2)
+instead.
 
 Polystrat staking summaries also migrate to the Polygon staking squid.
 The staking endpoint is configured in both skill manifests as

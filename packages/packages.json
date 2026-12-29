@@ -9,17 +9,17 @@
         "contract/valory/deposit_wallet/0.1.0": "bafybeiba74oz5wxq3kxtdksngv3qgl4vbynprcimsnriqfk6h5puecbtxq",
         "connection/valory/polymarket_client/0.1.0": "bafybeie4gtocim375nkrcmke4vvi5dqgmoivuf32khjaqcopj5cat5mmu4",
         "skill/valory/market_manager_abci/0.1.0": "bafybeih7efyvpi7adcdgeg3z3zkijt6ijjqon4l2to76c2ommvd2gtsnku",
-        "skill/valory/decision_maker_abci/0.1.0": "bafybeib5pkrhwjonitb3dvmykr2wstuf2ksp2dwby64jizsebokeudkfmq",
-        "skill/valory/trader_abci/0.1.0": "bafybeiflegz7rdgdpxyv2sq4suwdryrdy2bwpcpo3y5nuyfbjqv6ezwob4",
-        "skill/valory/tx_settlement_multiplexer_abci/0.1.0": "bafybeifexlffbwddh64xtkdsjxh4xjakuecuzb67xfkrt7ta5wjqia3tui",
+        "skill/valory/decision_maker_abci/0.1.0": "bafybeifa5lxksi4kwwa25rjt6vecrj33showf2d44a6fdk6al4feddet4q",
+        "skill/valory/trader_abci/0.1.0": "bafybeibk57jzbttgebozsaydmvd2lais6fx23c2ogllry24cjyymjkuyam",
+        "skill/valory/tx_settlement_multiplexer_abci/0.1.0": "bafybeif2fr4xumo3ietwy3ivgkk2faporhkb3fwjblon2onckemel55ky4",
         "skill/valory/staking_abci/0.1.0": "bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi",
         "skill/valory/agent_topup_abci/0.1.0": "bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a",
         "skill/valory/agent_performance_summary_abci/0.1.0": "bafybeifhdjj7w65sdxrs4fksywdga7jntpgj3gngeguwsonqrlqwlfvb2a",
-        "skill/valory/check_stop_trading_abci/0.1.0": "bafybeie4ueagysuqkruym7zqpcc2gfhh6mwvlv3zh2dcjfjhjrt6bmc4oa",
-        "skill/valory/chatui_abci/0.1.0": "bafybeigjnr75emi75b5bic5ncgcj27zfndxn5xefafgpc35srjskwrjtmq",
-        "agent/valory/trader/0.1.0": "bafybeiclgxlxbulfeqfixrtz4farejrxdcwev6ewtzx3jajegjqcubokla",
-        "service/valory/trader_pearl/0.1.0": "bafybeiac2ksnrcw5uahddtyhmyor5rqcujy6u27u4yfvfi6esmwqssgdhy",
-        "service/valory/polymarket_trader/0.1.0": "bafybeicyni4bdc7h7vtqq4vkheaanwvfthe5ueslemsvmzuzidqpiydkym"
+        "skill/valory/check_stop_trading_abci/0.1.0": "bafybeifxlqweo3rttkzyviszbplennz2yaycshko2yc6vybmidjd3hzeta",
+        "skill/valory/chatui_abci/0.1.0": "bafybeigzzw2obqpuakqlryuul7cnh4nfvskbburyyzxtlc6gohho6zonmq",
+        "agent/valory/trader/0.1.0": "bafybeic6zdxfkrxe7ih4v4fhnptvbmoxkotwzd5vk5lykjvsz4hffmyare",
+        "service/valory/trader_pearl/0.1.0": "bafybeihb4bp6ykv2mmzy2h2w3rlzci5slutorlyjad4576uy7x3zihaazi",
+        "service/valory/polymarket_trader/0.1.0": "bafybeidbp4xhl7e635xtgux56odzawdretgofwklchrzf52uxj7vwkulta"
     },
     "third_party": {
         "protocol/valory/acn_data_share/0.1.0": "bafybeieqisfr6lhaaesq37lk7vyaxza2h6nucshksgyo2djqfyf2saqo4i",
@@ -74,7 +74,7 @@
         "skill/valory/registration_abci/0.1.0": "bafybeighv2nsflckd2yn5vbi7r2jquv3przolw6ghqkpklbgby3gtmgohm",
         "skill/valory/reset_pause_abci/0.1.0": "bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq",
         "skill/valory/termination_abci/0.1.0": "bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm",
-        "skill/valory/mech_interact_abci/0.1.0": "bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4",
+        "skill/valory/mech_interact_abci/0.1.0": "bafybeig54i7dwx7pjaoucbnglfkc3owiojblgk4djmfvrw5vyydjtgf43m",
         "skill/valory/funds_manager/0.1.0": "bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta"
     }
 }
