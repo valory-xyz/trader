@@ -4380,9 +4380,10 @@ class TestOmenWithdrawalResult:
     @pytest.mark.parametrize(
         "held,reasons,left",
         [
-            # The first read is of the listed position, which is gone by now.
-            ([0, 0, 10**18], ["7"], ["8"]),
-            ([0, 10**18, 0], ["8"], ["7"]),
+            # The first read is of the listed position, which is gone by now. It is
+            # read again after a lost sale.
+            ([0, 0, 10**18, 0], ["7"], ["8"]),
+            ([0, 10**18, 0, 0], ["8"], ["7"]),
             ([0, 0, None], ["7", ""], ["8"]),
             ([0, None, 0], ["8", ""], ["7"]),
             ([0, 2 * 10**18, 10**18], [], ["7", "8"]),
@@ -4488,15 +4489,55 @@ class TestOmenWithdrawalResult:
             "a sale's outcome is unknown",
         )
 
+    @pytest.mark.parametrize(
+        "reread,event,sold,reason",
+        [
+            ([0, 10**18], Event.PREPARE_TX, ["8"], "a sale's outcome is unknown"),
+            ([None], Event.WITHDRAWAL_DONE, [], "position balances: retries exhausted"),
+        ],
+        ids=["read", "unread"],
+    )
+    def test_sweep_mined_after_the_balances_is_not_sold_again(
+        self,
+        tmp_path: Path,
+        reread: List[Any],
+        event: Event,
+        sold: List[str],
+        reason: str,
+    ) -> None:
+        """The balances are read again once a sweep is found mined."""
+        _seed_store(tmp_path)
+        shared: Dict[str, Any] = {"unsettled": {}, "lost": {}}
+        self._sweep_two(tmp_path, listed="7", **shared)
+        batches: List[Any] = []
+        held = [10**18, 10**18, 0, *reread]
+        assert (
+            self._sweep_two(tmp_path, held=held, batches=batches, **shared)
+            == event.value
+        )
+        assert held == []
+        assert [position.token_id for position in batches] == sold
+        assert list(shared["unsettled"]) == sold
+        errors = _read_store(tmp_path)["withdrawal_errors"]
+        assert errors[-1]["reason"] == reason
+        assert [error["token_id"] for error in errors][0] == "7"
+
     def test_position_lost_twice_is_reported_once(self, tmp_path: Path) -> None:
         """The sweep of what an unsettled one left can end unsettled too."""
         _seed_store(tmp_path)
         shared: Dict[str, Any] = {"unsettled": {}, "lost": {}}
+        logger = MagicMock()
         for held in (10**18, 7, 0):
-            self._sweep_two(tmp_path, listed="7", held=held, **shared)
+            self._sweep_two(tmp_path, listed="7", held=held, logger=logger, **shared)
             errors = _read_store(tmp_path)["withdrawal_errors"]
             assert len(errors) == (held != 10**18)
         assert shared["unsettled"] == {}
+        lines = [call.args[0] for call in logger.warning.call_args_list]
+        assert [line for line in lines if "never settled" in line] == [
+            f"omen withdrawal: the balance of 7 fell from {before} to {after} "
+            "in a sweep that never settled"
+            for before, after in ((10**18, 7), (7, 0))
+        ]
 
     def test_unread_balance_once_built_stops_the_sweep(self, tmp_path: Path) -> None:
         """Settling it could clear the note of a sweep mined since."""

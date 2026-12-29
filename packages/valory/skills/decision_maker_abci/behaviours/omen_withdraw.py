@@ -69,6 +69,9 @@ MAX_SIZING_ATTEMPTS = 5
 # 0.009 wxDAI loses precision). Nine decimal digits is well past the
 # precision any operator-configurable slippage would have meaning at.
 _SLIPPAGE_DENOMINATOR = 10**9
+# The reasons of failed on-chain balance reads, as shown to the user.
+BALANCES_UNREAD_REASON = "position balances: retries exhausted"
+SWEEP_BALANCES_UNREAD_REASON = "balances of an unsettled sweep: retries exhausted"
 
 
 def inflate_for_slippage(amount: int, slippage: float) -> int:
@@ -160,12 +163,16 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         listed = get_withdrawable_positions(creator_rows, user_positions)
         sellable = yield from self._held_positions(safe, listed)
         if sellable is None:
-            return self._failed_sweep_payload("position balances: retries exhausted")
+            return self._failed_sweep_payload(BALANCES_UNREAD_REASON)
         # After the balances: a sweep mined since then still has its position in ``sellable``.
+        noted = len(self.shared_state.omen_unsettled_positions)
         if not (yield from self._check_unsettled_sweeps(safe)):
-            return self._failed_sweep_payload(
-                "balances of an unsettled sweep: retries exhausted"
-            )
+            return self._failed_sweep_payload(SWEEP_BALANCES_UNREAD_REASON)
+        if len(self.shared_state.omen_unsettled_positions) < noted:
+            # The balances may be from before the sweep that was just found mined.
+            sellable = yield from self._held_positions(safe, listed)
+            if sellable is None:
+                return self._failed_sweep_payload(BALANCES_UNREAD_REASON)
         if not sellable:
             self.context.logger.info("omen withdrawal: no sellable positions found")
             return self._no_sale_payload()
@@ -225,9 +232,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         # An earlier sweep mined after this uses up this one's nonce, so its note stays.
         noted = len(self.shared_state.omen_unsettled_positions)
         if not (yield from self._check_unsettled_sweeps(safe)):
-            return self._failed_sweep_payload(
-                "balances of an unsettled sweep: retries exhausted"
-            )
+            return self._failed_sweep_payload(SWEEP_BALANCES_UNREAD_REASON)
         if len(self.shared_state.omen_unsettled_positions) < noted:
             self.context.logger.warning(
                 "omen withdrawal: an earlier sweep was mined while this one was built; "
@@ -497,6 +502,10 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             if balance is None:
                 is_read = False
             elif balance < position.balance:
+                self.context.logger.warning(
+                    f"omen withdrawal: the balance of {token_id} fell from "
+                    f"{position.balance} to {balance} in a sweep that never settled"
+                )
                 sold = replace(unsettled.pop(token_id), balance=0)
                 if token_id not in lost:  # the known ones are already reported
                     self._store.record_error(sold, UNKNOWN_SALE_REASON)

@@ -223,14 +223,17 @@ class TestUpdatePolicyForRedeemablePositions:
 
         behaviour._update_policy_for_redeemable_positions(positions)
 
-    def test_skips_position_without_tool(self) -> None:
-        """Should skip positions where tool is not in utilized_tools."""
+    @pytest.mark.parametrize("cur_price,is_warned", [(1, True), (0, False)])
+    def test_skips_position_without_tool(self, cur_price: int, is_warned: bool) -> None:
+        """A missing tool is expected only for a position that stays listed."""
         behaviour = _make_behaviour()
         behaviour._utilized_tools = {}
 
-        positions = [{"conditionId": "cond_unknown", "curPrice": 1.0}]
+        behaviour._update_policy_for_redeemable_positions(
+            [_position("cond_unknown", 0.5, cur_price)]
+        )
 
-        behaviour._update_policy_for_redeemable_positions(positions)
+        assert behaviour.context.logger.warning.called is is_warned
 
     def test_skips_position_without_cur_price(self) -> None:
         """Should skip positions without curPrice."""
@@ -1755,6 +1758,34 @@ class TestAsyncAct:
 
         assert [p.event for p in payloads_sent] == ["no_redeeming"]
         assert behaviour._utilized_tools == {"cond1": "tool1"}
+
+    @pytest.mark.parametrize("sizes,left_out", [((0.5, 0.9, 2), 2), ((2,), 0)])
+    def test_async_act_logs_the_positions_left_out(
+        self, sizes: tuple, left_out: int
+    ) -> None:
+        """One line gives how many worthless positions are not redeemed, if any."""
+        behaviour = _make_behaviour()
+        behaviour._policy = _make_policy()
+        behaviour._mech_tools = {"tool1"}
+        behaviour.context.params.polymarket_builder_program_enabled = True
+        behaviour._setup_policy_and_tools = lambda: _return_gen(True)  # type: ignore[method-assign]
+        behaviour._fetch_redeemable_positions = lambda: _return_gen(  # type: ignore[method-assign]
+            [_position(f"0x{index}", size, 0) for index, size in enumerate(sizes)]
+        )
+        behaviour._redeem_via_builder = lambda *_: _noop_gen()  # type: ignore[method-assign]
+        behaviour.finish_behaviour = lambda payload: _noop_gen()  # type: ignore[method-assign]
+        behaviour.payload = None
+
+        with patch.object(
+            type(behaviour), "synchronized_data", new_callable=PropertyMock
+        ) as mock_sd:
+            mock_sd.return_value = MagicMock(is_policy_set=True)
+            _run(behaviour.async_act())
+
+        lines = [call.args[0] for call in behaviour.context.logger.info.call_args_list]
+        assert [line for line in lines if line.startswith("Not redeeming")] == [
+            f"Not redeeming {left_out} settled position(s): worthless, or not claimable"
+        ] * bool(left_out)
 
     def test_async_act_failed_positions_read_keeps_the_pending(self) -> None:
         """A failed positions read writes no payout card and keeps the pending builder redeems."""
