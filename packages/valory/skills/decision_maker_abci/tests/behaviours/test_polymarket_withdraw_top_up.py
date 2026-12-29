@@ -727,7 +727,8 @@ class TestWithdrawalResult:
         assert store == {"withdrawal_state": "armed"}
         warning = context.logger.warning.call_args.args[0]
         assert str(path) in warning and reason in warning
-        unread = f"Failed to read {path}" in str(context.logger.warning.mock_calls)
+        warnings = [call.args[0] for call in context.logger.warning.call_args_list]
+        unread = any(f"Failed to read {path}" in line for line in warnings)
         assert unread is (record == "{")
 
     @pytest.mark.parametrize(

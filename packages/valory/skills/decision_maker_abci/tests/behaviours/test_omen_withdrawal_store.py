@@ -60,6 +60,12 @@ def _saved(store: OmenWithdrawalStore) -> Dict[str, Any]:
     return json.loads(store.path().read_text())
 
 
+def _logged(store: OmenWithdrawalStore) -> str:
+    """Return the logged errors as written; a mock's repr escapes Windows paths."""
+    calls = store._logger.error.call_args_list  # type: ignore[attr-defined]
+    return "\n".join(call.args[0] for call in calls)
+
+
 class TestStoreIO:
     """Tests for the raw read/write helpers."""
 
@@ -84,8 +90,7 @@ class TestStoreIO:
         store.record_top_level_error("x")
         store.record_planned_fpmms(["0xa"])
         assert store.path().read_text() == content
-        logged = str(store._logger.error.call_args_list)  # type: ignore[attr-defined]
-        assert f"not saved to {store.path()}: ['withdrawal_state']" in logged
+        assert f"not saved to {store.path()}: ['withdrawal_state']" in _logged(store)
         store._logger.info.assert_not_called()  # type: ignore[attr-defined]
 
     def test_file_that_cannot_be_opened_is_never_written_over(
@@ -138,7 +143,7 @@ class TestStoreIO:
         with patch("json.dump", side_effect=OSError("disk full")):
             assert store.set_state("errored") is False
             store.append("withdrawal_fills", {"x": 1})
-        logged = str(store._logger.error.mock_calls)  # type: ignore[attr-defined]
+        logged = _logged(store)
         assert f"not saved to {store.path()}: ['withdrawal_state']" in logged
         assert f"not saved to {store.path()}: ['withdrawal_fills']" in logged
         assert _saved(store) == {"trading_strategy": "risky"}
