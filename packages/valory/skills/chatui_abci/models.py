@@ -37,6 +37,7 @@ from typing import (
     Optional,
     Tuple,
     Type,
+    get_args,
 )
 
 from aea.skills.base import SkillContext
@@ -70,9 +71,7 @@ ANSWERING_TIMEOUT_SECONDS = 300
 FILE_READ_MODE = "r"
 
 RowsKey = Literal["withdrawal_fills", "withdrawal_errors"]
-WithdrawalKey = Literal[
-    "withdrawal_fills", "withdrawal_errors", "planned_fpmms", "withdrawal_state"
-]
+WithdrawalKey = Literal[RowsKey, "planned_fpmms", "withdrawal_state"]
 WithdrawalState = Literal["idle", "armed", "selling", "complete", "errored"]
 FILLS_KEY: Literal["withdrawal_fills"] = "withdrawal_fills"
 ERRORS_KEY: Literal["withdrawal_errors"] = "withdrawal_errors"
@@ -83,15 +82,7 @@ WITHDRAWAL_STATE_ARMED: WithdrawalState = "armed"
 WITHDRAWAL_STATE_SELLING: WithdrawalState = "selling"
 WITHDRAWAL_STATE_COMPLETE: WithdrawalState = "complete"
 WITHDRAWAL_STATE_ERRORED: WithdrawalState = "errored"
-WITHDRAWAL_STATES = frozenset(
-    {
-        WITHDRAWAL_STATE_IDLE,
-        WITHDRAWAL_STATE_ARMED,
-        WITHDRAWAL_STATE_SELLING,
-        WITHDRAWAL_STATE_COMPLETE,
-        WITHDRAWAL_STATE_ERRORED,
-    }
-)
+WITHDRAWAL_STATES = frozenset(get_args(WithdrawalState))
 
 
 class TradingStrategyUI(enum.Enum):

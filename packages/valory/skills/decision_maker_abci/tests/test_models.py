@@ -469,7 +469,7 @@ class TestSharedStateInit:
         assert state.polymarket_unanswered_sells == {}
         assert state.withdrawal_has_unreadable_position is False
         assert state.omen_unread_sales == []
-        assert state.omen_unsettled_positions == []
+        assert state.omen_unsettled_positions == {}
         assert state.omen_lost_sales == {}
 
 

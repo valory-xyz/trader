@@ -34,6 +34,7 @@ from packages.valory.skills.chatui_abci.models import (
     WITHDRAWAL_STATE_ERRORED,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
+    DUST_EPSILON,
     GET_ORDER_TERMINAL_STATUSES,
     ORDER_STATUS_CANCELED,
     ORDER_STATUS_CANCELED_MARKET_RESOLVED,
@@ -47,8 +48,6 @@ from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store impo
 )
 from packages.valory.skills.decision_maker_abci.models import UnresolvedOrder
 
-# Below this, an order's amounts can round to 0 and the CLOB rejects it.
-DUST_EPSILON = 1e-2
 # "canceled" is retryable: a FAK kill can't be told from an external cancel.
 TERMINAL_STATUS_MAP = {
     ORDER_STATUS_MATCHED: "matched",
@@ -141,6 +140,25 @@ class PolymarketWithdrawalBaseBehaviour(PolymarketDepositWalletBehaviour, ABC):
                 "ts": int(time.time()),
             },
         )
+
+    @staticmethod
+    def _open_positions_params(
+        address: Optional[str], onchain: bool = True
+    ) -> Dict[str, Any]:
+        """Return the request for a wallet's unredeemable positions, without the dust.
+
+        :param address: the wallet to read; the Safe if not given.
+        :param onchain: whether to take the sizes from the chain.
+        :return: the parameters of a ``FETCH_ALL_POSITIONS`` request.
+        """
+        params: Dict[str, Any] = {
+            "redeemable": False,
+            "onchain": onchain,
+            "size_threshold": DUST_EPSILON,
+        }
+        if address:
+            params["address"] = address
+        return params
 
     @staticmethod
     def _position_size(position: Dict[str, Any]) -> Optional[float]:

@@ -293,9 +293,9 @@ class SharedState(ChatUISharedState, MechInteractSharedState):
         self.polymarket_unanswered_sells: Dict[str, float] = {}
         # Settled Omen sweeps whose sales are not recorded yet, by tx hash.
         self.omen_unread_sales: List[str] = []
-        # The positions of an Omen sweep that has not reached its settlement step.
-        self.omen_unsettled_positions: List[WithdrawablePosition] = []
-        # Omen positions sold by a sweep that never settled, by token id.
+        # Positions of Omen sweeps that have not reached their settlement step, by token id.
+        self.omen_unsettled_positions: Dict[str, WithdrawablePosition] = {}
+        # Omen positions that a sweep may have sold without settling, by token id.
         self.omen_lost_sales: Dict[str, WithdrawablePosition] = {}
         # Keys of the last paper trade (period_count, bet id, token id), prediction
         # (period_count, bet id) and ranking (period_count, request id) this run

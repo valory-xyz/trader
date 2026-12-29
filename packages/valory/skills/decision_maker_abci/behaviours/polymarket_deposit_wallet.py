@@ -41,6 +41,8 @@ from packages.valory.skills.decision_maker_abci.states.check_benchmarking import
 )
 
 DEPOSIT_WALLET_STORE = "deposit_wallet.json"
+# Below this, an order's amounts can round to 0 and the CLOB rejects it.
+DUST_EPSILON = 1e-2
 # ``post_order``'s statuses for an order matched on the spot, or still being matched.
 POST_STATUS_MATCHED = "matched"
 POST_STATUS_DELAYED = "delayed"
@@ -196,7 +198,10 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
         try:
             with open(path) as f:
                 return cast(dict, json.load(f))
-        except (OSError, ValueError):
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as e:
+            self.context.logger.warning(f"Failed to read {path}: {e}")
             return None
 
     def _write_deposit_wallet_file(
@@ -259,15 +264,19 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
 
         :return: the DepositWallet address, or ``None`` if not yet available.
         """
-        persisted = self._read_deposit_wallet_file()
-        agent_eoa = self.context.agent_address
-        if (
-            persisted
-            and persisted.get("dw_address")
-            and str(persisted.get("dw_owner") or "").lower() == agent_eoa.lower()
-        ):
-            return persisted["dw_address"]
-        return None
+        return self._check_deposit_wallet_record()[0]
+
+    def _check_deposit_wallet_record(self) -> Tuple[Optional[str], str]:
+        """Return the recorded DepositWallet's address, or ``None`` and why it is unusable."""
+        record = self._read_deposit_wallet_file()
+        if not isinstance(record, dict):
+            return None, "the record can't be read"
+        if not record.get("dw_address"):
+            return None, "the record has no address"
+        owner = str(record.get("dw_owner") or "")
+        if owner.lower() != self.context.agent_address.lower():
+            return None, "the record belongs to another agent"
+        return record["dw_address"], ""
 
     @staticmethod
     def _extract_response_or_error(

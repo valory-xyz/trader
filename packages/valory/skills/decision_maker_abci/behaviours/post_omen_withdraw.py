@@ -93,7 +93,7 @@ class PostOmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, APTQueryingBehaviou
             self._store.set_state(WITHDRAWAL_STATE_ERRORED)
             return
 
-        # From here on ``omen_unread_sales`` keeps the sweep until it is recorded.
+        # ``omen_unread_sales`` takes over, and an earlier sweep's Safe nonce is now used up.
         self.shared_state.omen_unsettled_positions.clear()
         error = yield from self._record_sale(tx_hash)
         if error is not None:

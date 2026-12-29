@@ -84,6 +84,8 @@ class TestStoreIO:
         store.record_top_level_error("x")
         store.record_planned_fpmms(["0xa"])
         assert store.path().read_text() == content
+        logged = str(store._logger.error.call_args_list)  # type: ignore[attr-defined]
+        assert f"not saved to {store.path()}: ['withdrawal_state']" in logged
         store._logger.info.assert_not_called()  # type: ignore[attr-defined]
 
     def test_file_that_cannot_be_opened_is_never_written_over(

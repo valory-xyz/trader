@@ -19,7 +19,7 @@
 
 """This module contains the Polymarket (CLOB v2) DepositWallet withdrawal top-up behaviour."""
 
-from typing import Any, Dict, Generator, List, NamedTuple, Optional, Tuple
+from typing import Generator, List, NamedTuple, Optional, Tuple
 
 from eth_abi import encode
 from eth_utils import keccak, to_checksum_address  # type: ignore[import-not-found]
@@ -35,9 +35,9 @@ from packages.valory.skills.chatui_abci.models import WITHDRAWAL_STATE_SELLING
 from packages.valory.skills.decision_maker_abci.behaviours.base import MultisendBatch
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
     DEPOSIT_WALLET_STORE,
+    DUST_EPSILON,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
-    DUST_EPSILON,
     PolymarketWithdrawalBaseBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.withdrawal_store import (
@@ -64,14 +64,7 @@ class SellablePositions(NamedTuple):
 
 
 class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
-    """Moves the Safe's sellable positions to the DepositWallet, or finishes the withdrawal when none are left.
-
-    Runs once before the withdrawal sell-loop. Fetches the unredeemable
-    positions, resolves the DepositWallet, and builds a single Safe multisend
-    with one ``safeBatchTransferFrom`` per ledger (V1 on the CTF, V2 on
-    PositionManager) moving every sellable position to the DW so the loop's
-    DW-funded FAK sells have the shares to sell.
-    """
+    """Moves the Safe's sellable positions to the DepositWallet, or finishes the withdrawal when none are left."""
 
     matching_round = PolymarketWithdrawTopUpRound
 
@@ -91,15 +84,8 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         :yield: framework yields between dispatch and the connection response.
         :return: the sellable and unreadable positions, or ``None`` on error.
         """
-        params: Dict[str, Any] = {
-            "redeemable": False,
-            "onchain": True,
-            "size_threshold": DUST_EPSILON,
-        }
-        if address:
-            params["address"] = address
         response = yield from self._send_polymarket_request(
-            RequestType.FETCH_ALL_POSITIONS, params
+            RequestType.FETCH_ALL_POSITIONS, self._open_positions_params(address)
         )
         if response is None or isinstance(response, dict):
             return None
@@ -250,10 +236,11 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
 
         self._set_payload(Event.WITHDRAWAL_DONE, None)
         if not dw_address and (self.params.store_path / DEPOSIT_WALLET_STORE).exists():
+            _, reason = self._check_deposit_wallet_record()
             self.context.logger.warning(
                 f"The DepositWallet in {self.params.store_path / DEPOSIT_WALLET_STORE} "
-                f"can't be used ({self._unusable_wallet_reason()}), so it can't be "
-                "checked for positions; checking again next cycle."
+                f"can't be used ({reason}), so it can't be checked for positions; "
+                "checking again next cycle."
             )
             return
 
@@ -289,15 +276,6 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
             self.context.logger.info("No new sellable positions; result unchanged.")
         if not unreadable:
             self.shared_state.withdrawal_unsold_positions = frozenset()
-
-    def _unusable_wallet_reason(self) -> str:
-        """Return why the recorded DepositWallet can't be resolved."""
-        record = self._read_deposit_wallet_file()
-        if not isinstance(record, dict):
-            return "the record can't be read"
-        if not record.get("dw_address"):
-            return "the record has no address"
-        return "the record belongs to another agent"
 
     def _set_payload(self, event: Event, tx_hash: Optional[str]) -> None:
         """Build the top-up payload carrying the onward event.

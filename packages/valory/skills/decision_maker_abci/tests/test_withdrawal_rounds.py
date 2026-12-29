@@ -3649,7 +3649,7 @@ def _omen_settle(
     unsaved: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     logger: Optional[MagicMock] = None,
     sales: Sequence[Dict[str, Any]] = (_SALE,),
-    unsettled: Optional[List[Any]] = None,
+    unsettled: Optional[Dict[str, Any]] = None,
 ) -> MagicMock:
     """Run the post-settlement step of a sweep; return the feed mock."""
     behaviour = object.__new__(_TestablePostOmenWithdraw)
@@ -3663,7 +3663,7 @@ def _omen_settle(
         [] if unread_sales is None else unread_sales
     )
     behaviour.context.state.omen_unsettled_positions = (
-        [] if unsettled is None else unsettled
+        {} if unsettled is None else unsettled
     )
     _stub_receipt(behaviour, receipt, decodes, sales)
     behaviour._record_feed_event = MagicMock()  # type: ignore[method-assign]
@@ -3684,7 +3684,7 @@ def _omen_sweep(
     held: Any = 10**18,
     batches: Optional[List[Any]] = None,
     attempts: int = 1,
-    unsettled: Optional[List[Any]] = None,
+    unsettled: Optional[Dict[str, Any]] = None,
     lost: Optional[Dict[str, Any]] = None,
 ) -> Any:
     """Run one Omen sweep against canned subgraph pages.
@@ -3703,7 +3703,7 @@ def _omen_sweep(
         read; None if unreadable.
     :param batches: receives the planned multisend batches.
     :param attempts: how often a failed read is tried.
-    :param unsettled: the positions of a sweep that was not settled; receives this one's.
+    :param unsettled: the positions of sweeps not settled, by token id; receives this one's.
     :param lost: the sales already known to be lost, by token id.
     :return: the payload and the mock recording the feed events.
     """
@@ -3720,7 +3720,7 @@ def _omen_sweep(
         [] if unread_sales is None else unread_sales
     )
     behaviour.context.state.omen_unsettled_positions = (
-        [] if unsettled is None else unsettled
+        {} if unsettled is None else unsettled
     )
     behaviour.context.state.omen_lost_sales = {} if lost is None else lost
     if logger is not None:
@@ -4310,10 +4310,10 @@ class TestOmenWithdrawalResult:
     def test_mined_sweep_that_never_settled_is_an_error(self, tmp_path: Path) -> None:
         """Its shares are gone without a fill, so no later check is complete either."""
         _seed_store(tmp_path)
-        shared: Dict[str, Any] = {"unsettled": [], "lost": {}}
+        shared: Dict[str, Any] = {"unsettled": {}, "lost": {}}
         rows = [_OMEN_CREATOR_ROW]
         _omen_sweep(tmp_path, rows, _ONE_POSITION, **shared)
-        assert [position.token_id for position in shared["unsettled"]] == ["123"]
+        assert list(shared["unsettled"]) == ["123"]
 
         for _ in range(2):
             payload, _ = _omen_sweep(tmp_path, rows, _NOTHING_LEFT, held=0, **shared)
@@ -4324,12 +4324,12 @@ class TestOmenWithdrawalResult:
             (error,) = store["withdrawal_errors"]
             assert error["token_id"] == "123" and error["shares_remaining"] == 0.0
             assert error["reason"] == "a sale's outcome is unknown"
-        assert shared["unsettled"] == []
+        assert shared["unsettled"] == {}
 
     def test_sweep_that_was_not_mined_is_repeated(self, tmp_path: Path) -> None:
         """An unchanged balance means that nothing was sold."""
         _seed_store(tmp_path)
-        shared: Dict[str, Any] = {"unsettled": [], "lost": {}}
+        shared: Dict[str, Any] = {"unsettled": {}, "lost": {}}
         for _ in range(2):
             payload, _ = _omen_sweep(
                 tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION, **shared
@@ -4343,7 +4343,7 @@ class TestOmenWithdrawalResult:
     def test_partly_sold_position_is_an_error_and_sold_on(self, tmp_path: Path) -> None:
         """Selling the rest, and settling that, does not hide the lost sale."""
         _seed_store(tmp_path)
-        shared: Dict[str, Any] = {"unsettled": [], "lost": {}}
+        shared: Dict[str, Any] = {"unsettled": {}, "lost": {}}
         rows, batches = [_OMEN_CREATOR_ROW], []  # type: ignore[var-annotated]
         _omen_sweep(tmp_path, rows, _ONE_POSITION, **shared)
         payload, _ = _omen_sweep(
@@ -4357,31 +4357,91 @@ class TestOmenWithdrawalResult:
         assert store["withdrawal_state"] == "errored"
         assert len(store["withdrawal_fills"]) == len(store["withdrawal_errors"]) == 1
 
-    def test_unreadable_balance_keeps_the_unsettled_sweep(self, tmp_path: Path) -> None:
-        """What it sold is still unknown, so the next check looks again."""
+    def test_pending_sweep_mined_after_a_failed_check(self, tmp_path: Path) -> None:
+        """An unchanged balance does not mean that the sweep can't be mined any more."""
+        _seed_store(tmp_path)
+        shared: Dict[str, Any] = {"unsettled": {}, "lost": {}}
+        _omen_sweep(tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION, **shared)
+        _omen_sweep(tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION, "dust", **shared)
+        assert list(shared["unsettled"]) == ["123"]
+
+        _omen_sweep(tmp_path, [_OMEN_CREATOR_ROW], _NOTHING_LEFT, held=0, **shared)
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "errored"
+        assert [error["token_id"] for error in store["withdrawal_errors"]] == ["123"]
+
+    @pytest.mark.parametrize(
+        "held,reasons,left",
+        [
+            # The first read is of the listed position, which is gone by now.
+            ([0, 0, 10**18], ["7"], ["8"]),
+            ([0, 10**18, 0], ["8"], ["7"]),
+            ([0, 0, None], ["7", ""], ["8"]),
+            ([0, None, 0], ["8", ""], ["7"]),
+            ([0, 2 * 10**18, 10**18], [], ["7", "8"]),
+        ],
+        ids=["first", "second", "second-unread", "first-unread", "grown"],
+    )
+    def test_each_unsettled_position_is_checked(
+        self, tmp_path: Path, held: List[Any], reasons: List[str], left: List[str]
+    ) -> None:
+        """Only a lower balance is a lost sale, whatever the other reads give."""
         _seed_store(tmp_path, withdrawal_state="selling")
         position = TestOmenWithdrawContractCalls._POSITION
-        unsettled = [position]
+        unsettled = {
+            "7": position,
+            "8": replace(position, token_id="8"),  # nosec B106
+        }
         _omen_sweep(
             tmp_path,
             [_OMEN_CREATOR_ROW],
             _ONE_POSITION,
-            held=None,
+            held=held,
             unsettled=unsettled,
         )
         store = _read_store(tmp_path)
-        assert store["withdrawal_state"] == "errored"
-        assert "unsettled sweep" in store["withdrawal_errors"][0]["reason"]
-        assert unsettled == [position]
+        assert store["withdrawal_state"] == ("errored" if reasons else "complete")
+        errors = store["withdrawal_errors"]
+        assert [error["token_id"] for error in errors] == reasons
+        assert list(unsettled) == left
+
+    def test_sweep_mined_during_the_check_is_not_complete(self, tmp_path: Path) -> None:
+        """The later of the two balance reads sees every sale the earlier one saw."""
+        _seed_store(tmp_path, withdrawal_state="selling")
+        position = TestOmenWithdrawContractCalls._POSITION
+        balances = {"123": 10**18}
+
+        def read(_: Any, __: str, token_id: str) -> Any:
+            balance = balances[token_id]
+            balances[token_id] = 0
+            return _returns(balance)
+
+        with patch.object(_TestableOmenWithdraw, "_read_balance", read):
+            _omen_sweep(
+                tmp_path,
+                [_OMEN_CREATOR_ROW],
+                _ONE_POSITION,
+                "dust",
+                unsettled={"123": replace(position, token_id="123")},  # nosec B106
+            )
+        assert _read_store(tmp_path)["withdrawal_state"] == "errored"
 
     @pytest.mark.parametrize("tx_hash,left", [("0xtx", 0), (None, 1)])
     def test_settlement_takes_over_the_sweep(
         self, tmp_path: Path, tx_hash: Optional[str], left: int
     ) -> None:
-        """From then on its tx hash is kept, unless there is none."""
+        """It does so before it waits for the receipt, unless there is no tx hash."""
         _seed_store(tmp_path, withdrawal_state="selling")
-        unsettled: List[Any] = [TestOmenWithdrawContractCalls._POSITION]
-        _omen_settle(tmp_path, _SOLD_RECEIPT, tx_hash=tx_hash, unsettled=unsettled)
+        unsettled = {"7": TestOmenWithdrawContractCalls._POSITION}
+        noted: List[int] = []
+
+        def record_sale(*_: Any) -> Any:
+            noted.append(len(unsettled))
+            return _returns(None)
+
+        with patch.object(_TestablePostOmenWithdraw, "_record_sale", record_sale):
+            _omen_settle(tmp_path, _SOLD_RECEIPT, tx_hash=tx_hash, unsettled=unsettled)
+        assert noted == ([0] if tx_hash else [])
         assert len(unsettled) == left
 
     def test_settlement_without_sales_is_read_again(self, tmp_path: Path) -> None:

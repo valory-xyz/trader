@@ -44,6 +44,7 @@ from packages.valory.skills.agent_performance_summary_abci.paper_trades import (
 from packages.valory.skills.chatui_abci.models import (
     CHATUI_PARAM_STORE,
     WITHDRAWAL_STATE_IDLE,
+    WITHDRAWAL_STATE_KEY,
 )
 from packages.valory.skills.check_stop_trading_abci.payloads import (
     CheckStopTradingPayload,
@@ -191,7 +192,7 @@ class CheckStopTradingRound(VotingRound):
             return False, WITHDRAWAL_STATE_IDLE
         return (
             bool(data.get("withdrawal_mode", False)),
-            str(data.get("withdrawal_state", WITHDRAWAL_STATE_IDLE)),
+            str(data.get(WITHDRAWAL_STATE_KEY, WITHDRAWAL_STATE_IDLE)),
         )
 
     def end_block(self) -> Optional[Tuple[BaseSynchronizedData, Enum]]:

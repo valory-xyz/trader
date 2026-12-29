@@ -41,10 +41,8 @@ from packages.valory.skills.agent_performance_summary_abci.feed import (
 )
 from packages.valory.skills.decision_maker_abci.behaviours.base import MultisendBatch
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
-    PolymarketDepositWalletBehaviour,
-)
-from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
     DUST_EPSILON,
+    PolymarketDepositWalletBehaviour,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.storage_manager import (
     StorageManagerBehaviour,

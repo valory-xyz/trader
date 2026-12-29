@@ -102,24 +102,7 @@ def inflate_for_slippage(amount: int, slippage: float) -> int:
 
 
 class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
-    """Builds the Omen withdrawal sweep multisend.
-
-    Lifecycle:
-      1. Clear the previous sweep's errors, record earlier sales whose receipt
-         could not be read, and report those of a sweep that never settled.
-      2. Fetch CT ``user_positions`` and omen ``fpmmTrades`` (FPMM metadata),
-         with top-level retries.
-      3. Filter via :func:`get_withdrawable_positions` (OPEN bucket only), then
-         by on-chain balance: the subgraph can still list what was just sold.
-      4. Per position: size the sell via marginal-price + calcSellAmount
-         halve-retry, drop on revert or sizing exhaustion.
-      5. If nothing sellable: persist ``complete`` (or ``errored``) if the store
-         can be read, emit ``WITHDRAWAL_DONE`` (short-circuit; no tx settles,
-         so no ``PostOmenWithdrawRound`` runs this cycle).
-      6. Else: persist ``selling``, build the (setApprovalForAll, sell)*N
-         multisend, compute the Safe tx hash, emit ``PREPARE_TX`` to route
-         through tx settlement and on to ``PostOmenWithdrawRound``.
-    """
+    """Builds the Omen withdrawal sweep multisend."""
 
     matching_round = OmenWithdrawRound
 
@@ -149,11 +132,6 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
                 self.context.logger.warning(f"omen withdrawal: {error}")
 
         safe = self.synchronized_data.safe_contract_address
-        if not (yield from self._check_unsettled_sweep(safe)):
-            return self._failed_sweep_payload(
-                "balances of the unsettled sweep: retries exhausted"
-            )
-
         user_positions = yield from self._with_top_level_retry(
             "fetch_user_positions",
             lambda: self.fetch_user_positions(safe),
@@ -181,6 +159,11 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         sellable = yield from self._held_positions(safe, listed)
         if sellable is None:
             return self._failed_sweep_payload("position balances: retries exhausted")
+        # After the balances: a sweep mined since then still has its position in ``sellable``.
+        if not (yield from self._check_unsettled_sweeps(safe)):
+            return self._failed_sweep_payload(
+                "balances of an unsettled sweep: retries exhausted"
+            )
         if not sellable:
             self.context.logger.info("omen withdrawal: no sellable positions found")
             return self._nothing_to_sell_payload()
@@ -237,7 +220,9 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         ):
             yield from self.wait_for_condition_with_sleep(step)
 
-        self.shared_state.omen_unsettled_positions[:] = planned
+        self.shared_state.omen_unsettled_positions.update(
+            {position.token_id: position for position in planned}
+        )
         return OmenWithdrawalPayload(
             sender=self.context.agent_address,
             tx_submitter=self.matching_round.auto_round_id(),
@@ -481,8 +466,10 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
             held.append(replace(position, balance=balance))
         return held
 
-    def _check_unsettled_sweep(self, safe: str) -> Generator[None, None, bool]:
+    def _check_unsettled_sweeps(self, safe: str) -> Generator[None, None, bool]:
         """Report as errors the sales of sweeps that were mined but not settled.
+
+        An unchanged position stays noted, as its sweep may still be mined.
 
         :param safe: the Safe's address.
         :yield: framework yields for the on-chain reads.
@@ -490,17 +477,16 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         """
         unsettled = self.shared_state.omen_unsettled_positions
         lost = self.shared_state.omen_lost_sales
-        while unsettled:
-            position = unsettled[0]
-            balance = yield from self._read_balance_with_retry(safe, position.token_id)
+        is_read = True
+        for token_id, position in list(unsettled.items()):
+            balance = yield from self._read_balance_with_retry(safe, token_id)
             if balance is None:
-                break
-            if balance < position.balance:
-                lost[position.token_id] = replace(position, balance=0)
-            unsettled.remove(position)
+                is_read = False
+            elif balance < position.balance:
+                lost[token_id] = replace(unsettled.pop(token_id), balance=0)
         for position in lost.values():
             self._store.record_error(position, UNKNOWN_SALE_REASON)
-        return not unsettled
+        return is_read
 
     def _read_balance_with_retry(
         self, safe: str, token_id: str

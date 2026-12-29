@@ -28,11 +28,11 @@ from packages.valory.connections.polymarket_client.request_types import (
 )
 from packages.valory.skills.chatui_abci.models import WITHDRAWAL_STATE_SELLING
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_deposit_wallet import (
+    DUST_EPSILON,
     POST_STATUS_DELAYED,
     POST_STATUS_MATCHED,
 )
 from packages.valory.skills.decision_maker_abci.behaviours.polymarket_withdrawal_base import (
-    DUST_EPSILON,
     PERMANENT_FAILURE_STATUSES,
     PolymarketWithdrawalBaseBehaviour,
 )
@@ -247,17 +247,11 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
         :yield: framework yields between dispatch and the connection response.
         :return: ``(positions_or_none, error_or_none)``.
         """
-        params: Dict[str, Any] = {
-            "redeemable": False,
-            "onchain": onchain,
-            "size_threshold": DUST_EPSILON,
-        }
-        dw_address = self._resolve_deposit_wallet()
-        if dw_address:
-            params["address"] = dw_address
         payload = {
             "request_type": RequestType.FETCH_ALL_POSITIONS.value,
-            "params": params,
+            "params": self._open_positions_params(
+                self._resolve_deposit_wallet(), onchain
+            ),
         }
         response = yield from self.send_polymarket_connection_request(payload)
         # The connection returns either a list of positions on success or an
