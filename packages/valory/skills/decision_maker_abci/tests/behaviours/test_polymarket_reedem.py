@@ -2149,6 +2149,30 @@ def test_v2_position_losing_row_not_claimed(builder) -> None:  # type: ignore[no
     assert claims == [_v1_claim(pm.V1_LOSE)]
 
 
+@pytest.mark.parametrize("builder", [False, True])
+def test_small_positions_are_claimed_unless_worthless(builder) -> None:  # type: ignore[no-untyped-def]
+    """The Safe claims a winning row of under 1 share; a losing one only updates its tool."""
+    won, lost = ({**row, "current_size": 0.5} for row in (pm.V1_WIN, pm.V1_LOSE))
+    policy, expected = _make_policy(), _make_policy()
+    for winning in (True, False):
+        expected.update_accuracy_store("tool1", winning=winning)
+    tools = {row["condition_id"]: "tool1" for row in (won, lost)}
+    with pm._safe_world(won, lost) as conn:
+        _, claims = _redeem_period(conn, builder, tools, policy)
+    assert claims == [_v1_claim(pm.V1_WIN)]
+    assert policy.accuracy_store == expected.accuracy_store
+
+
+@pytest.mark.parametrize(
+    "size,cur_price,is_claimed",
+    [(1, 0, True), (0.99, 0, False), (0.02, 0.5, True), (0.5, None, True)],
+)
+def test_worthless_remainder_is_not_claimed(size, cur_price, is_claimed) -> None:  # type: ignore[no-untyped-def]
+    """Only a V1 row known to be worthless and under 1 share is left out."""
+    position = _position("0xa", size, cur_price)
+    assert PolymarketRedeemBehaviour._is_claimed(position) is is_claimed
+
+
 def test_v2_position_accuracy_updated_once() -> None:
     """A resolved V2 bet updates its tool once, as a win or a loss, over two periods."""
     for row, won in ((pm.V2_WIN, True), (pm.V2_LOSE, False)):

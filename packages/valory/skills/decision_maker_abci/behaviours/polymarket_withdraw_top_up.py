@@ -234,12 +234,12 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
             in_deposit_wallet = read
 
         self._set_payload(Event.WITHDRAWAL_DONE, None)
-        if not dw_address and (self.params.store_path / DEPOSIT_WALLET_STORE).exists():
+        record_path = self.params.store_path / DEPOSIT_WALLET_STORE
+        if not dw_address and record_path.exists():
             _, reason = self._check_deposit_wallet_record()
             self.context.logger.warning(
-                f"The DepositWallet in {self.params.store_path / DEPOSIT_WALLET_STORE} "
-                f"can't be used ({reason}), so it can't be checked for positions; "
-                "checking again next cycle."
+                f"The DepositWallet in {record_path} can't be used ({reason}), so it "
+                "can't be checked for positions; checking again next cycle."
             )
             return
 

@@ -200,6 +200,7 @@ class PolymarketRedeemBehaviour(
             "request_type": RequestType.FETCH_ALL_POSITIONS.value,
             "params": {
                 "redeemable": True,
+                "size_threshold": DUST_EPSILON,
             },
         }
         redeemable_positions = yield from self.send_polymarket_connection_request(
@@ -213,6 +214,23 @@ class PolymarketRedeemBehaviour(
             return None
 
         return redeemable_positions
+
+    @staticmethod
+    def _is_claimed(position: Dict[str, Any]) -> bool:
+        """Tell whether a settled position is redeemed.
+
+        A V2 row with no value or no PositionManager balance has nothing to claim.
+        V1 rows are claimed, except a worthless one of under 1 share.
+
+        :param position: a redeemable position from the Polymarket API.
+        :return: whether to redeem it.
+        """
+        if is_unclaimable_v2(position):
+            return False
+        try:
+            return float(position["curPrice"]) > 0 or float(position["size"]) >= 1
+        except (KeyError, TypeError, ValueError):
+            return True
 
     def _sweep_deposit_wallet_positions(self) -> Generator[None, None, None]:
         """Sweep the DepositWallet's positions to the Safe, best-effort.
@@ -380,10 +398,8 @@ class PolymarketRedeemBehaviour(
             # Credit each settled position's tool by outcome; skipped without a policy.
             if not without_policy:
                 self._update_policy_for_redeemable_positions(redeemable_positions)
-            # A V2 row with no value or no PositionManager balance has nothing
-            # to claim. V1 rows are all claimed.
             redeemable_positions = [
-                p for p in redeemable_positions if not is_unclaimable_v2(p)
+                p for p in redeemable_positions if self._is_claimed(p)
             ]
             self.shared_state.polymarket_payouts_to_record = []
             # A failed read says nothing about whether the pending redeems landed.

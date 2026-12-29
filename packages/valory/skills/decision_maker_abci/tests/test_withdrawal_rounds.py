@@ -3531,7 +3531,8 @@ def test_v2_position_in_locked_funds_and_summary(tmp_path: Path, dw_rows: list) 
         (tmp_path / "deposit_wallet.json").write_text(
             json.dumps({"dw_address": pm.V2_DW, "dw_owner": "agent_x"})
         )
-    safe = [pm.V2_OPEN, pm.V2_LOSE] + [pm.V1_00] * len(dw_rows)  # Safe V1: uncounted
+    v2_open = {**pm.V2_OPEN, "current_size": 0.5}  # under the API's default limit
+    safe = [v2_open, pm.V2_LOSE] + [pm.V1_00] * len(dw_rows)  # Safe V1: uncounted
     holder = pm.V2_DW if dw_rows else pm.V2_SAFE
     balances = pm._ledger(holder, *(dw_rows or safe))
     with pm._v2_world({pm.V2_SAFE: safe, pm.V2_DW: dw_rows}, balances) as conn:
@@ -3539,9 +3540,7 @@ def test_v2_position_in_locked_funds_and_summary(tmp_path: Path, dw_rows: list) 
         pm._wire(behaviour, conn)
         list(behaviour._snapshot_locked_funds())
     reads = [call.args[0].get("params") for call in conn._route_request.call_args_list]
-    safe_read: Dict[str, Any] = {"redeemable": False}
-    if not dw_rows:
-        safe_read.update(onchain=False, size_threshold=DUST_EPSILON)
+    safe_read = dict(redeemable=False, onchain=False, size_threshold=DUST_EPSILON)
     assert safe_read in reads  # the Safe's unredeemable positions
     locked = round(sum(row["entry_cost_usdc"] for row in [pm.V2_OPEN, *dw_rows]), 2)
     behaviour.context.state.update_funds_locked_in_markets.assert_called_once_with(
@@ -3686,6 +3685,7 @@ def _omen_sweep(
     attempts: int = 1,
     unsettled: Optional[Dict[str, Any]] = None,
     lost: Optional[Dict[str, Any]] = None,
+    unsized: Sequence[str] = (),
 ) -> Any:
     """Run one Omen sweep against canned subgraph pages.
 
@@ -3705,6 +3705,7 @@ def _omen_sweep(
     :param attempts: how often a failed read is tried.
     :param unsettled: the positions of sweeps not settled, by token id; receives this one's.
     :param lost: the sales already known to be lost, by token id.
+    :param unsized: the token ids whose sizing fails, whatever ``sizing`` says.
     :return: the payload and the mock recording the feed events.
     """
     behaviour = object.__new__(_TestableOmenWithdraw)
@@ -3761,8 +3762,9 @@ def _omen_sweep(
     ) -> Generator[None, None, Any]:
         yield
         behaviour.context.logger.info(f"sized, approval={include_approval}")
-        if sizing == "error":
+        if sizing == "error" or position.token_id in unsized:
             behaviour._store.record_error(position, "calcSellAmount reverted")
+            return None
         return [position] if sizing == "ok" else None
 
     def build_step(_: Any) -> Generator[None, None, None]:
@@ -4425,6 +4427,71 @@ class TestOmenWithdrawalResult:
                 unsettled={"123": replace(position, token_id="123")},  # nosec B106
             )
         assert _read_store(tmp_path)["withdrawal_state"] == "errored"
+
+    def _sweep_two(self, tmp_path: Path, listed: str = "78", **kwargs: Any) -> str:
+        """Run a sweep of the listed ones of two positions; return its event."""
+        first = TestOmenWithdrawContractCalls._POSITION
+        second = replace(first, token_id="8", fpmm_address="0xother")  # nosec B106
+        rows = [row for row in (first, second) if row.token_id in listed]
+        with patch(
+            f"{OmenWithdrawBehaviour.__module__}.get_withdrawable_positions",
+            return_value=rows,
+        ):
+            payload, _ = _omen_sweep(
+                tmp_path, [_OMEN_CREATOR_ROW], _ONE_POSITION, **kwargs
+            )
+        return payload.event
+
+    def test_later_sweep_keeps_the_notes_of_an_earlier_one(
+        self, tmp_path: Path
+    ) -> None:
+        """The earlier one may still be mined, whatever the later one sells."""
+        _seed_store(tmp_path)
+        unsettled: Dict[str, Any] = {}
+        self._sweep_two(tmp_path, unsettled=unsettled)
+        self._sweep_two(tmp_path, listed="7", unsettled=unsettled)
+        assert list(unsettled) == ["7", "8"]
+
+    def test_only_the_positions_of_the_sweep_are_noted(self, tmp_path: Path) -> None:
+        """One whose sizing failed is not sold, so its balance falls only by a redeem."""
+        _seed_store(tmp_path)
+        unsettled: Dict[str, Any] = {}
+        self._sweep_two(tmp_path, unsized=["8"], unsettled=unsettled)
+        assert list(unsettled) == ["7"]
+        assert _read_store(tmp_path)["planned_fpmms"] == ["0xfpmm"]
+
+    def test_sweep_mined_while_the_next_is_built(self, tmp_path: Path) -> None:
+        """The next one settles, which clears the notes, but the lost sale is kept."""
+        _seed_store(tmp_path)
+        shared: Dict[str, Any] = {"unsettled": {}, "lost": {}}
+        self._sweep_two(tmp_path, listed="7", **shared)
+        # Both listed positions, the noted one, and that one again once the tx is built.
+        held = [10**18, 10**18, 10**18, 0]
+        event = self._sweep_two(tmp_path, held=held, unsized=["7"], **shared)
+        assert event == Event.PREPARE_TX.value
+        assert (list(shared["unsettled"]), list(shared["lost"])) == (["8"], ["7"])
+
+        _omen_settle(tmp_path, _SOLD_RECEIPT, unsettled=shared["unsettled"])
+        event = self._sweep_two(tmp_path, held=0, **shared)
+        assert event == Event.WITHDRAWAL_DONE.value
+        store = _read_store(tmp_path)
+        assert store["withdrawal_state"] == "errored"
+        (error,) = store["withdrawal_errors"]
+        assert (error["token_id"], error["reason"]) == (
+            "7",
+            "a sale's outcome is unknown",
+        )
+
+    def test_unread_balance_once_built_stops_the_sweep(self, tmp_path: Path) -> None:
+        """Settling it could clear the note of a sweep mined since."""
+        _seed_store(tmp_path)
+        shared: Dict[str, Any] = {"unsettled": {}, "lost": {}}
+        self._sweep_two(tmp_path, listed="7", **shared)
+        held = [10**18, 10**18, 10**18, None]
+        event = self._sweep_two(tmp_path, held=held, **shared)
+        assert event == Event.WITHDRAWAL_DONE.value
+        assert _read_store(tmp_path)["withdrawal_state"] == "errored"
+        assert (list(shared["unsettled"]), shared["lost"]) == (["7"], {})
 
     @pytest.mark.parametrize("tx_hash,left", [("0xtx", 0), (None, 1)])
     def test_settlement_takes_over_the_sweep(

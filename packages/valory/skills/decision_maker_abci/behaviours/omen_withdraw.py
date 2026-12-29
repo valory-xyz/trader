@@ -123,6 +123,8 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
     def _build_payload(self) -> Generator[None, None, OmenWithdrawalPayload]:
         """Run the full sweep-build pipeline and return the payload to emit."""
         self._store.clear_errors()
+        for position in self.shared_state.omen_lost_sales.values():
+            self._store.record_error(position, UNKNOWN_SALE_REASON)
         unread_sales = self.shared_state.omen_unread_sales
         for tx_hash in list(unread_sales):
             error = yield from self._record_sale(tx_hash)
@@ -220,6 +222,11 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
         ):
             yield from self.wait_for_condition_with_sleep(step)
 
+        # An earlier sweep mined after this uses up this one's nonce, so its note stays.
+        if not (yield from self._check_unsettled_sweeps(safe)):
+            return self._failed_sweep_payload(
+                "balances of an unsettled sweep: retries exhausted"
+            )
         self.shared_state.omen_unsettled_positions.update(
             {position.token_id: position for position in planned}
         )
@@ -484,8 +491,7 @@ class OmenWithdrawBehaviour(OmenWithdrawalBaseBehaviour, QueryingBehaviour):
                 is_read = False
             elif balance < position.balance:
                 lost[token_id] = replace(unsettled.pop(token_id), balance=0)
-        for position in lost.values():
-            self._store.record_error(position, UNKNOWN_SALE_REASON)
+                self._store.record_error(lost[token_id], UNKNOWN_SALE_REASON)
         return is_read
 
     def _read_balance_with_retry(

@@ -717,6 +717,7 @@ class TestWithdrawalResult:
             ("[]", "can't be read"),
             ("{}", "has no address"),
             (json.dumps({"dw_address": DW, "dw_owner": "x"}), "to another agent"),
+            (json.dumps({"dw_address": DW}), "to another agent"),
         ],
     )
     def test_unusable_deposit_wallet_record_is_not_complete(self, tmp_path, record, reason) -> None:  # type: ignore[no-untyped-def]
@@ -732,7 +733,7 @@ class TestWithdrawalResult:
         assert str(path) in warning and reason in warning
         warnings = [call.args[0] for call in context.logger.warning.call_args_list]
         unread = any(f"Failed to read {path}" in line for line in warnings)
-        assert unread is (record == "{")
+        assert unread is (record in ("{", "[]"))
 
     @pytest.mark.parametrize(
         "reply",
@@ -747,6 +748,11 @@ class TestWithdrawalResult:
                 "status": "ORDER_STATUS_MATCHED",
                 "size_matched": "1000000",
                 "price": "NaN",
+            },
+            {
+                "status": "ORDER_STATUS_MATCHED",
+                "size_matched": "1000000",
+                "price": "inf",
             },
             {"status": "ORDER_STATUS_MATCHED", "size_matched": "0", "price": "0.4"},
         ],

@@ -554,7 +554,7 @@ class PolymarketWithdrawBehaviour(PolymarketWithdrawalBaseBehaviour):
             safe_positions = yield from self.send_polymarket_connection_request(
                 {
                     "request_type": RequestType.FETCH_ALL_POSITIONS.value,
-                    "params": {"redeemable": False},
+                    "params": self._open_positions_params(None, onchain=False),
                 }
             )
             if not isinstance(safe_positions, list):

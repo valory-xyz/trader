@@ -17,7 +17,7 @@ connections:
 - valory/http_server:0.22.0:bafybeihs6dufyaa5l4uorplzx3wiyna5qlq2x43tmyl3yonkl265vspdle
 - valory/genai:0.1.0:bafybeic5jpt2szu7alvotkk4hkw4e4xb23psdppvo4auvddpok7axicz6e
 - valory/x402:0.1.0:bafybeiaof4mhiohpod7d4djsub4ecb5qhutfr22vejvoamu3pll2xy4kvu
-- valory/polymarket_client:0.1.0:bafybeicctpxy42ncw4zaracvw7cuf33zoiup3miuw2qsacjzvq7grf4mgi
+- valory/polymarket_client:0.1.0:bafybeie4gtocim375nkrcmke4vvi5dqgmoivuf32khjaqcopj5cat5mmu4
 contracts:
 - valory/gnosis_safe:0.1.0:bafybeifv2ajl76hvtpdtcv2alkislkqr5t7jcyspd5cimmnkfhnyemeux4
 - valory/gnosis_safe_proxy_factory:0.1.0:bafybeifc2udoe3b6svi7gojkt236pftm5jfhpsv2ty6pbosa4wxfiwj7hq
@@ -70,16 +70,16 @@ skills:
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
 - valory/transaction_settlement_abci:0.1.0:bafybeiamnm26osevzjawbjx3rabeibnbkptdckadlucz6ef5u4jtgtlzc4
-- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeihpiicebezi7kc4pisoik6wwvdcaf4oqmjmg3uyny7hmmjhh7wxpi
-- valory/market_manager_abci:0.1.0:bafybeiapt27bt7v664n5fm5e7co6xld3mstxzv4ledzfuisxghdqqhnvzq
-- valory/decision_maker_abci:0.1.0:bafybeie23xyywhsr2axv76zqs6aowvqmsopis7pj3hjbzhsr6xcf3id6d4
-- valory/trader_abci:0.1.0:bafybeiejgbihhcz7g2e7vx5bxbyps6tv6qog4dkeoelrg7vfxgxkdy5nae
+- valory/tx_settlement_multiplexer_abci:0.1.0:bafybeiaqfxsth22u6b35vcl7engt7qmk77ckq43mglp2gtcn55nffrj5ym
+- valory/market_manager_abci:0.1.0:bafybeih7efyvpi7adcdgeg3z3zkijt6ijjqon4l2to76c2ommvd2gtsnku
+- valory/decision_maker_abci:0.1.0:bafybeifc37mypwqg5hiui3gjttpdm7hy5z7qrcvex36ctyekt3vlybu4ji
+- valory/trader_abci:0.1.0:bafybeidpquvmkx3xcqzjdsdxuxziiik3cuqfl5f2okoat5uywoz3yq67ca
 - valory/staking_abci:0.1.0:bafybeigvhmlenkn63mpfsj47s6edsqe2teieyphctd3x2wau4u5j25irhi
 - valory/agent_topup_abci:0.1.0:bafybeihuc6oi3gj5eouh5kpjfdwpbf3czcwphzm4z7ivligul52ufp5g4a
-- valory/check_stop_trading_abci:0.1.0:bafybeigl2ti7mxcxi7wd6ynbyyvfwpg4ngpdaiszzpgmrq6uxshnypwusm
+- valory/check_stop_trading_abci:0.1.0:bafybeicpakdt6osvvras47ypevonzhyhg2ll3uk7ypwmci6dooon4dhf64
 - valory/mech_interact_abci:0.1.0:bafybeialodsyweci4xtwjufhykz45nuof6ja24desmdzri5mgnb5azo2t4
-- valory/chatui_abci:0.1.0:bafybeieavm475357mcm4x3tk7i6w6wumua6fcfv3y37h2v7ezrqllusfuq
-- valory/agent_performance_summary_abci:0.1.0:bafybeiacacbltvvmkf3gqyl7t5r4xsts34tlwrgbxb23tp5utnyzo5i7mi
+- valory/chatui_abci:0.1.0:bafybeifbrpw32ymupcmzs3swyszgg2yophuehx5dxbuiopx6x5oyrsw3sq
+- valory/agent_performance_summary_abci:0.1.0:bafybeifhdjj7w65sdxrs4fksywdga7jntpgj3gngeguwsonqrlqwlfvb2a
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
 customs:
 - valory/kelly_criterion:0.1.0:bafybeidh4q2ko4v4rmq7ciksyuil4r4yvhzu3v7s53utloqwk7udqnjvni

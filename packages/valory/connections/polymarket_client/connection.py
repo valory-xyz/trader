@@ -1225,11 +1225,16 @@ class PolymarketClientConnection(BaseSyncConnection):
         :param order_id: CLOB order id to look up.
         :return: ``(order_payload, error_or_none)``. The payload is the
             raw ``client.get_order`` response (may be ``None`` if the data
-            API hasn't indexed the order yet). On ``PolyApiException`` the
-            tuple shape mirrors the rest of this connection's handlers.
+            API hasn't indexed the order yet). On ``PolyApiException``, or a
+            reply that is not a JSON object, the tuple shape mirrors the rest
+            of this connection's handlers.
         """
         try:
             order = self.client.get_order(order_id)
+            if order and not isinstance(order, dict):
+                error_msg = f"get_order of {order_id} returned no JSON object"
+                self.logger.error(f"{error_msg}: {str(order)[:200]!r}")
+                return {"error": error_msg}, error_msg
             return order, None
         except PolyApiException as e:
             error_msg = _poly_api_error_message(e, f"Error fetching order {order_id}")

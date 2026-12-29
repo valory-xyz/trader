@@ -112,8 +112,7 @@ class WithdrawalStore:
         if store is not None:
             for key, rows in self._unsaved.items():
                 store[key] = (store.get(key) or []) + rows
-            for changed_key, value in changes.items():
-                store[changed_key] = value
+            store.update(changes.items())
             if self._write(store):
                 self._unsaved.clear()
                 return True

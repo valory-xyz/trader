@@ -103,7 +103,7 @@ class ChatuiConfig:
     fixed_bet_size: Optional[int] = None
     max_bet_size: Optional[int] = None
     withdrawal_mode: bool = False
-    withdrawal_state: str = WITHDRAWAL_STATE_IDLE
+    withdrawal_state: WithdrawalState = WITHDRAWAL_STATE_IDLE
     withdrawal_fills: List[Dict[str, Any]] = field(default_factory=list)
     withdrawal_errors: List[Dict[str, Any]] = field(default_factory=list)
     # Trades per staking epoch; ``None`` means the ``default_activity_goal`` param.

@@ -197,7 +197,10 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
         path = self.params.store_path / DEPOSIT_WALLET_STORE
         try:
             with open(path) as f:
-                return cast(dict, json.load(f))
+                record = json.load(f)
+            if not isinstance(record, dict):
+                raise ValueError("not a JSON object")
+            return record
         except FileNotFoundError:
             return None
         except (OSError, ValueError) as e:
@@ -269,7 +272,7 @@ class PolymarketDepositWalletBehaviour(DecisionMakerBaseBehaviour, ABC):
     def _check_deposit_wallet_record(self) -> Tuple[Optional[str], str]:
         """Return the recorded DepositWallet's address, or ``None`` and why it is unusable."""
         record = self._read_deposit_wallet_file()
-        if not isinstance(record, dict):
+        if record is None:
             return None, "the record can't be read"
         if not record.get("dw_address"):
             return None, "the record has no address"

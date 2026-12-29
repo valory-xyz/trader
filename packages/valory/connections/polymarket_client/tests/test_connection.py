@@ -1783,6 +1783,17 @@ class TestGetOrder:
         assert error is None
         assert response is None
 
+    def test_get_order_without_a_json_object_is_an_error(self) -> None:
+        """The client returns a non-JSON body as text, which has no status to read."""
+        conn = _make_connection()
+        conn.client.get_order.return_value = "<html>x</html>"
+
+        response, error = conn._get_order(order_id="0xpending")  # nosec B106
+
+        assert error == "get_order of 0xpending returned no JSON object"
+        assert response == {"error": error}
+        assert "<html>x</html>" in conn.logger.error.call_args.args[0]
+
     def test_get_order_propagates_poly_api_exception(self) -> None:
         """``PolyApiException`` is mapped to the standard error tuple shape."""
         from py_clob_client_v2.exceptions import PolyApiException
