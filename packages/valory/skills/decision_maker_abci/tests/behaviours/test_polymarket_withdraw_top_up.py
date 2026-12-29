@@ -176,8 +176,8 @@ class TestPolymarketWithdrawTopUpBehaviour:
             payload = _drive(behaviour)
         assert payload.event == Event.WITHDRAWAL_DONE.value
 
-    def test_fetch_error_emits_none(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """A positions fetch error (dict response) → NONE."""
+    def test_fetch_error_emits_withdrawal_done(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A positions fetch error (dict response) leaves the read to the next cycle."""
         behaviour = _make_behaviour(tmp_path)
         _install_send(
             behaviour, deploy_dw={"dw_address": DW}, positions={"error": "boom"}
@@ -189,7 +189,7 @@ class TestPolymarketWithdrawTopUpBehaviour:
             return_value=_synced(DW),
         ):
             payload = _drive(behaviour)
-        assert payload.event == Event.NONE.value
+        assert payload.event == Event.WITHDRAWAL_DONE.value
 
     def test_multisend_failure_emits_none(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """A multisend build failure → NONE."""
@@ -323,8 +323,8 @@ def test_v2_position_withdrawal_by_position_id(tmp_path) -> None:  # type: ignor
     assert pm._held(conn.balances) == pm._ledger(pm.V2_SAFE, pm.V2_OPEN, pm.V1_OPEN)
 
 
-def test_v2_unknown_module_retries_top_up(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """A Safe row that could be V2 with an unknown module fails the read, so the top-up retries instead of finishing."""
+def test_v2_unknown_module_moves_nothing(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A Safe row that could be V2 with an unknown module fails the read, so nothing moves this cycle."""
     behaviour = _make_behaviour(tmp_path)
     behaviour.context.params.configure_mock(**pm.V2_PARAMS)
     with pm._safe_world(pm.V2_OPEN) as conn:
@@ -336,7 +336,7 @@ def test_v2_unknown_module_retries_top_up(tmp_path) -> None:  # type: ignore[no-
             PropertyMock(return_value=_synced(DW)),
         ):
             behaviour.synchronized_data.safe_contract_address = pm.V2_SAFE
-            assert _drive(behaviour).event == Event.NONE.value
+            assert _drive(behaviour).event == Event.WITHDRAWAL_DONE.value
     assert behaviour.multisend_batches == []
 
 
@@ -576,22 +576,24 @@ class TestWithdrawalResult:
         }
 
     @pytest.mark.parametrize("failed", ["safe", "dw"])
-    @pytest.mark.parametrize(
-        "state,expected", [("armed", Event.NONE), ("complete", Event.WITHDRAWAL_DONE)]
-    )
+    @pytest.mark.parametrize("state", ["armed", "selling", "errored", "complete"])
     def test_failed_read_changes_nothing(  # type: ignore[no-untyped-def]
-        self, tmp_path, failed, state, expected
+        self, tmp_path, failed, state
     ) -> None:
-        """A failed read is retried at once before ``complete`` and next cycle after it."""
-        before = {"withdrawal_state": state, "withdrawal_fills": [_FILL]}
+        """Whatever the status, a failed read keeps it and is left to the next cycle."""
+        before = {
+            "withdrawal_state": state,
+            "withdrawal_fills": [_FILL],
+            "withdrawal_errors": [_ERROR],
+        }
         event, store, shared, context = self._check(
             tmp_path, moved=True, **{failed: None}, **before
         )
-        assert event == expected.value
+        assert event == Event.WITHDRAWAL_DONE.value
         assert store == before
         wallet = {"safe": "Safe", "dw": "DepositWallet"}[failed]
         assert wallet in str(context.logger.warning.call_args)
-        # A failed read is no check, so the move still counts for the retry.
+        # A failed read is no check, so the move still counts for the next one.
         assert shared.position_move_submitted is True
 
     def test_finished_sale_is_kept(self, tmp_path) -> None:  # type: ignore[no-untyped-def]

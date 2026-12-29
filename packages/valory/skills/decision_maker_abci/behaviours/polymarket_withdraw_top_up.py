@@ -206,16 +206,15 @@ class PolymarketWithdrawTopUpBehaviour(PolymarketWithdrawalBaseBehaviour):
         self._set_payload(Event.PREPARE_TX, self.tx_hex)
 
     def _handle_failed_read(self, wallet: str) -> None:
-        """Retry a failed positions read, or leave a result to keep to the next cycle.
+        """Leave the status as it is, so the next cycle reads the positions again.
 
         :param wallet: the name of the wallet that could not be read.
         """
-        is_unfinished = self._store.is_complete() is False
-        outcome = "retrying" if is_unfinished else "keeping the saved result"
         self.context.logger.warning(
-            f"Failed to fetch the {wallet}'s positions for withdrawal; {outcome}."
+            f"Failed to fetch the {wallet}'s positions for withdrawal; "
+            "checking again next cycle."
         )
-        self._set_payload(Event.NONE if is_unfinished else Event.WITHDRAWAL_DONE, None)
+        self._set_payload(Event.WITHDRAWAL_DONE, None)
 
     def _finish_without_selling(
         self, dw_address: Optional[str], unreadable: List[Tuple[str, float, str]]
