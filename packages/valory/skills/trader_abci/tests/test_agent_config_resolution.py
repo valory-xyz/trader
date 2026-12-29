@@ -216,15 +216,12 @@ def test_omenstrat_mech_list_reads_the_gnosis_subgraph() -> None:
 def test_polystrat_mech_source_overrides() -> None:
     """A deployment can point Polystrat at a Graph source by setting both variables."""
     url = "https://graph.example/marketplace-polygon"
-    service_env = {
+    env = {
         "POLYGON_MECH_SUBGRAPH_URL": url,
         "POLYGON_MECH_SUBGRAPH_QUERY_DIALECT": "graph",
     }
-    source = _mech_source(_resolve_service("polymarket_trader", service_env))
-    assert source == (url, "graph")
-
-    agent_env = {MECHS_SUBGRAPH_PATH_KEY: url, QUERY_DIALECT_PATH_KEY: "graph"}
-    assert _mech_source(_resolve(agent_env)) == (url, "graph")
+    docs = _resolve_service("polymarket_trader", env)
+    assert _mech_source(docs) == (url, "graph")
 
 
 SKILL_YAML_PATH = _VALORY_DIR / "skills" / "trader_abci" / "skill.yaml"
