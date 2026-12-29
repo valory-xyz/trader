@@ -20,6 +20,7 @@
 """Tests for chatui_abci/handlers.py."""
 
 import json
+from collections import OrderedDict
 from dataclasses import asdict
 from functools import partial
 from pathlib import Path
@@ -77,7 +78,10 @@ from packages.valory.skills.chatui_abci.prompts import (
     FieldsThatCanBeRemoved,
     TradingStrategy,
 )
-from packages.valory.skills.mech_interact_abci.models import delivery_rate_bound
+from packages.valory.skills.mech_interact_abci.models import (
+    MechsSubgraph,
+    delivery_rate_bound,
+)
 from packages.valory.skills.mech_interact_abci.payment_types import PaymentType
 
 # ---------------------------------------------------------------------------
@@ -3087,6 +3091,20 @@ class _Wire:
         )
 
 
+def _mechs_subgraph(query_dialect: str) -> MechsSubgraph:
+    """The marketplace source the report is read from."""
+    return MechsSubgraph(
+        name="mechs_subgraph",
+        skill_context=MagicMock(),
+        url=SUBGRAPH,
+        api_id="mechs",
+        method="POST",
+        headers=OrderedDict(),
+        parameters=OrderedDict(),
+        query_dialect=query_dialect,
+    )
+
+
 def _mech_handler(
     approved: Optional[Dict[str, int]] = None,
     pin: Optional[List[str]] = None,
@@ -3095,6 +3113,7 @@ def _mech_handler(
     offers: Tuple[Offer, ...] = (),
     payment_types: Optional[Dict[str, str]] = None,
     discovered_types: Optional[Dict[str, str]] = None,
+    query_dialect: str = "graph",
 ) -> Tuple[_TestableHttpHandler, _Wire]:
     """A handler whose connections are the wire; offers and approvals behave as in `SharedState`."""
     handler = _make_handler(
@@ -3107,7 +3126,7 @@ def _mech_handler(
     context.params.mech_chain_id = "gnosis"
     context.params.marketplace_api_url = MARKETPLACE_API
     context.params.default_activity_goal = 10
-    context.mechs_subgraph.url = SUBGRAPH
+    context.mechs_subgraph = _mechs_subgraph(query_dialect)
     context.default_ledger_id = "ethereum"
     context.srr_dialogues.create.return_value = (MagicMock(), MagicMock())
     handler._send_message = MagicMock()  # type: ignore[method-assign]
@@ -3268,6 +3287,21 @@ class TestAListNumberRefersToTheListJustShown:
 
 class TestAskIntent:
     """The ask intent is answered with the mech's report, rendered by the handler."""
+
+    @pytest.mark.parametrize(
+        "query_dialect, address_filter",
+        [("graph", "address"), ("squid", "address_eq")],
+    )
+    def test_mech_report_uses_the_configured_dialect(
+        self, query_dialect: str, address_filter: str
+    ) -> None:
+        """The report's query is written in the syntax the configured source accepts."""
+        handler, wire = _mech_handler(query_dialect=query_dialect)
+        _chat(handler, f"what is {THIRD_PARTY}?", "ask", THIRD_PARTY)
+        query = json.loads(wire.sent[0]["body"])["query"]
+        assert f'meches(where: {{{address_filter}: "{THIRD_PARTY}"}})' in query
+        _answer_report(wire, THIRD_PARTY)
+        assert _reply(handler).startswith(f"Bob Mech, {THIRD_PARTY}, on Gnosis.")
 
     def test_the_report_is_read_and_rendered_by_the_handler(self) -> None:
         """One intent call, two reads, the live rate, then the report; its offer is kept."""
