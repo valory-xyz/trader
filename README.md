@@ -117,6 +117,10 @@ export MECH_ANALYTICS_URL="<analytics URL supplied by deployment operator>"
 
 export POLYGON_LEDGER_RPC="https://polygon.drpc.org"
 
+# Source of the mech list and the query syntax it accepts
+export SKILL_TRADER_ABCI_MODELS_MECHS_SUBGRAPH_ARGS_URL=https://subgraph.autonolas.tech/squid/marketplace-polygon/graphql
+export SKILL_TRADER_ABCI_MODELS_MECHS_SUBGRAPH_ARGS_QUERY_DIALECT=squid
+
 # Strategy + sizing knobs — pUSD (6 decimals), so values are scaled accordingly
 export TRADING_STRATEGY=kelly_criterion
 export STRATEGIES_KWARGS='{"floor_balance":0,"default_max_bet_size":2500000,"absolute_min_bet_size":1000000,"absolute_max_bet_size":2500000,"n_bets":1,"min_edge":0.01,"min_oracle_prob":0.5,"fee_per_trade":10000,"grid_points":500}'
@@ -151,10 +155,9 @@ Marketplace squid. In the `polymarket_trader` service,
 `POLYGON_MECH_SUBGRAPH_QUERY_DIALECT` the syntax it accepts: `squid` (the
 default) or `graph`. Set them together: a deployment that points the URL at a
 Graph source must also set `graph`, or the source refuses every query and the
-agent sends no mech requests. `make run-agent` skips the service's overrides and
-reads the Gnosis subgraph unless you set
-`SKILL_TRADER_ABCI_MODELS_MECHS_SUBGRAPH_ARGS_URL` and
-`SKILL_TRADER_ABCI_MODELS_MECHS_SUBGRAPH_ARGS_QUERY_DIALECT` instead.
+agent sends no mech requests. `make run-agent` ignores both; use the
+[Polystrat override set](#polystrat-polymarket_trader--polygon--polymarket-clob-v2)
+instead.
 
 Polystrat staking summaries also migrate to the Polygon staking squid.
 The staking endpoint is configured in both skill manifests as
